@@ -169,6 +169,7 @@ uniform vec3 uSkyTop;
 uniform vec3 uSkyBot;
 uniform vec3 uFire;
 uniform vec3 uGlowPos;
+uniform vec4 uZap;
 varying vec3 vW;
 varying vec3 vN;
 varying vec3 vObj;
@@ -202,6 +203,8 @@ void main() {
   float glow2 = max(dot(toGlow, toGlow), 1.0);
   float glowL = (clamp(dot(N, toGlow * inversesqrt(glow2)), 0.0, 1.0) * 0.75 + 0.25) * uGlowK / (1.0 + glow2 / 3600.0);
   cloud += vTint * uFire * glowL * occ;
+  vec3 toZap = uZap.xyz - vW;
+  cloud += vTint * vec3(0.75, 0.8, 1.0) * uZap.w / (1.0 + dot(toZap, toZap) / 900.0);      // lightning inside the cloud
   float rim = pow(1.0 - clamp(ndv, 0.0, 1.0), 3.0);
   cloud += uSunCol * rim * max(dot(-V, uSun), 0.0) * 0.45 * lit;
   float fold = 1.0 - smoothstep(-0.55, 0.35, d + det * 0.15);
@@ -338,7 +341,7 @@ const MATS = {
       uTime: { value: 0 }, uGlowK: { value: 0 }, uDetail: { value: 1 },
       uSun: { value: SKY.sunDir }, uSunCol: { value: new THREE.Color(1.15, 1.06, 0.92) },
       uSkyTop: { value: new THREE.Color(0.5, 0.62, 0.75) }, uSkyBot: { value: new THREE.Color(0.14, 0.18, 0.22) },
-      uFire: { value: new THREE.Color(1.0, 0.42, 0.1) }, uGlowPos: { value: new THREE.Vector3() },
+      uFire: { value: new THREE.Color(1.0, 0.42, 0.1) }, uGlowPos: { value: new THREE.Vector3() }, uZap: { value: new THREE.Vector4() },
     }),
     vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG, transparent: true, fog: true,
   }),
@@ -663,8 +666,10 @@ function updateBlast(b, dt) {
   b.streak.position.set(gx, H, b.z); b.streak.scale.set(Math.max(1, Rf) * 18 * (0.6 + fl), Math.max(1, Rf) * 0.5, 1);
   b.streak.material.color.setRGB(1, 0.72 + 0.28 * fire, 0.45 + 0.55 * fire); b.streak.material.opacity = sk;
   b.streak.visible = sk > 0.01;
+  zaps(b, dt, t, H, gx);
   if (b === BLASTS[BLASTS.length - 1]) world(b, t, H, gx, fire, hot, r, wk);
   particles(b, dt, t, H, gx, hot, r, wk);
+  wreckage(b, dt);
   arrivals(b, t, r);
 }
 
@@ -675,6 +680,8 @@ function world(b, t, H, gx, fire, hot, r, wk) {
     light.position.set(gx, H, b.z);
     light.intensity = 140000 * Math.exp(-t * 7) + 26000 * fire + 7000 * hot;
     light.color.setRGB(1, 0.55 + 0.4 * fire, 0.25 + 0.6 * fire * fire);
+    const z = b.zapK || 0;            // lightning flickers blue-white
+    if (z > 0.02) { light.intensity += 30000 * z; light.color.lerp(ZAPC, z * 0.6); }
   }
   NUKE_SEA.ring.set(b.x, b.z, r, wk > 0.004 ? 4.5 * wk * smooth(0, 0.12, t) : 0);
   NUKE_SEA.ring2.set(4 + r * 0.035, clamp(wk * 1.7, 0, 1), 0.85 * Math.exp(-t / 6), smooth(0, 0.6, t) * (1 - smooth(10, 32, t)));
@@ -720,9 +727,19 @@ function afterimage(b, gx, H) {
 const EMB0 = new THREE.Color('#fff0b0'), EMB1 = new THREE.Color('#ff4a12'), SMOKEC = new THREE.Color('#4d413b'), SMOKE2 = new THREE.Color('#78706b'), SPRAYC = new THREE.Color('#e4f1f5');
 function particles(b, dt, t, H, gx, hot, r, wk) {
   const cp = G.camera.position;
-  // the first instant: embers and tongues of fire flung out of the fireball
+  // the first instant: embers and tongues of fire flung out of the fireball, a crown of sea water thrown up
+  // around ground zero, and burning wreckage arcing out
   if (!b.burst && t > 0.02) {
     b.burst = true;
+    for (let i = 0; i < 170; i++) {
+      const a = rand(0, TAU), rr = rand(12, 34), out = rand(4, 16), x = b.x + Math.cos(a) * rr, zz = b.z + Math.sin(a) * rr;
+      FX.sprite({ x, y: waveHeight(x, zz) + 0.3, z: zz, vx: Math.cos(a) * out, vy: rand(20, 45), vz: Math.sin(a) * out, life: rand(3, 5), size: rand(3, 7), color: SPRAYC, g: 9.8, drag: 0.25, alpha: 0.6, grow: 1.6, die: true });
+    }
+    b.chunks = [];
+    for (let i = 0; i < 16; i++) {
+      const a = rand(0, TAU), e = rand(0.35, 1.15), sp = rand(35, 85);
+      b.chunks.push({ x: gx, y: H, z: b.z, vx: Math.cos(a) * Math.cos(e) * sp, vy: Math.sin(e) * sp, vz: Math.sin(a) * Math.cos(e) * sp, life: rand(3, 6) });
+    }
     for (let i = 0; i < 240; i++) {
       const a = rand(0, TAU), e = rand(-0.1, 1.25), sp = rand(22, 80);
       FX.sprite({ x: gx, y: H, z: b.z, vx: Math.cos(a) * Math.cos(e) * sp, vy: Math.sin(e) * sp, vz: Math.sin(a) * Math.cos(e) * sp, life: rand(1.6, 4.2), size: rand(0.7, 2), color: EMB0, c2: EMB1, g: 9.8, drag: 0.55, alpha: 1, die: true }, true);
@@ -761,6 +778,72 @@ function particles(b, dt, t, H, gx, hot, r, wk) {
   }
   // ash drifting down for a long while
   if (t > 5 && t < 45 && Math.random() < dt * 60 * (1 - smooth(30, 45, t))) FX.ash(cp.x + rand(-25, 25), cp.y + rand(6, 18), cp.z + rand(-25, 25));
+}
+
+// lightning: the charged cloud crackles for its first ~16 s, bolts inside the cap and from its underside down
+// to the sea. Each one lights the cloud from inside and flickers the light; the thunder comes after the bang.
+const ZAP = new THREE.Color('#dfe6ff'), ZAPC = new THREE.Color('#c8d4ff');
+function zaps(b, dt, t, H, gx) {
+  b.zapK = (b.zapK || 0) * Math.exp(-dt * 22);
+  if (t > 1.5 && t < 16) {
+    b.zapT = (b.zapT ?? 0.4) - dt;
+    if (b.zapT <= 0) {
+      b.zapT = rand(0.25, 1.1) * (1 + smooth(8, 16, t) * 2);          // fewer as the cloud calms down
+      bolt(b, t, H, gx);
+      if (Math.random() < 0.3) b.zapT = Math.min(b.zapT, 0.08);       // sometimes a double flash
+    }
+  }
+  b.mesh.material.uniforms.uZap.value.w = b.zapK * 5;
+}
+function bolt(b, t, H, gx) {
+  const Rc = 6 + 36 * (1 - Math.exp(-t / 7)), rt = 9 + 17 * (1 - Math.exp(-t / 6));
+  const a = rand(0, TAU), k1 = rand(0.3, 0.9), down = Math.random() < 0.45;
+  const A = new THREE.Vector3(gx + Math.cos(a) * Rc * k1, H - rt * 0.4, b.z + Math.sin(a) * Rc * k1);
+  const a2 = a + rand(-1, 1), k2 = down ? rand(12, 45) : Rc * rand(0.5, 1.1);
+  const B = down ? new THREE.Vector3(b.x + Math.cos(a2) * k2, 0.5, b.z + Math.sin(a2) * k2)
+    : new THREE.Vector3(gx + Math.cos(a2) * k2, H + rand(-rt * 0.5, rt * 0.3), b.z + Math.sin(a2) * k2);
+  const zig = (p, q, levels) => {          // a jagged path: split every segment and push the middle sideways
+    let pts = [p, q];
+    const len = p.distanceTo(q);
+    for (let lv = 0; lv < levels; lv++) {
+      const off = len * 0.18 / (lv + 1), nx = [];
+      for (let i = 0; i < pts.length - 1; i++) nx.push(pts[i], pts[i].clone().lerp(pts[i + 1], 0.5).add(new THREE.Vector3(rand(-off, off), rand(-off, off) * 0.6, rand(-off, off))));
+      nx.push(pts[pts.length - 1]);
+      pts = nx;
+    }
+    return pts;
+  };
+  const draw = (pts, size) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p = pts[i], q = pts[i + 1], n = Math.max(1, Math.ceil(p.distanceTo(q) / 1.4));
+      for (let k = 0; k < n; k++) { _v1.copy(p).lerp(q, k / n); FX.sprite({ x: _v1.x, y: _v1.y, z: _v1.z, vx: 0, vy: 0, vz: 0, life: rand(0.12, 0.22), size: size * rand(0.8, 1.3), color: ZAP, g: 0, alpha: 1 }, true); }
+    }
+  };
+  const main = zig(A, B, 5);
+  draw(main, 1.7);
+  const fork = main[(main.length * rand(0.3, 0.6)) | 0];          // a branch off the middle
+  draw(zig(fork, fork.clone().add(new THREE.Vector3(rand(-25, 25), rand(-25, 5), rand(-25, 25))), 3), 1.1);
+  b.zapK = 1;
+  b.bolts = (b.bolts || 0) + 1;
+  b.mesh.material.uniforms.uZap.value.set((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2, 5);
+  if (b.heard != null) {          // thunder, but only once the blast's own bang has reached you
+    const d = G.camera.position.distanceTo(_v2.copy(A).lerp(B, 0.5));
+    sfx.zap(clamp(1 - d / 700, 0.1, 1), Math.min(2, d / 340));
+  }
+}
+// burning wreckage flung out of the fireball, trailing fire and smoke, until it splashes into the sea
+function wreckage(b, dt) {
+  if (!b.chunks) return;
+  for (let i = b.chunks.length - 1; i >= 0; i--) {
+    const c = b.chunks[i];
+    c.life -= dt; c.vy -= 9.8 * dt;
+    const dr = Math.exp(-0.25 * dt); c.vx *= dr; c.vy *= dr; c.vz *= dr;
+    c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
+    const sea = waveHeight(c.x, c.z);
+    if (c.y < sea || c.life <= 0) { if (c.y < sea) FX.splash(c.x, sea, c.z, 1.2); b.chunks.splice(i, 1); continue; }
+    if (Math.random() < dt * 30) FX.sprite({ x: c.x, y: c.y, z: c.z, vx: rand(-1, 1), vy: rand(0, 1), vz: rand(-1, 1), life: rand(0.3, 0.6), size: rand(2.5, 4), color: EMB0, c2: EMB1, g: -1, drag: 1, alpha: 0.9 }, true);
+    if (Math.random() < dt * 20) FX.sprite({ x: c.x, y: c.y, z: c.z, vx: rand(-0.5, 0.5), vy: rand(0, 1), vz: rand(-0.5, 0.5), life: rand(1.5, 2.5), size: rand(2, 4), color: SMOKEC, g: -0.3, drag: 0.8, alpha: 0.45, grow: 2, fadePow: 1 });
+  }
 }
 
 // the blast wave reaching things: ships get rocked here (on every screen); weapons.js does the damage and the

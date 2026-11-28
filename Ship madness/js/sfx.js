@@ -129,6 +129,7 @@ export const sfx = {
   },
   nukeRumble(near = 1) { noise({ dur: 15, freq: 170, sweep: 0.55, gain: 0.35 + near * 0.35, attack: 1.5, loop: true }); tone({ f0: 34, f1: 27, dur: 12, gain: 0.08 + near * 0.25, delay: 0.4 }); },
   whistle() { tone({ f0: 1900, f1: 420, dur: 3.3, gain: 0.08 }); noise({ dur: 3.3, freq: 2400, q: 8, type: 'bandpass', sweep: 0.25, gain: 0.1, attack: 1.4, loop: true }); },
+  zap(k = 1, delay = 0) { noise({ dur: 0.09, freq: 2800, type: 'highpass', gain: 0.4 * k, delay }); noise({ dur: 2.4, freq: 450, sweep: 0.3, gain: 0.55 * k, attack: 0.05, wet: 0.6, delay: delay + 0.05, loop: true }); },
   ears(k = 1) { tone({ f0: 3950, dur: 5, gain: 0.04 * k, delay: 0.1 }); tone({ f0: 4170, dur: 4, gain: 0.02 * k, delay: 0.1 }); },
   jet() { noise({ dur: 2.5, freq: 3000, sweep: 0.2, gain: 0.5, attack: 0.8 }); },
   crash(pos) { noise({ dur: 0.7, freq: 600, sweep: 0.3, gain: 0.8, pos }); tone({ f0: 70, f1: 40, dur: 0.5, gain: 0.5, pos }); },
