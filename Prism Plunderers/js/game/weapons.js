@@ -16,6 +16,7 @@ import { SHIELDS } from './stats.js';
 import { fwdX, fwdZ } from './move-math.js';
 import { G } from '../core/physics.js';
 import { bus } from '../core/events.js';
+import { POSE_OF } from './weapon-models.js';
 
 export const SWITCH = 0.21;            // seconds to put the held thing away, and again to take the next one out
 export const GRENADE_READY = 0.22;     // taking a grenade out of its pouch
@@ -62,7 +63,7 @@ export function spreadOf(p, W) {
 // the gun's muzzle in the simulation: in the raider's right hands, roughly (the model has the exact one)
 export function muzzleOf(p) {
   const fx = fwdX(p.facing), fz = fwdZ(p.facing), rx = -fz, rz = fx;
-  const h = inHand(p), reach = h && h.def.model === 'carbine' ? 0.75 : 0.55;
+  const h = inHand(p), reach = h && POSE_OF[h.def.model] === 'carbine' ? 0.75 : 0.55;
   return { x: p.pos.x + rx * 0.2 + fx * reach, y: p.pos.y + p.height * 0.75, z: p.pos.z + rz * 0.2 + fz * reach };
 }
 
@@ -180,7 +181,24 @@ function shoot(p, cmd, ctx, W, it) {
   const r = ctx.rnd;
   let dx = cmd.aimD.x + (r() + r() - 1) * s, dy = cmd.aimD.y + (r() + r() - 1) * s, dz = cmd.aimD.z + (r() + r() - 1) * s;
   const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
-  const d = { x: dx, y: dy, z: dz };
+  // (v0.15) a launcher fires its ammo's shell, which the grenade code flies (it bursts where it hits)
+  if (W.launch) {
+    const T = ITEMS[W.ammo].throw, m = muzzleOf(p);
+    ctx.director.throwGrenade({ x: m.x, y: m.y, z: m.z }, { x: dx * T.speed, y: dy * T.speed + 1.5, z: dz * T.speed }, T, { id: p.id, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } });
+    ctx.director.hear(p.pos, W.noise, 0.35);
+    bus.emit('wpn:shot', p, { muzzle: m, point: { x: m.x + dx * 1.5, y: m.y + dy * 1.5, z: m.z + dz * 1.5 }, res: null, wall: false, id: it.id, recoil: W.recoil, launch: true });
+    return;
+  }
+  // (v0.15) buckshot: several pellets round the aim, each its own bullet
+  const n = W.pellets || 1, ps = Math.tan((W.pelletSpread || 0) * DEG);
+  for (let i = 0; i < n; i++) {
+    let ex = dx, ey = dy, ez = dz;
+    if (i > 0 || n > 1) { ex += (r() + r() - 1) * ps; ey += (r() + r() - 1) * ps; ez += (r() + r() - 1) * ps; const el = Math.hypot(ex, ey, ez); ex /= el; ey /= el; ez /= el; }
+    bullet(p, cmd, ctx, W, it, { x: ex, y: ey, z: ez }, i);
+  }
+}
+function bullet(p, cmd, ctx, W, it, d, pellet) {
+  const dx = d.x, dy = d.y, dz = d.z;
   // start the ray level with the player, so nothing between them and the camera is hit
   const o = cmd.aimO, cx = p.pos.x - o.x, cy = p.pos.y + 1.35 - o.y, cz = p.pos.z - o.z;
   const k = Math.max(0, cx * dx + cy * dy + cz * dz);
@@ -197,8 +215,8 @@ function shoot(p, cmd, ctx, W, it) {
   let res = null;
   if (hit.robot) res = damageRobot(hit.robot, hit.part, W.damage, ctx.director.ctx, { id: p.id, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } });
   else if (hit.missile) res = ctx.director.missileDown(hit.missile, { id: p.id, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } });   // (a Citadel missile: one hit)
-  ctx.director.hear(p.pos, W.noise, 0.35);
-  bus.emit('wpn:shot', p, { muzzle: m, point: hit.point, res, wall: !!hit.wall, id: it.id, recoil: W.recoil });
+  if (!pellet) ctx.director.hear(p.pos, W.noise, 0.35);
+  bus.emit('wpn:shot', p, { muzzle: m, point: hit.point, res, wall: !!hit.wall, id: it.id, recoil: W.recoil, pellet });   // (pellet > 0: no second bang)
 }
 
 // ---------- the crowbar ----------

@@ -74,19 +74,19 @@ export function createRemotes(api, coop, footing) {
   offs.push(bus.on('player:down', t => { if (t === api.player) note(`${P.name} is down`); }));
   // your shots, for everyone else's screen
   offs.push(bus.on('wpn:shot', (pl, s) => {
-    if (pl !== api.player) return;
-    send('*', { t: 'fx', id: NET.id, a: [r2(s.muzzle.x), r2(s.muzzle.y), r2(s.muzzle.z)], b: [r2(s.point.x), r2(s.point.y), r2(s.point.z)], md: ITEMS[s.id]?.model || '', w: s.wall ? 1 : 0 });
+    if (pl !== api.player || s.launch) return;                              // (a Breacher shell flies as a grenade: 'nade')
+    send('*', { t: 'fx', id: NET.id, a: [r2(s.muzzle.x), r2(s.muzzle.y), r2(s.muzzle.z)], b: [r2(s.point.x), r2(s.point.y), r2(s.point.z)], md: ITEMS[s.id]?.model || '', w: s.wall ? 1 : 0, q: s.pellet ? 1 : 0 });
   }));
   on('fx', m => {
     const q = mates.get(m.id);
     const from = q && q.raider.muzzle(last(q)?.w || 'weapon1', _a) ? _a : _a.set(m.a[0], m.a[1], m.a[2]);
     _b.set(m.b[0], m.b[1], m.b[2]);
-    const coil = m.md === 'carbine';
-    api.prism.fx.tracer(from, _b, coil ? 0xe2d0ff : 0xfff0c8, 0.016, 0.05);
-    api.prism.fx.flash(from, coil ? 0xc49bff : 0xffd58a, coil ? 0.5 : 0.42, 0.05);
+    const coil = m.md === 'carbine' || m.md === 'lance';
+    api.prism.fx.tracer(from, _b, coil ? 0xe2d0ff : 0xfff0c8, m.md === 'lance' ? 0.05 : 0.016, 0.05);
+    if (!m.q) api.prism.fx.flash(from, coil ? 0xc49bff : 0xffd58a, coil ? 0.5 : 0.42, 0.05);
     if (m.w) api.prism.fx.sparks(_b, 0xffd8a0, 3, 2.5);
     const p = api.player;
-    if (p) Sfx.remoteShot(m.md, Math.hypot(from.x - p.pos.x, from.y - p.pos.y, from.z - p.pos.z));
+    if (p && !m.q) Sfx.remoteShot(m.md, Math.hypot(from.x - p.pos.x, from.y - p.pos.y, from.z - p.pos.z));
   });
   // pings: yours go round, theirs come in
   offs.push(bus.on('ping:local', pg => send('*', { t: 'ping', id: NET.id, x: r2(pg.x), y: r2(pg.y), z: r2(pg.z), kind: pg.kind, label: pg.label, rid: pg.rid ?? null })));

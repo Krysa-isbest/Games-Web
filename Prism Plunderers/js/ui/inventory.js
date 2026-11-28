@@ -465,7 +465,8 @@ export class InventoryScreen {
     const rows = [];
     if (def.weapon) {
       const W = def.weapon;
-      rows.push(['Damage', W.damage], ['Fire rate', `${(1 / W.interval).toFixed(1)} / s`], ['Magazine', `${it.d.ammo} / ${W.mag}`], ['Ammo', ITEMS[W.ammo].name], ['Reload', `${W.reload} s`], ['Mode', W.mode === 'auto' ? 'Automatic' : 'Semi-automatic']);
+      const sh = W.launch ? ITEMS[W.ammo].throw : null;                // (v0.15: buckshot, a launcher's shells)
+      rows.push(['Damage', sh ? `${sh.damage} within ${sh.radius} m` : W.pellets ? `${W.pellets} × ${W.damage}` : W.damage], ['Fire rate', `${(1 / W.interval).toFixed(1)} / s`], ['Magazine', `${it.d.ammo} / ${W.mag}`], ['Ammo', ITEMS[W.ammo].name], ['Reload', `${W.reload} s`], ['Mode', W.mode === 'auto' ? 'Automatic' : 'Semi-automatic']);
     } else if (def.melee) rows.push(['Damage', def.melee.damage], ['Swing', `${def.melee.swing} s`], ['Reach', `${def.melee.reach} m`]);
     else if (def.shield) {
       const S = SHIELDS[def.shield], dur = it.d.dur ?? S.dur;
@@ -490,7 +491,8 @@ export class InventoryScreen {
       if (T.kind === 'smoke') rows.push(['Smoke', `${T.radius} m for ${T.time} s`]);
       if (T.kind === 'lure') rows.push(['Lures', `Prism within ${T.radius} m, ${T.time} s`]);
       if (T.kind === 'seeker') rows.push(['Seeks', `the nearest Prism within ${T.range} m`]);
-      rows.push(['Goes off', T.kind === 'impact' ? 'when it hits' : T.kind === 'seeker' ? 'when it reaches a Prism' : `after ${T.fuse} s`]);
+      if (T.kind === 'cluster') rows.push(['Bomblets', `${T.bomblets} × ${T.bombDamage} within ${T.bombRadius} m`]);
+      rows.push(['Goes off', T.kind === 'impact' ? 'when it hits' : T.kind === 'seeker' ? 'when it reaches a Prism' : T.kind === 'sticky' ? `${T.stick} s after it sticks` : `after ${T.fuse} s`]);
     }
     rows.push(['Weight', `${kg((def.weight || 0) * it.n)} kg`], ['Value', `${(def.value * it.n).toLocaleString('en-US')} cr`]);
     if (def.stack > 1) rows.push(['Stack', `${it.n} / ${def.stack}`]);

@@ -208,9 +208,44 @@ const GAMES = [
   },
   {
     file: 'Prism Plunderers/index.html', title: 'Prism Plunderers', subtitle: 'Working title', art: 'prism', big: true,
-    desc: 'A third-person PvE extraction shooter. The year is 3000 and the Prism, alien robots from the planet Prisma, have overrun Earth. Drop into the ruins, loot, fight the robots and get out alive with what you found. Right now: 20-minute raids into The Ruins, a dense ruined desert city guarded by about 125 Prism robots of five kinds: a drop pod in, a dropship out, real weapons and a drag-and-drop inventory. Between raids: a workshop to build and craft in, a stash and loadout, and a Trader. The skill tree comes next; online co-op for up to 4 comes later.',
+    desc: 'A third-person PvE extraction shooter. The year is 3000 and the Prism, alien robots from the planet Prisma, have overrun Earth. Drop into the ruins, loot, fight the robots and get out alive with what you found. Right now: 20-minute raids into The Ruins, a dense ruined desert city guarded by about 125 Prism robots, a Stormer in the sky, and the Citadel, a 30 m tower that can come down in the middle of a raid. A drop pod in, a dropship out, seven guns, kits, parkour and a drag-and-drop inventory. Between raids: a workshop to build and craft in, a stash and loadout, a Trader and a skill tree. Online co-op for up to 4.',
     mp: 'Online co-op · up to 4', lang: 'English', genre: 'Extraction shooter · PvE',
     updating: true, changelog: [
+      { version: '0.15', date: '2026-11-28', notes: [
+        'Five new guns: the Ranger Rifle (automatic, medium ammo), the Scattergun (heavy rounds as buckshot, 8 pellets), the Longshot sniper rifle (140 a shot, zooms in when you aim), the Prism Lance (energy bolts, 95 each) and the Breacher (fires explosive rounds that burst where they hit). Find them in weapon cases and military crates, build them at the Gunsmith, buy the rifle and the Scattergun from the Trader.',
+        'Two new grenades: the Cluster Grenade (bursts, then throws out 6 bomblets) and the Sticky Grenade (sticks to a wall or a Prism and goes off 2 s later). From the Explosives bench, military crates and the Trader.',
+        'The Trader\'s shop is in sections: Weapons, Ammo, Healing, Shields, Grenades and Kits, or All.',
+        'Climbing works much better: Space vaults or climbs from further away, and if you jump early it grabs the ledge in the air while you keep moving. A small "Space · Climb up" or "Vault over" hint shows when you can.',
+        'Your own weapon sounds: put recordings in the sounds/weapons folder (the README there lists the names, like rifle-shot.ogg) and they replace the made-up ones. Every gun has its own made-up shot now.',
+        'The info signs in The Ruins are gone.',
+        'Fixed: market stall roofs floating in the air (they have poles now).',
+        'Test range: the supply crate has all the new guns, ammo and grenades.'
+      ] },
+      { version: '0.14', date: '2026-11-28', notes: [
+        'Kits: your gear now goes on a kit, which decides how many quick slots and safe pockets you get, how much extra backpack space, how much you can carry, and which shields you can wear. Six kits from common to rare (Free, Scavenger, Field, Looter, Combat, Raider), found in raids or built in the workshop. The free loadout comes with the Free Kit (3 quick slots, no safe pocket).',
+        'Shields wear out: each has a charge and a durability (light 200 of 1000, medium 300 of 1500, heavy 400 of 2000; defence 30, 40 and 50 %). Prism Chargers (100) and Shield Rechargers (200) refill the charge; only a Repair Kit (now epic) restores durability.',
+        'A new rarity above legendary: Mythic (red).',
+        'New items: Bandages (100 health), Herbal Bandages (200), Stims (no healing: full stamina and 3 s of running that costs none), plastic, rubber and metal parts, fabric, wires, prism circuits, light, medium and heavy ammo. Energy ammo and explosive rounds can be found already, for the guns that come next.',
+        'New grenades: Impact (goes off when it hits), Tactical (smoke the Prism cannot see through), Lure (beeps and calls calm Prism over) and Seeker (finds the nearest robot and flies into it: one is enough for a Fly).',
+        'Parkour: jump at a low wall to vault over it, jump at a ledge up to 2.4 m to haul yourself up, and crouch just before you land to roll: no fall damage from most drops.',
+        'New robot, the Stormer: from threat level Known, a heavy flying unit guards the sky over the industrial yard. 3000 health, two cannons with explosive shells, a lightning cannon (watch for the glow), and a bay that lets out Flies. Shoot its plates off to hit the hull underneath; take both underside plates off and its crystal thruster is open: break it and the Stormer comes down. Drops the Stormer Core (legendary) and the Stormer Thruster (epic).',
+        'New boss, the Citadel: from threat level Hunted, in about half the raids, an alarm sounds and a 30 m Prism tower comes down somewhere near you (a red circle, then a shockwave). It builds Flies, Scatters and Finks, fires volleys of homing missiles (shoot them down, or roll as they reach you), strikes with lightning from its spire, and its turrets shoot anyone close. Break its three core panels, then its two fabrication bays, then the top core. Every weak spot it loses sends out an EMP, and below 25 % it gets angry. Its wreck holds the mythic Citadel Reactor and a big cache for the squad. It shows on the map (M).',
+        'Both work in co-op: their shells, lightning and missiles reach everyone, and a missile anyone shoots down is gone for the whole squad.',
+        'Test range: the robot console has two new orange buttons, the Stormer and the Citadel.',
+        'Fixed: robots that arrive already after you (drop pods) no longer give up at once when they cannot see you yet.'
+      ] },
+      { version: '0.13', date: '2026-11-27', notes: [
+        'Co-op is complete. The squad drops in together: everyone waits until all have loaded, then your pods fall side by side (you see your squadmates\' pods too). The raid clock stays in step for everyone.',
+        'You see and hear your squadmates shoot, and a Prism\'s laser points at whoever it is after.',
+        'Name tags over your squadmates (through walls) and a team list on the left: health, shield, "Down" with the bleed-out time.',
+        'Pings: the middle mouse button marks a spot or a robot for 12 s, for your whole squad, on screen and on the map (M). The map shows your squadmates too.',
+        'Squad chat during a raid: T opens it, Enter sends. "Kai is down", "Kai extracted" and other moments show there.',
+        'Items dropped on the ground are shared: drop gear for a teammate, and nothing can be picked up twice.',
+        'When you are out, you can watch a teammate until the squad is out (Esc, then Back to the lobby leaves at once).',
+        'In the lobby your squadmates stand beside your raider. Ready resets after each raid.',
+        'Settings, Game, Network: use your own PeerJS room server (for example on your Tailscale network) instead of the public one.',
+        'Fixed: the leader\'s kill count no longer includes the friends\' kills, and a friend\'s grenades now reach the leader\'s Prism.'
+      ] },
       { version: '0.12', date: '2026-11-27', notes: [
         'Co-op, first version: squads of up to 4. Invite friends with a room code (over the internet) or with invite and reply codes (LAN or Tailscale, no server). Codes last 15 minutes and work once.',
         'The Squad screen (Invite friends, or Chat in the lobby): who is in, their ping, ready or not, and a chat. The leader starts the raid once everyone is ready.',

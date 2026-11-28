@@ -366,6 +366,17 @@ export class Hud {
       this.set('pr', $('pr-ring'), 'strokeDashoffset', (RING * (1 - prog)).toFixed(1));
       this.set('pv', $('prompt'), 'class', 'prompt' + (prog > 0 ? ' busy' : ''));
     } else this.set('pv', $('prompt'), 'class', 'prompt hidden');
+    // (v0.15) what Space does at a wall or a ledge in front of you
+    if (!this.climbEl && $('hud')) {
+      this.climbEl = document.createElement('div'); this.climbEl.className = 'hud-climb hidden';
+      this.climbKey = document.createElement('b'); this.climbTxt = document.createElement('span');
+      this.climbEl.append(this.climbKey, this.climbTxt); $('hud').append(this.climbEl);
+    }
+    if (this.climbEl) {
+      const h = !p.dead && !p.focusText ? p.parkourHint : null;
+      if (h) { this.set('ck', this.climbKey, 'text', kn('jump')); this.set('ct', this.climbTxt, 'text', h === 'vault' ? 'Vault over' : 'Climb up'); }
+      this.set('cv', this.climbEl, 'class', 'hud-climb' + (h ? '' : ' hidden'));
+    }
 
     // red edges after a hit
     this.hurt = Math.max(0, this.hurt - dt * 1.6);

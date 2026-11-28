@@ -17,6 +17,9 @@ import { wallPieces } from '../core/physics.js';
 export const CRATE_STOCK = [
   ['shield_medium', 1], ['shield_heavy', 1], ['prism_charger', 5], ['shield_recharger', 3], ['repair_kit', 2], ['medkit', 3], ['bandage', 5], ['stim', 5],
   ['frag_grenade', 3], ['impact_grenade', 3], ['tactical_grenade', 3], ['lure_grenade', 3], ['seeker_grenade', 2], ['light_ammo', 60], ['pulse_cell', 90], ['raider_kit', 1],
+  // (v0.15) the new guns, their ammo, the new grenades
+  ['ranger_rifle', 1], ['scattergun', 1], ['longshot', 1], ['prism_lance', 1], ['breacher', 1],
+  ['medium_ammo', 60], ['heavy_ammo', 30], ['energy_ammo', 40], ['explosive_rounds', 20], ['sticky_grenade', 3], ['cluster_grenade', 3],
 ];
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
@@ -214,7 +217,7 @@ export function buildRange(scene, phys, glowTex) {
   });
   sign('Stations', 'Shields, repairs and healing.\nIn raids these are items.', 9, 15.5, Math.PI);
   // the supply crate, next to the spawn: guns, ammo, shields, heals and grenades, always restocked
-  const crate = makeBox('crate', 'Supply crate', [], 16);
+  const crate = makeBox('crate', 'Supply crate', [], 32);
   crate.pos = { x: 4.2, y: 0, z: 9.2 }; crate.reach = 3.4;
   crate.revealed = 99;                                   // a supply crate: no searching, everything is in view
   solid(4.2, 0.4, 9.2, 1.5, 0.8, 0.9, mat.metal);

@@ -235,13 +235,14 @@ export function createPlayScene(o) {
       // weapons
       bus.on('wpn:shot', (p, s) => {
         if (!me(p)) return;
-        const model = ITEMS[s.id].model, coil = model === 'carbine';
+        const model = ITEMS[s.id].model, coil = model === 'carbine' || model === 'lance', lance = model === 'lance';
         if (!raider.muzzle(p.wpn.active, _a)) _a.set(s.muzzle.x, s.muzzle.y, s.muzzle.z);
         _b.set(s.point.x, s.point.y, s.point.z);
-        prism.fx.tracer(_a, _b, coil ? 0xe2d0ff : 0xfff0c8, 0.016, 0.05);
-        prism.fx.flash(_a, coil ? 0xc49bff : 0xffd58a, coil ? 0.5 : 0.42, 0.05);
+        if (!s.launch) prism.fx.tracer(_a, _b, coil ? 0xe2d0ff : 0xfff0c8, lance ? 0.05 : 0.016, lance ? 0.12 : 0.05);   // (v0.15: the Lance's bolt is thick)
+        if (!s.pellet) prism.fx.flash(_a, coil ? 0xc49bff : 0xffd58a, lance || model === 'launcher' || model === 'shotgun' ? 0.8 : coil ? 0.5 : 0.42, 0.05);
         if (s.res) hitFx(s.res, _b);
         else if (s.wall) prism.fx.sparks(_b, 0xffd8a0, 3, 2.5);
+        if (s.pellet) return;                               // (buckshot: one bang, one kick for all the pellets)
         Sfx.shot(model);
         // recoil: the camera kicks up (and a little to the side); you pull it back down
         const k = s.recoil * (p.aiming ? 0.75 : 1) * (0.85 + fxRnd() * 0.3);
@@ -486,7 +487,7 @@ export function createPlayScene(o) {
       // the second half of a reload: the new magazine goes in
       if (reloadSound === 1 && p.wpn.reloadT > 0 && p.wpn.reloadT < p.wpn.reloadTime * 0.35) { Sfx.magIn(); reloadSound = 2; }
 
-      if (!extra.camera?.(camera, stop ? 0 : dt)) cam.update(dt, { x, y, z }, { eye: p.height * 0.86 + (p.mode === 'dead' ? 0.3 : 0), aim: p.aiming, sprint: p.sprinting && speed > 5, dead: p.dead });
+      if (!extra.camera?.(camera, stop ? 0 : dt)) cam.update(dt, { x, y, z }, { eye: p.height * 0.86 + (p.mode === 'dead' ? 0.3 : 0), aim: p.aiming, sprint: p.sprinting && speed > 5, dead: p.dead, zoom: inHand(p)?.def.weapon?.zoom || 0 });
       aimLamp(p, x, y, z);
       if (world.darkness) shade(world.darkness(p.pos), stop ? 0 : dt);
       hud.update(dt, cam.yaw);

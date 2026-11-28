@@ -10,7 +10,7 @@ import { bus } from '../core/events.js';
 import { uiSfx } from '../core/sound.js';
 import { $, esc } from '../core/util.js';
 import { ITEMS, RARITY } from '../game/items.js';
-import { STATIONS, stationLevel, upgradeStation, craft, missing, TRADER_STOCK, buyPrice, buyPack, buy, BAG, bagSlots, upgradeBag,
+import { STATIONS, stationLevel, upgradeStation, craft, missing, TRADER_STOCK, TRADER_SECTIONS, buyPrice, buyPack, buy, BAG, bagSlots, upgradeBag,
   stashBox, saveStash, loadout, loadoutEmpty, chickenCollect, STASH_SLOTS, freeKit } from '../game/economy.js';
 import { InventoryScreen } from './inventory.js';
 import { PATHS, owned, canBuy, buySkill, resetSkills } from '../game/skills.js';
@@ -45,6 +45,7 @@ function onAct(e) {
   else if (a === 'skill') { ok = buySkill(arg); msg = ok ? 'Skill learned' : 'Not enough skill points, or the one before it is missing'; }
   else if (a === 'respec') { const back = resetSkills(); msg = `All skills unlearned: ${back} points back`; }
   else if (a === 'loadout') { openLoadout(); return; }
+  else if (a === 'trsec') { traderSec = arg; uiSfx.ok?.(); renderPage(); return; }
   if (ok) uiSfx.ok(); else uiSfx.error();
   if (msg) UI.toast(msg, ok ? '' : 'bad');
   onTop();
@@ -123,10 +124,16 @@ export function renderRaider() {
 }
 
 // the Trader tab: what it sells
+// (v0.15) in sections: a strip of section buttons (All first), the rows under it
+let traderSec = 'all';
 export function renderTrader() {
+  const secs = [{ id: 'all', name: 'All', items: TRADER_STOCK }, ...TRADER_SECTIONS], cur = secs.find(s => s.id === traderSec) || secs[0];
+  const row = id => { const d = ITEMS[id], pr = buyPrice(id); return `<div class="tr-row">${icon(id)}<span style="color:${RARITY[d.rarity].color}">${esc(d.name)}${buyPack(id) > 1 ? ' x' + buyPack(id) : ''}</span>` +
+    `<b>${pr.toLocaleString('en-US')} cr</b><button class="btn small" data-act="buy" data-arg="${id}"${P.credits < pr ? ' disabled' : ''}>Buy</button></div>`; };
+  const body = cur.id === 'all' ? TRADER_SECTIONS.map(s => `<h5 class="tr-sec">${esc(s.name)}</h5>${s.items.map(row).join('')}`).join('') : cur.items.map(row).join('');
   $('tabpage').innerHTML = `<h2>Trader</h2><p>Buys everything you bring out at its value (right-click it on the loadout screen, Sell) and sells the basics a little dearer. Prices shift a little every day.</p>` +
-    `<div class="trade">${TRADER_STOCK.map(id => { const d = ITEMS[id], pr = buyPrice(id); return `<div class="tr-row">${icon(id)}<span style="color:${RARITY[d.rarity].color}">${esc(d.name)}${buyPack(id) > 1 ? ' x' + buyPack(id) : ''}</span>` +
-      `<b>${pr.toLocaleString('en-US')} cr</b><button class="btn small" data-act="buy" data-arg="${id}"${P.credits < pr ? ' disabled' : ''}>Buy</button></div>`; }).join('')}</div>` +
+    `<div class="tr-tabs">${secs.map(s => `<button class="tr-tab${s.id === cur.id ? ' on' : ''}" data-act="trsec" data-arg="${s.id}">${esc(s.name)}</button>`).join('')}</div>` +
+    `<div class="trade">${body}</div>` +
     `<button class="btn wide" data-act="loadout">Sell from your stash</button>`;
 }
 

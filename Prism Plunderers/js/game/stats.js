@@ -75,7 +75,8 @@ export const FALL = {
 export const PARKOUR = {
   vaultMin: 0.4, vaultMax: 1.3,   // obstacle heights (m above the feet) you vault over (or step up onto, if deep)
   climbMax: 2.4,                   // the highest ledge you can haul yourself onto
-  reach: 0.8,                      // how far in front of you the obstacle may be
+  reach: 1.2,                      // how far in front of you the obstacle may be (v0.15: was 0.8, too fussy)
+  airTry: 0.7,                     // after a jump, how long it keeps looking for a ledge while you move (v0.15)
   vaultTime: 0.45, climbTime: 0.8, stepUpTime: 0.45,
 };
 

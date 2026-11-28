@@ -130,6 +130,7 @@ export function stepPlayer(p, cmd, dt, ctx) {
   const hs = Math.hypot(p.vel.x, p.vel.z);
 
   p.jumpBuf = cmd.jump && alive ? MOVE.buffer : Math.max(0, p.jumpBuf - dt);
+  p.climbWant = cmd.jump && alive ? PARKOUR.airTry : Math.max(0, (p.climbWant || 0) - dt);   // (v0.15: a jump keeps looking for a ledge)
   p.coyote = p.grounded ? MOVE.coyote : Math.max(0, p.coyote - dt);
 
   p.overweight = !!p.inv && weight(p.inv) > maxWeight(p.inv);              // (the kit decides how much you can carry)
@@ -186,7 +187,12 @@ export function stepPlayer(p, cmd, dt, ctx) {
   }
 
   // parkour: jump at something low and you vault over it, at a ledge within reach and you haul yourself up (also in the air)
-  if (alive && p.jumpBuf > 0 && (p.mode === 'move' || p.mode === 'slide') && !p.using && (p.grounded || p.coyote > 0 || p.vel.y > -6) && tryParkour(p, wx, wz, input)) p.jumpBuf = 0;
+  // (v0.15: for a moment after you jump, while you keep moving, it keeps trying: you can jump first and grab the ledge)
+  const climbTry = p.jumpBuf > 0 || (p.climbWant > 0 && !p.grounded && input);
+  if (alive && climbTry && (p.mode === 'move' || p.mode === 'slide') && !p.using && (p.grounded || p.coyote > 0 || p.vel.y > -6) && tryParkour(p, wx, wz, input)) { p.jumpBuf = 0; p.climbWant = 0; }
+  // the hint on screen ("Space · Climb up"), ten times a second, while something in front of you can be climbed
+  p.hintT = (p.hintT || 0) - dt;
+  if (p.hintT <= 0) { p.hintT = 0.1; p.parkourHint = alive && p.grounded && p.mode === 'move' && !p.using ? tryParkour(p, wx, wz, input, true) || null : null; }
   // jumping
   if (alive && p.jumpBuf > 0 && p.coyote > 0 && (p.mode === 'move' || p.mode === 'slide') && p.vel.y <= 0.5) {
     if (p.stamina < STAMINA.jump) { if (cmd.jump) deny(p); }
@@ -295,7 +301,8 @@ function land(p, impact) {
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => t * t * (3 - 2 * t);
 // looks at what is in front of you and starts a vault or a climb when it can. Returns true when it did.
-function tryParkour(p, wx, wz, input) {
+// dry: only looks, and returns 'vault' or 'climb' (what Space would do) or false
+function tryParkour(p, wx, wz, input, dry = false) {
   const ph = p.phys;
   if (!ph) return false;
   const wl = Math.hypot(wx, wz), fx = input && wl > 0.05 ? wx / wl : fwdX(p.facing), fz = input && wl > 0.05 ? wz / wl : fwdZ(p.facing);
@@ -323,12 +330,14 @@ function tryParkour(p, wx, wz, input) {
         const lx = P.x + fx * (d + k + 0.35), lz = P.z + fz * (d + k + 0.35);
         const g = world.ray({ x: lx, y: topY + 0.3, z: lz }, DOWN, h + 2.5, G.WORLD, true), ly = g ? topY + 0.3 - g.t : P.y;
         if (!standFree(lx, ly + 0.02, lz) || !standFree(P.x + fx * (d + 0.3), topY + 0.08, P.z + fz * (d + 0.3), BODY.crouch)) return false;
+        if (dry) return 'vault';
         return startClimb(p, 'vault', { x: lx, y: ly + 0.02, z: lz }, fx, fz, topY + 0.35, PARKOUR.vaultTime);
       }
     }
   }
   const tx = P.x + fx * (d + 0.55), tz = P.z + fz * (d + 0.55);
   if (!standFree(tx, topY + 0.02, tz)) return false;
+  if (dry) return 'climb';
   return startClimb(p, 'mantle', { x: tx, y: topY + 0.02, z: tz }, fx, fz, topY, h <= PARKOUR.vaultMax ? PARKOUR.stepUpTime : PARKOUR.climbTime);
 }
 function startClimb(p, mode, to, fx, fz, peak, time) {

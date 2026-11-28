@@ -7,7 +7,7 @@
 //   raider.enableGear(); raider.setGear({ weapon1: 'carbine', weapon2: 'pistol', melee: 'crowbar' })
 //   raider.update(dt, { ..., hand: { active, draw, reloadK, swingK, throwK, nade, shots } })
 import * as THREE from 'three';
-import { makeWeapon, disposeWeapon } from './weapon-models.js';
+import { makeWeapon, disposeWeapon, POSE_OF } from './weapon-models.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -105,7 +105,7 @@ export class GearRig {
     for (const [slot, it] of Object.entries(this.items)) {
       if (slot === 'melee') it.holster = 'hip';
       else if (it.kind === 'pistol') it.holster = slot === 'weapon2' && is('weapon1', 'pistol') ? 'thighL' : 'thighR';
-      else it.holster = slot === 'weapon2' && is('weapon1', 'carbine') ? 'back2' : 'back1';
+      else it.holster = slot === 'weapon2' && POSE_OF[this.kinds.weapon1] === 'carbine' ? 'back2' : 'back1';   // (any long gun)
     }
   }
 
@@ -113,13 +113,13 @@ export class GearRig {
     const r = this.r, h = s.hand || {}, dead = s.mode === 'dead';
     const active = h.active || 'unarmed', held = this.items[active];
     const kind = active === 'throw' ? 'grenade' : held ? held.kind : null;
-    const gun = kind === 'carbine' || kind === 'pistol';
+    const gun = !!POSE_OF[kind];                                    // (v0.15: the long guns are held like the carbine)
     const draw = dead ? 0 : smooth(0, 1, h.draw ?? 1);
     const aim = r.w.aim, sprint = r.w.sprint * (1 - aim), use = r.w.use;
     this.wr = dt ? damp(this.wr, h.reloadK >= 0 ? 1 : 0, 14, dt) : (h.reloadK >= 0 ? 1 : 0);
     if (h.shots !== undefined) { if (this.shots >= 0 && h.shots > this.shots) this.kick = Math.min(1.5, this.kick + 1); this.shots = h.shots; }
     this.kick = dt ? damp(this.kick, 0, 16, dt) : 0;
-    const P = gun ? POSES[kind] : null;
+    const P = gun ? POSES[POSE_OF[kind]] : null;
     // the weights of the gun poses, in the order they are blended
     const wS = sprint, wA = aim, wR = this.wr * (1 - 0.35 * aim), wU = use;
     // a bladed stance with a long gun: the chest turns so the left hand reaches the handguard
@@ -167,7 +167,7 @@ export class GearRig {
       const obj = held.obj, ud = obj.userData;
       obj.updateMatrixWorld();
       this.reach(r.arm.R, obj.localToWorld(_w.copy(ud.grip)), POLE_R, 1);
-      let wl = kind === 'carbine' ? smooth(0.55, 0.95, draw) : wA * smooth(0.6, 1, draw);
+      let wl = POSE_OF[kind] === 'carbine' ? smooth(0.55, 0.95, draw) : wA * smooth(0.6, 1, draw);
       wl *= 1 - wU;
       const k = h.reloadK >= 0 ? h.reloadK : -1;
       let magOut = false;
@@ -296,7 +296,7 @@ export class GearRig {
   // the muzzle of the gun in the hands, in the world (for tracers and the flash), or null
   muzzle(active, out) {
     const it = this.items[active];
-    if (!it || !it.obj.userData.muzzle || (it.kind !== 'carbine' && it.kind !== 'pistol')) return null;
+    if (!it || !it.obj.userData.muzzle || !POSE_OF[it.kind]) return null;
     it.obj.updateMatrixWorld();
     return it.obj.localToWorld(out.copy(it.obj.userData.muzzle));
   }

@@ -341,9 +341,16 @@ export function goods(kit, x, z) {
     kit.cbox(x + kit.range(-0.7, 0.7), s * 0.4, z + kit.range(-0.7, 0.7), s, s * 0.8, s, kit.pick(PC.goods), { ry: kit.R() * Math.PI, col: false, k: DET });
   }
 }
-// a canvas stretched over a market lane
+// a canvas stretched over a market lane, on a pole at each corner (v0.15: in the open bazaar yards they floated)
+// (the random numbers are drawn in the same order as before, so the rest of the city is unchanged)
 export function canopy(kit, x, z, yaw, w, d) {
-  kit.cbox(x, kit.range(2.7, 3.2), z, w, 0.04, d, kit.pick(PC.cloth), { ry: yaw, rx: kit.range(-0.08, 0.08), rz: kit.range(-0.08, 0.08), col: false });
+  const y = kit.range(2.7, 3.2), col = kit.pick(PC.cloth), rx = kit.range(-0.08, 0.08), rz = kit.range(-0.08, 0.08);
+  kit.cbox(x, y, z, w, 0.04, d, col, { ry: yaw, rx, rz, col: false });
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const lx = a * (w / 2 - 0.08), lz = b * (d / 2 - 0.08), h = y + lz * Math.sin(rx) - lx * Math.sin(rz);
+    kit.cbox(x + lx * c + lz * s, h / 2, z - lx * s + lz * c, 0.07, h, 0.07, 0x5d4c3c, { ry: yaw, col: false });
+  }
 }
 // little bits on the ground: rubble, trash
 export function bits(kit, x, z, r, n, cols = COL.rubble) {

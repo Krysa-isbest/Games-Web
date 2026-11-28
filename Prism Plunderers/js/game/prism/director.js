@@ -345,9 +345,27 @@ export class PrismDirector {
     g.pos.set(o.x, o.y, o.z); g.prev.copy(g.pos);
     g.vel.set(v.x, v.y, v.z);
     g.fuse = T.fuse; g.T = T; g.src = src; g.rest = false; g.spin = 0; g.clink = 0;
-    g.age = 0; g.target = null; g.homing = false; g.lureT = -1; g.beepT = 0;
+    g.age = 0; g.target = null; g.homing = false; g.lureT = -1; g.beepT = 0; g.stuck = null; g.off = null;
+    g.mesh.scale.setScalar(T.small ? 0.6 : 1);
     this.grenades.push(g);
     return g;
+  }
+  // (v0.15) a Cluster Grenade's bomblets: thrown out round it, each goes off where it lands. Through the prototype,
+  // not the co-op wrapper: every game makes its own from its own copy of the grenade
+  bomblets(pos, T, src) {
+    const B = T._bomb || (T._bomb = { kind: 'impact', damage: T.bombDamage, radius: T.bombRadius, inner: 1, fuse: 2, speed: 0, small: true });
+    for (let i = 0; i < T.bomblets; i++) {
+      const a = i / T.bomblets * Math.PI * 2 + this.rnd() * 0.6, s = 3.5 + this.rnd() * 3;
+      PrismDirector.prototype.throwGrenade.call(this, { x: pos.x, y: pos.y + 0.35, z: pos.z }, { x: Math.cos(a) * s, y: 5 + this.rnd() * 2.5, z: Math.sin(a) * s }, B, src);
+    }
+  }
+  robotAt(pos, pad) {
+    for (const r of this.robots) {
+      if (r.dead || r.gone) continue;
+      const c = center(r), R = PRISM[r.type].radius + pad;
+      if ((c.x - pos.x) ** 2 + (c.y - pos.y) ** 2 + (c.z - pos.z) ** 2 < R * R) return r;
+    }
+    return null;
   }
   // (the update after part 12) the nearest robot within range of a point, for the Seeker Grenade
   nearestRobot(pos, range) {
@@ -384,6 +402,11 @@ export class PrismDirector {
         continue;
       }
       let go = g.fuse <= 0;
+      // (v0.15) a sticky grenade on a robot rides along with it
+      if (g.stuck) {
+        if (!g.stuck.gone) { const c = center(g.stuck); g.pos.set(c.x + g.off.x, c.y + g.off.y, c.z + g.off.z); }
+        g.rest = true;
+      }
       // a seeker: after a moment it finds a robot and steers into it (no gravity while it homes in)
       if (kind === 'seeker' && g.age > 0.45 && !go) {
         if (!g.target || g.target.dead || g.target.gone) g.target = this.nearestRobot(g.pos, T.range);
@@ -409,6 +432,7 @@ export class PrismDirector {
           g.pos.addScaledVector(_w, t);
           left *= 1 - t / len;
           if (kind === 'impact' || (kind === 'seeker' && g.age > 0.45)) { go = true; break; }   // these go off on what they hit
+          if (kind === 'sticky') { g.rest = true; g.vel.set(0, 0, 0); g.fuse = Math.min(g.fuse, T.stick); this.sound('clink', g.pos); break; }   // (v0.15: sticks)
           // bounce: lose most of the speed into the surface and some along it
           const vn = g.vel.x * h.nx + g.vel.y * h.ny + g.vel.z * h.nz;
           if (vn < 0) { g.vel.x -= 1.35 * vn * h.nx; g.vel.y -= 1.35 * vn * h.ny; g.vel.z -= 1.35 * vn * h.nz; }
@@ -418,6 +442,15 @@ export class PrismDirector {
         }
       }
       if (!go && (kind === 'impact' || (kind === 'seeker' && g.age > 0.45)) && this.touchesRobot(g.pos, 0.3)) go = true;
+      if (!go && kind === 'sticky' && !g.stuck && !g.rest) {               // (v0.15) it sticks to a robot it touches
+        const r = this.robotAt(g.pos, 0.25);
+        if (r) {
+          const c = center(r), R = PRISM[r.type].radius * 0.85, ox = g.pos.x - c.x, oy = g.pos.y - c.y, oz = g.pos.z - c.z, ol = Math.hypot(ox, oy, oz) || 1;
+          g.stuck = r; g.off = { x: ox / ol * R, y: oy / ol * R, z: oz / ol * R };
+          g.vel.set(0, 0, 0); g.rest = true; g.fuse = Math.min(g.fuse, T.stick);
+          this.sound('clink', g.pos);
+        }
+      }
       if (go && kind === 'smoke') {
         this.smokeScreen({ x: g.pos.x, y: g.pos.y, z: g.pos.z }, T.radius, T.time);
         this.sound('pop', g.pos);
@@ -428,8 +461,9 @@ export class PrismDirector {
         const pos = { x: g.pos.x, y: g.pos.y + 0.12, z: g.pos.z };
         this.blast(pos, T.radius, T.damage, T.inner, 'blast', 'Your own grenade', pos);
         this.blastRobots(pos, T.radius, T.damage, T.inner, g.src);
-        this.boom(pos, kind === 'seeker' ? 1.1 : 1.25, kind === 'seeker' ? 0xc49bff : 0xffa860);
+        this.boom(pos, T.small ? 0.75 : kind === 'seeker' ? 1.1 : 1.25, kind === 'seeker' ? 0xc49bff : 0xffa860, !!T.small);
         bus.emit('wpn:grenade', pos, T);
+        if (kind === 'cluster') this.bomblets(pos, T, g.src);
         this.recycle('nade', g); this.grenades[i] = this.grenades[this.grenades.length - 1]; this.grenades.pop();
       }
     }

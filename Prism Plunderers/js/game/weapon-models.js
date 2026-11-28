@@ -52,6 +52,70 @@ export function makeWeapon(kind, shadows = true) {
     add(B(0.054, 0.012, 0.12), MAT.accent, 0, 0.052, 0.17);
     g.userData = { kind, grip: pt(0, -0.06, 0.0), fore: pt(0, -0.04, 0.19), muzzle: pt(0, 0.012, 0.65), mag: pt(0, -0.11, 0.12), butt: pt(0, -0.015, -0.25),
       magMesh: mag, magBase: mag.position.clone() };
+  } else if (kind === 'rifle') {                                                 // (v0.15) the Ranger Rifle
+    add(B(0.054, 0.085, 0.36), MAT.gun, 0, 0.01, 0.1);                          // receiver
+    add(B(0.06, 0.06, 0.24), MAT.olive, 0, -0.004, 0.38);                       // handguard
+    add(C(0.015, 0.015, 0.22), MAT.steel, 0, 0.012, 0.6);                       // barrel
+    add(C(0.022, 0.018, 0.07), MAT.gun, 0, 0.012, 0.72);                        // flash hider
+    const mag = add(B(0.032, 0.15, 0.065), MAT.polymer, 0, -0.1, 0.13, 0.28);   // a curved magazine
+    add(B(0.032, 0.1, 0.045), MAT.polymer, 0, -0.07, 0.0, 0.3);                 // grip
+    add(B(0.044, 0.08, 0.2), MAT.olive, 0, -0.02, -0.17);                       // stock
+    add(B(0.048, 0.095, 0.02), MAT.dark, 0, -0.025, -0.275);
+    add(B(0.03, 0.03, 0.12), MAT.gun, 0, 0.075, 0.12);                          // a carry rail
+    add(B(0.056, 0.012, 0.1), MAT.accent, 0, 0.056, 0.22);
+    g.userData = { kind, grip: pt(0, -0.06, 0.0), fore: pt(0, -0.04, 0.36), muzzle: pt(0, 0.012, 0.76), mag: pt(0, -0.12, 0.13), butt: pt(0, -0.02, -0.28),
+      magMesh: mag, magBase: mag.position.clone() };
+  } else if (kind === 'shotgun') {                                               // (v0.15) the Scattergun
+    add(B(0.056, 0.075, 0.28), MAT.gun, 0, 0.01, 0.06);                         // receiver
+    add(C(0.019, 0.019, 0.42), MAT.steel, 0, 0.026, 0.42);                      // barrel
+    add(C(0.017, 0.017, 0.34), MAT.gun, 0, -0.012, 0.38);                       // tube under it
+    const pump = add(B(0.058, 0.045, 0.14), MAT.rust, 0, -0.012, 0.38);         // the pump (the left hand)
+    add(B(0.034, 0.1, 0.045), MAT.polymer, 0, -0.065, -0.02, 0.35);             // grip
+    add(B(0.048, 0.085, 0.22), MAT.rust, 0, -0.03, -0.19, -0.08);               // wooden stock
+    add(B(0.05, 0.1, 0.02), MAT.dark, 0, -0.04, -0.3);
+    add(B(0.012, 0.012, 0.012), MAT.accent, 0, 0.05, 0.62);                     // bead sight
+    g.userData = { kind, grip: pt(0, -0.06, -0.02), fore: pt(0, -0.035, 0.38), muzzle: pt(0, 0.026, 0.64), mag: pt(0, -0.03, 0.1), butt: pt(0, -0.035, -0.3),
+      magMesh: pump, magBase: pump.position.clone() };
+  } else if (kind === 'sniper') {                                                // (v0.15) the Longshot
+    add(B(0.05, 0.075, 0.34), MAT.gun, 0, 0.01, 0.08);                          // receiver
+    add(C(0.016, 0.013, 0.56), MAT.steel, 0, 0.015, 0.52);                      // a long barrel
+    add(C(0.024, 0.024, 0.08), MAT.gun, 0, 0.015, 0.82);                        // suppressor-ish muzzle
+    add(B(0.06, 0.05, 0.26), MAT.polymer, 0, -0.01, 0.34);                      // forend
+    add(C(0.026, 0.026, 0.26), MAT.dark, 0, 0.085, 0.08);                       // the scope
+    add(C(0.032, 0.03, 0.04), MAT.dark, 0, 0.085, 0.22);
+    add(new THREE.CircleGeometry(0.024, 12), new THREE.MeshStandardMaterial({ color: 0x5aa9ff, emissive: 0x2a6fd8, emissiveIntensity: 0.6 }), 0, 0.085, 0.241);
+    add(C(0.006, 0.006, 0.05), MAT.steel, 0.03, 0.025, 0.02, 0, 0, Math.PI / 2);   // the bolt handle
+    const mag = add(B(0.03, 0.07, 0.07), MAT.polymer, 0, -0.06, 0.1);           // a short box magazine
+    add(B(0.034, 0.1, 0.045), MAT.polymer, 0, -0.07, -0.02, 0.3);
+    add(B(0.046, 0.09, 0.24), MAT.polymer, 0, -0.025, -0.2);                    // stock with a cheek rest
+    add(B(0.048, 0.03, 0.12), MAT.polymer, 0, 0.03, -0.2);
+    add(B(0.05, 0.1, 0.02), MAT.dark, 0, -0.03, -0.33);
+    g.userData = { kind, grip: pt(0, -0.06, -0.02), fore: pt(0, -0.04, 0.36), muzzle: pt(0, 0.015, 0.86), mag: pt(0, -0.09, 0.1), butt: pt(0, -0.03, -0.33),
+      magMesh: mag, magBase: mag.position.clone() };
+  } else if (kind === 'lance') {                                                 // (v0.15) the Prism Lance
+    add(B(0.06, 0.1, 0.32), MAT.dark, 0, 0.01, 0.08);                           // body
+    add(B(0.07, 0.07, 0.22), MAT.gun, 0, 0.0, 0.34);
+    add(C(0.02, 0.012, 0.26), MAT.steel, 0, 0.012, 0.58);                       // emitter
+    for (const z of [0.26, 0.33, 0.4, 0.47]) add(new THREE.TorusGeometry(0.04, 0.007, 6, 16), MAT.coil, 0, 0.0, z);   // the coils
+    add(new THREE.OctahedronGeometry(0.03, 0), MAT.coil, 0, 0.012, 0.72);       // a crystal tip
+    const mag = add(B(0.034, 0.08, 0.07), MAT.coil, 0, -0.08, 0.12, 0.15);      // the energy cell
+    add(B(0.034, 0.1, 0.045), MAT.polymer, 0, -0.07, -0.01, 0.3);
+    add(B(0.044, 0.08, 0.18), MAT.dark, 0, -0.02, -0.16);
+    add(B(0.048, 0.09, 0.02), MAT.coil, 0, -0.025, -0.255);
+    g.userData = { kind, grip: pt(0, -0.06, -0.01), fore: pt(0, -0.04, 0.32), muzzle: pt(0, 0.012, 0.75), mag: pt(0, -0.11, 0.12), butt: pt(0, -0.02, -0.26),
+      magMesh: mag, magBase: mag.position.clone() };
+  } else if (kind === 'launcher') {                                              // (v0.15) the Breacher
+    add(C(0.05, 0.05, 0.5, 12), MAT.olive, 0, 0.02, 0.22);                      // the fat tube
+    add(C(0.058, 0.058, 0.05, 12), MAT.dark, 0, 0.02, 0.48);                    // muzzle ring
+    add(C(0.058, 0.058, 0.05, 12), MAT.dark, 0, 0.02, -0.02);
+    const drum = add(C(0.07, 0.07, 0.1, 6), MAT.gun, 0, -0.04, 0.12);           // the revolving drum
+    add(B(0.034, 0.1, 0.045), MAT.polymer, 0, -0.08, -0.02, 0.3);
+    add(B(0.034, 0.09, 0.045), MAT.polymer, 0, -0.06, 0.3, -0.1);               // front grip
+    add(B(0.044, 0.08, 0.2), MAT.gun, 0, -0.03, -0.17);
+    add(B(0.05, 0.1, 0.02), MAT.dark, 0, -0.035, -0.27);
+    add(B(0.07, 0.014, 0.12), MAT.accent, 0, 0.075, 0.2);
+    g.userData = { kind, grip: pt(0, -0.07, -0.02), fore: pt(0, -0.09, 0.3), muzzle: pt(0, 0.02, 0.52), mag: pt(0, -0.06, 0.12), butt: pt(0, -0.035, -0.27),
+      magMesh: drum, magBase: drum.position.clone() };
   } else if (kind === 'crowbar') {
     add(C(0.013, 0.013, 0.62, 8), MAT.rust, 0, 0, 0.2);                         // shaft
     add(C(0.013, 0.008, 0.12, 8), MAT.rust, 0, 0.04, 0.53, -0.6);               // the bent end
@@ -69,4 +133,7 @@ export function makeWeapon(kind, shadows = true) {
 export function disposeWeapon(g) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
 
 // the model kind for an item id
-export const MODEL_OF = { scrap_pistol: 'pistol', pulse_carbine: 'carbine', crowbar: 'crowbar', frag_grenade: 'grenade' };
+export const MODEL_OF = { scrap_pistol: 'pistol', pulse_carbine: 'carbine', crowbar: 'crowbar', frag_grenade: 'grenade',
+  ranger_rifle: 'rifle', scattergun: 'shotgun', longshot: 'sniper', prism_lance: 'lance', breacher: 'launcher' };
+// how each gun is held (gear.js POSES): the long guns like the carbine, the pistol on its own
+export const POSE_OF = { pistol: 'pistol', carbine: 'carbine', rifle: 'carbine', shotgun: 'carbine', sniper: 'carbine', lance: 'carbine', launcher: 'carbine' };

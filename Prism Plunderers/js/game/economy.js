@@ -25,7 +25,12 @@ export const STATIONS = [
     levels: [{ cr: 600, items: [['scrap_metal', 8]] }, { cr: 2500, items: [['electronics', 4], ['prism_alloy', 4]] }, { cr: 6000, items: [['prism_circuit', 4], ['thruster_coil', 3]] }],
     recipes: [['light_ammo', 30, 1, [['scrap_metal', 2]]], ['pulse_cell', 45, 1, [['battery', 1], ['scrap_metal', 1]]], ['scrap_pistol', 1, 1, [['scrap_metal', 6], ['wires', 2]]],
       ['medium_ammo', 30, 2, [['scrap_metal', 3], ['plastic_parts', 1]]], ['pulse_carbine', 1, 2, [['scrap_metal', 8], ['electronics', 3], ['prism_circuit', 2], ['thruster_coil', 1]]],
-      ['heavy_ammo', 15, 3, [['scrap_metal', 3], ['rubber_parts', 1]]]] },
+      ['heavy_ammo', 15, 3, [['scrap_metal', 3], ['rubber_parts', 1]]],
+      // (v0.15) the new guns and their ammo
+      ['ranger_rifle', 1, 2, [['scrap_metal', 10], ['plastic_parts', 3], ['wires', 2]]], ['scattergun', 1, 2, [['scrap_metal', 9], ['rubber_parts', 3], ['wires', 1]]],
+      ['longshot', 1, 3, [['scrap_metal', 12], ['electronics', 3], ['prism_optic', 1]]], ['breacher', 1, 3, [['scrap_metal', 10], ['roach_plate', 1], ['electronics', 2]]],
+      ['explosive_rounds', 4, 3, [['scrap_metal', 2], ['battery', 1], ['plastic_parts', 1]]],
+      ['prism_lance', 1, 3, [['storm_capacitor', 1], ['prism_circuit', 4], ['prism_shard', 2]]], ['energy_ammo', 8, 3, [['battery', 2], ['prism_circuit', 1]]]] },
   { id: 'medbay', name: 'Med station', icon: 'medkit', desc: 'Bandages, stims and medkits.',
     levels: [{ cr: 500, items: [['fabric', 4]] }, { cr: 2200, items: [['electronics', 3], ['battery', 4]] }],
     recipes: [['bandage', 1, 1, [['fabric', 2]]], ['stim', 1, 1, [['plastic_parts', 1], ['battery', 1]]], ['herbal_bandage', 1, 2, [['fabric', 3], ['battery', 1]]],
@@ -42,7 +47,8 @@ export const STATIONS = [
     levels: [{ cr: 900, items: [['battery', 3], ['scrap_metal', 6]] }, { cr: 2500, items: [['electronics', 3], ['prism_alloy', 3]] }, { cr: 6000, items: [['prism_circuit', 3], ['fly_engine', 2]] }],
     recipes: [['frag_grenade', 1, 1, [['scrap_metal', 2], ['battery', 1]]], ['impact_grenade', 1, 1, [['scrap_metal', 2], ['plastic_parts', 1]]],
       ['tactical_grenade', 1, 1, [['plastic_parts', 2], ['fabric', 1]]], ['lure_grenade', 1, 2, [['electronics', 1], ['battery', 1], ['plastic_parts', 1]]],
-      ['seeker_grenade', 1, 3, [['fly_engine', 1], ['prism_circuit', 1], ['battery', 2]]]] },
+      ['seeker_grenade', 1, 3, [['fly_engine', 1], ['prism_circuit', 1], ['battery', 2]]],
+      ['sticky_grenade', 1, 2, [['scrap_metal', 2], ['rubber_parts', 2]]], ['cluster_grenade', 1, 2, [['scrap_metal', 3], ['battery', 1], ['plastic_parts', 1]]]] },
 ];
 export const stationLevel = id => P.workshop.stations[id] | 0;
 // what is missing for a list of costs: [{ id, need, have }] (empty: you can pay it)
@@ -81,8 +87,18 @@ export function addToStash(id, n) {
 
 // ---------- the Trader ----------
 // what it sells; prices shift a little every day (DESIGN 8.3)
-export const TRADER_STOCK = ['light_ammo', 'pulse_cell', 'bandage', 'stim', 'medkit', 'prism_charger', 'frag_grenade', 'impact_grenade', 'tactical_grenade', 'shield_light', 'scrap_pistol', 'scav_kit'];
-const BUY_PACK = { light_ammo: 30, pulse_cell: 45 };
+// (v0.15, the user: "the shop could be made into sections like weapons, Healing, and such") what the Trader sells,
+// by section
+export const TRADER_SECTIONS = [
+  { id: 'weapons', name: 'Weapons', items: ['scrap_pistol', 'ranger_rifle', 'scattergun'] },
+  { id: 'ammo', name: 'Ammo', items: ['light_ammo', 'pulse_cell', 'medium_ammo', 'heavy_ammo'] },
+  { id: 'healing', name: 'Healing', items: ['bandage', 'stim', 'medkit'] },
+  { id: 'shields', name: 'Shields', items: ['shield_light', 'prism_charger'] },
+  { id: 'grenades', name: 'Grenades', items: ['frag_grenade', 'impact_grenade', 'tactical_grenade', 'sticky_grenade'] },
+  { id: 'kits', name: 'Kits', items: ['scav_kit'] },
+];
+export const TRADER_STOCK = TRADER_SECTIONS.flatMap(s => s.items);
+const BUY_PACK = { light_ammo: 30, pulse_cell: 45, medium_ammo: 30, heavy_ammo: 15 };
 const dayShift = id => {                                   // -10 % .. +10 %, the same all day for everyone
   const d = Math.floor(Date.now() / 86400000);
   let h = d * 2654435761;

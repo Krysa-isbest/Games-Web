@@ -331,6 +331,9 @@ body.debug .chips { display: flex; }
 
 /* use prompt */
 .prompt { position: absolute; left: 50%; top: calc(50% + 70px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 999px; background: rgba(8, 9, 12, .72); }
+.hud-climb { position: absolute; left: 50%; top: calc(50% + 74px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: rgba(8, 9, 12, .6); font: 600 14px var(--ui); color: #e9edf2; white-space: nowrap; }
+.hud-climb b { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .14); font: 700 12px var(--cond); letter-spacing: .04em; }
+.hud-climb.hidden { display: none; }
 .pr-key { position: relative; width: 36px; height: 36px; display: grid; place-items: center; }
 .pr-key svg { position: absolute; inset: 0; transform: rotate(-90deg); }
 .pr-bg { fill: rgba(255, 255, 255, .12); stroke: rgba(255, 255, 255, .25); stroke-width: 2; }
@@ -658,6 +661,11 @@ body[data-mode="game"] #fps { top: 10px; }
 .btn.wide { width: 100%; margin-top: 8px; }
 .btn kbd { margin-right: 8px; }
 .trade { display: grid; gap: 4px; margin-bottom: 8px; max-height: 46vh; overflow-y: auto; }
+.tr-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
+.tr-tab { padding: 5px 11px; border: 0; border-radius: 3px; background: var(--row); color: var(--text); font: 600 14px var(--cond); letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+.tr-tab:hover { background: rgba(255, 255, 255, .12); } .tr-tab.on { background: var(--acc); color: var(--acc-ink); }
+.tr-sec { margin: 8px 0 2px; font: 700 13px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--acc); }
+.tr-sec:first-child { margin-top: 0; }
 .tr-row { display: grid; grid-template-columns: 30px 1fr auto auto; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 3px; background: var(--row); }
 .tr-row .ic { width: 26px; height: 26px; }
 .tr-row b { font: 600 16px var(--cond); color: var(--cream); }

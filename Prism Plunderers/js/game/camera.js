@@ -42,7 +42,7 @@ export class OrbitCam {
     this.dist = damp(this.dist, v.d, 9, dt);
     this.side = damp(this.side, v.s, 9, dt);
     this.up = damp(this.up, v.u, 9, dt);
-    this.fovK = damp(this.fovK, v.f, 10, dt);
+    this.fovK = damp(this.fovK, v.f / (st.aim && st.zoom ? st.zoom : 1), 10, dt);   // (v0.15: a scope zooms further, st.zoom)
     if (st.dead) this.yaw += dt * 0.25;                 // a slow turn around the body
     const py = target.y + st.eye;
     this.pivotY = this.pivotY === null ? py : damp(this.pivotY, py, 16, dt);

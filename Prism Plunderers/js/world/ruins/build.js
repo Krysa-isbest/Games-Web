@@ -329,7 +329,8 @@ export function buildRuins(scene, phys, glow, seed = 3000) {
     im.receiveShadow = true;
     group.add(im);
   }
-  for (const s of L.signs) sign(group, s);
+  // (v0.15, the user: "the signs should be removed") the info boards ("Off-ramp", "Collapsed Tower"...) are no longer
+  // put up; L.signs stays in the layout data
 
   // ---------- loot containers ----------
   const opened = new Map();
@@ -506,26 +507,4 @@ function spriteBatch(n, map, additive) {
   };
 }
 
-// a sign on a post, drawn on a canvas (skipped where there is no canvas, like the offline tests)
-function sign(group, s) {
-  const c = typeof document !== 'undefined' && document.createElement ? document.createElement('canvas') : null;
-  if (!c || !c.getContext) return;
-  c.width = 512; c.height = 200;
-  const g = c.getContext('2d');
-  if (!g) return;
-  g.fillStyle = 'rgba(14,16,21,0.92)'; g.fillRect(0, 0, 512, 200);
-  g.fillStyle = '#ffb224'; g.fillRect(0, 0, 12, 200);
-  g.fillStyle = '#ffffff'; g.font = '700 60px "Barlow Condensed", "Arial Narrow", sans-serif'; g.textBaseline = 'top';
-  g.fillText(s.title.toUpperCase(), 34, 22);
-  g.fillStyle = '#b9bfc8'; g.font = '500 32px Barlow, Arial, sans-serif';
-  s.sub.split('\n').forEach((t, i) => g.fillText(t, 34, 104 + i * 40));
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.94), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
-  board.position.set(s.x, s.y, s.z); board.rotation.y = s.ry || 0;
-  group.add(board);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, s.y - 0.4, 6), new THREE.MeshStandardMaterial({ color: 0x50555d, roughness: 0.6 }));
-  post.position.set(s.x, (s.y - 0.4) / 2, s.z);
-  group.add(post);
-}
 export { CONTAINER_H };
