@@ -99,7 +99,10 @@ export function chat(text) {
 // the leader starts a raid for everyone: a shared seed, the squad in order (the order picks the spot at the drop zone)
 export function startRaid() {
   if (!Squad.host) return null;
-  const m = { t: 'raid:start', seed: (Math.random() * 0xffffffff) >>> 0, members: Squad.members.map(q => ({ id: q.id, name: q.name })) };
+  // (v0.16) dest: where the leader is going (The Ruins or the test range); raids: the leader's finished raids, so the
+  // whole squad plays at the leader's threat level
+  const m = { t: 'raid:start', seed: (Math.random() * 0xffffffff) >>> 0, members: Squad.members.map(q => ({ id: q.id, name: q.name })),
+    dest: P.dest === 'test' ? 'test' : 'ruins', raids: P.stats?.raids || 0 };
   broadcast(m);
   Squad.inRaid = true; Squad.loaded = new Set(); Squad.go = false;
   for (const q of Squad.members) { q.status = 'raid'; if (!q.host) q.ready = false; }      // (ready again for the next one)

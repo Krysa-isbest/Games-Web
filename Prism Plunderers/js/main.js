@@ -43,8 +43,8 @@ Scenes.add('ruins', () => import('./scenes/ruins.js').then(m => m.default()));
 $('ver').textContent = `${VERSION} · ${BUILD}`;
 // a broken menu part must never stop the whole game from starting
 initSquadUI();
-// Play: The Ruins or the test range; with a squad (part 12) always The Ruins, everyone with the same seed
-try { initMainMenu({ play: (o = {}) => Scenes.go(o.coop ? 'ruins' : P.dest === 'test' ? 'test' : 'ruins', o) }); }
+// Play: The Ruins or the test range; with a squad (part 12) where the leader goes (v0.16: the test range too)
+try { initMainMenu({ play: (o = {}) => Scenes.go(o.coop ? (o.coop.dest === 'test' ? 'test' : 'ruins') : P.dest === 'test' ? 'test' : 'ruins', o) }); }
 catch (e) { console.error(e); setTimeout(() => UI.toast('Part of the menu failed to load: ' + e.message, 'bad'), 1500); }
 
 // sound starts with the first click or key press (browser rule), then hover and click blips on every button

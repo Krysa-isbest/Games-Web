@@ -59,7 +59,8 @@ export default function createRuins() {
     },
     setup: api => {
       const coop = api.params.coop || null;
-      const t = threat();                                     // (part 11: difficulty grows with your raids)
+      // (part 11: difficulty grows with your raids; v0.16: a squad plays at the leader's level, sent with the start)
+      const t = coop && Number.isFinite(coop.raids) ? threat(coop.raids) : threat();
       api.prism.reinforcements = podTypes(t);
       const spawner = new PrismSpawner(api.prism, scaleGroups(api.world.layout.prism, t));
       const guest = !!coop && NET.role === 'guest', host = !!coop && NET.role === 'host';

@@ -299,7 +299,8 @@ export function createWorldSync(api, mates, raid = null) {
       else if (kind === 'wreck') { const r = byId(a[0]); if (r) { r.pos.x = a[1]; r.pos.y = a[2]; r.pos.z = a[3]; dir.boom(center(r), WRECK_BOOM[r.type] || 0.7); dir.wreck(r); bufs.delete(a[0]); } }
       else if (kind === 'gone') { const r = byId(a[0]); if (r) dir.remove(r); bufs.delete(a[0]); }
     }
-    dir.puppet = () => {
+    dir.puppet = dt => {
+      for (const r of dir.robots) r.hurtT += dt || 0;            // (v0.16: the hit flash and the health bars run out here too)
       if (view < 0) return;
       view = Math.min(view + 1, newest);
       queue.sort((x, y) => x[0] - y[0]);

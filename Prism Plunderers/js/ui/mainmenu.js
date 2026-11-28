@@ -111,7 +111,7 @@ function renderPlay() {
   if (!t) return;
   if (!Squad.on) { t.textContent = 'Play'; return; }
   const me = Squad.members.find(m => m.id === NET.id);
-  t.textContent = Squad.host ? (allReady() ? 'Start raid' : 'Waiting...') : me?.ready ? 'Ready ✓' : 'Ready';
+  t.textContent = Squad.host ? (allReady() ? (P.dest === 'test' ? 'Start (test range)' : 'Start raid') : 'Waiting...') : me?.ready ? 'Ready ✓' : 'Ready';
 }
 function playPressed() {
   if (!Squad.on) { onPlay(); return; }
