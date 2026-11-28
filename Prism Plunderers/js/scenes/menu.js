@@ -9,6 +9,8 @@ import { glowTexture } from '../world/sky.js';
 import { showRaidSummary } from '../game/raid.js';
 import { P } from '../core/save.js';
 import { bus } from '../core/events.js';
+import { NET } from '../net/net.js';
+import { Squad } from '../net/squad.js';
 
 // ---------- the workshop (part 8): a room under the ruins, a bench for each station, Pip the rooster ----------
 // Built away from the street (the camera cuts to it when the Workshop tab opens). A bench not built yet is a faint
@@ -268,6 +270,22 @@ export default function createMenu() {
   rim.position.set(1.3, 2.2, RZ - 1.4);
   scene.add(rim);
 
+  // ---------- (part 12) your squad stands beside you ----------
+  const mates = [];
+  const MATE_AT = [[-1.3, -0.6], [1.35, -0.65], [-2.5, -1.3]];
+  function syncMates() {
+    const others = Squad.on ? Squad.members.filter(m => m.id !== NET.id) : [];
+    while (mates.length > others.length) { const m = mates.pop(); scene.remove(m.r.root); m.r.dispose(); }
+    while (mates.length < others.length) {
+      const r = new Raider({ shadows: false }), [x, z] = MATE_AT[mates.length];
+      r.setGear({ weapon1: 'carbine', weapon2: 'pistol', melee: 'crowbar' });
+      r.root.position.set(x, 0, RZ + z);
+      r.root.rotation.y = -0.22 + (x < 0 ? 0.3 : -0.3);
+      scene.add(r.root);
+      mates.push({ r, ph: mates.length * 2.1 + 0.7 });
+    }
+  }
+
   // ---------- the Fink, behind your raider ----------
   const fink = makeFink(tex);
   fink.scale.setScalar(0.8);
@@ -301,7 +319,9 @@ export default function createMenu() {
         bus.on('lobby:tab', id => { mode = id === 'workshop' ? 'workshop' : 'lobby'; }),
         bus.on('lobby:station', id => { station = id; }),
         bus.on('lobby:built', () => ws.refresh()),
+        bus.on('squad', syncMates),
       );
+      syncMates();
       UI.reset('main');
       if (params.raid) showRaidSummary(params.raid, UI);    // back from a raid: what you brought out, what you lost
     },
@@ -318,6 +338,7 @@ export default function createMenu() {
       raider.root.rotation.y = -0.22 + Math.sin(t * 0.23) * 0.05;
       look = damp(look, mx * 0.9 + Math.sin(t * 0.31) * 0.15, 2, dt);
       raider.update(dt, { mode: 'move', speed: 0, grounded: true, idle: true, lookYaw: look + 0.18, lookPitch: -my * 0.35 + Math.sin(t * 0.5) * 0.05 });
+      for (const m of mates) m.r.update(dt, { mode: 'move', speed: 0, grounded: true, idle: true, lookYaw: Math.sin(t * 0.27 + m.ph) * 0.35, lookPitch: Math.sin(t * 0.4 + m.ph) * 0.06 });
 
       // the Fink bobs, turns, and sweeps the street behind them
       fink.position.set(1.8, 2.4 + Math.sin(t * 0.9) * 0.16, RZ - 4.2);
@@ -365,8 +386,9 @@ export default function createMenu() {
         return;
       }
       // the camera frames the raider head to boots, and drifts a little with the mouse
-      camera.position.set(cx * 0.35, 1.05 - cy * 0.12 + Math.sin(t * 0.2) * 0.02, RZ + 3.5);
-      camera.lookAt(cx * 0.1, 0.98, RZ);
+      const back = mates.length ? 0.9 + mates.length * 0.35 : 0;          // (a squad: a step back, so everyone is in the picture)
+      camera.position.set(cx * 0.35, 1.05 - cy * 0.12 + Math.sin(t * 0.2) * 0.02 + back * 0.08, RZ + 3.5 + back);
+      camera.lookAt(cx * 0.1, 0.98, RZ - back * 0.2);
     },
     resize(w, h) { fitCamera(camera, w, h); },
   };

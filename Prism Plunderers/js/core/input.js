@@ -39,6 +39,7 @@ export const ACTIONS = {
   inventory:  { def: 'Tab',     name: 'Inventory',              group: 'Gear' },
   map:        { def: 'KeyM',    name: 'Map',                    group: 'Team' },
   ping:       { def: 'Mouse1',  name: 'Ping',                   group: 'Team' },
+  chat:       { def: 'KeyT',    name: 'Squad chat',             group: 'Team' },
 };
 export const GROUPS = ['Movement', 'Combat', 'Gear', 'Team'];
 

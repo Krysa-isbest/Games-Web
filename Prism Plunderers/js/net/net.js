@@ -4,6 +4,8 @@
 //    (PPI1...), the friend pastes it and gets a reply code (PPR1...), the host pastes that back. Works on a LAN and
 //    over Tailscale (the link uses the computers' own addresses). Each code works once and runs out after 15 min.
 // Ported from Whiteout's net.js. Messages are JSON; big ones go in pieces (a data channel only promises ~16 KB).
+import { S } from '../core/save.js';
+
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }];
 export const MAX = 4;
 export const CODE_LIFE = 15 * 60 * 1000;
@@ -80,9 +82,15 @@ async function loadPeerJS() {
   });
 }
 const PREFIX = 'prism-plunderers-';
+// the free public PeerJS server, or your own (Settings > Game > Network), e.g. `npx peer --port 9000` on a Tailscale PC
+export const peerOpts = () => ({
+  config: { iceServers: S.peerOwn ? [] : STUN },
+  ...(S.peerOwn && S.peerHost ? { host: S.peerHost.trim(), port: +S.peerPort || 9000, path: S.peerPath || '/', secure: !!S.peerSecure } : {}),
+});
 const niceErr = e => {
   const t = e?.type || '';
   if (t === 'peer-unavailable') return 'No squad with that code. Check it, and ask the host whether the room is still open.';
+  if ((t === 'network' || t === 'server-error' || t === 'socket-error') && S.peerOwn) return `Cannot reach your room server at ${S.peerHost}:${S.peerPort}. Is it running? (Settings > Game > Network)`;
   if (t === 'network' || t === 'server-error' || t === 'socket-error') return 'Cannot reach the room server. Check your internet connection, or use the invite codes.';
   if (t === 'unavailable-id') return 'That room code is taken. Try again.';
   return e?.message || 'Something went wrong with the connection.';
@@ -91,7 +99,7 @@ const timeout = (ms, why) => new Promise((_, rej) => setTimeout(() => rej(new Er
 export async function hostRoom() {
   await loadPeerJS();
   const code = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random() * 32 | 0]).join('');
-  const peer = new window.Peer(PREFIX + code.toLowerCase(), { config: { iceServers: STUN } });
+  const peer = new window.Peer(PREFIX + code.toLowerCase(), peerOpts());
   await Promise.race([new Promise((res, rej) => { peer.on('open', res); peer.on('error', e => rej(new Error(niceErr(e)))); }), timeout(15000, niceErr({ type: 'network' }))]);
   Object.assign(NET, { peer, mode: 'peerjs', code, role: 'host', id: 'p0' });
   peer.on('disconnected', () => { try { peer.reconnect(); } catch { /* gone */ } });
@@ -109,7 +117,7 @@ export async function hostRoom() {
 }
 export async function joinRoom(code) {
   await loadPeerJS();
-  const peer = new window.Peer({ config: { iceServers: STUN } });
+  const peer = new window.Peer(peerOpts());
   await Promise.race([new Promise((res, rej) => { peer.on('open', res); peer.on('error', e => rej(new Error(niceErr(e)))); }), timeout(15000, niceErr({ type: 'network' }))]);
   const dc = peer.connect(PREFIX + code.trim().toLowerCase(), { reliable: true });
   await Promise.race([new Promise((res, rej) => { dc.on('open', res); peer.on('error', e => rej(new Error(niceErr(e)))); }), timeout(15000, 'Timed out. Check the code.')]);

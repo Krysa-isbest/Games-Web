@@ -11,7 +11,8 @@
 import { ITEMS } from './items.js';
 import { count, take, getAt, setAt } from './inventory.js';
 import { damageRobot } from './prism/robot.js';
-import { heal, restoreShield, shieldFull } from './damage.js';
+import { heal, restoreShield, rechargeShield, shieldFull } from './damage.js';
+import { SHIELDS } from './stats.js';
 import { fwdX, fwdZ } from './move-math.js';
 import { G } from '../core/physics.js';
 import { bus } from '../core/events.js';
@@ -195,6 +196,7 @@ function shoot(p, cmd, ctx, W, it) {
   }
   let res = null;
   if (hit.robot) res = damageRobot(hit.robot, hit.part, W.damage, ctx.director.ctx, { id: p.id, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } });
+  else if (hit.missile) res = ctx.director.missileDown(hit.missile, { id: p.id, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } });   // (a Citadel missile: one hit)
   ctx.director.hear(p.pos, W.noise, 0.35);
   bus.emit('wpn:shot', p, { muzzle: m, point: hit.point, res, wall: !!hit.wall, id: it.id, recoil: W.recoil });
 }
@@ -279,13 +281,16 @@ export function grenadeLaunch(p, T) {
 export function cannotUse(p, id) {
   const def = ITEMS[id], u = def && def.use;
   if (!u) return 'This cannot be used';
-  if (u.shield) {
+  if (u.charge || u.repair) {
     if (!p.shield) return 'No shield equipped';
-    if (!u.shield.includes(p.shield.type)) return `A ${def.name} does not fit a ${p.shield.type} shield`;
+    const sh = p.shield, S = SHIELDS[sh.type];
+    if (u.repair) return sh.dur >= S.dur - 0.5 && sh.hp >= S.hp - 0.5 ? 'The shield is in perfect shape' : null;
+    if (sh.dur <= 0) return 'The shield is worn out: it needs a Repair Kit';
     if (shieldFull(p)) return 'The shield is full';
     return null;
   }
-  if (u.heal && p.health >= p.maxHealth - 0.5 && !(u.stamina && p.stamina < p.maxStamina - 1)) return 'Health is full';
+  if (u.heal && p.health >= p.maxHealth - 0.5) return 'Health is full';
+  if (u.stamina && !u.heal && p.stamina >= p.maxStamina - 0.5 && p.rush > 0) return 'Already pumped';
   return null;
 }
 function quickUse(p, i) {
@@ -322,8 +327,10 @@ function stepUsing(p, dt) {
   if (u.t < u.time) return;
   const U = ITEMS[u.id].use;
   if (U.heal) heal(p, U.heal);
-  if (U.stamina) { p.stamina = Math.min(p.maxStamina, p.stamina + U.stamina); p.winded = false; }
-  if (U.shield) restoreShield(p);
+  if (U.stamina) { p.stamina = U.stamina === 'max' ? p.maxStamina : Math.min(p.maxStamina, p.stamina + U.stamina); p.winded = false; }
+  if (U.rush) p.rush = U.rush;                                     // (a stim: sprinting costs nothing for a while)
+  if (U.charge) rechargeShield(p, U.charge);
+  if (U.repair) restoreShield(p);
   it.n -= 1;
   if (it.n <= 0) setAt(p.inv, u.ref, null);
   p.using = null;

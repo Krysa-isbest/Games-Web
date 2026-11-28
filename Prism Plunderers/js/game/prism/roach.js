@@ -111,8 +111,9 @@ export const roach = {
       view.beam.set(_a, _b, 0.9 + Math.sin(t * 50) * 0.1, 0.07 + Math.sin(t * 37) * 0.012);
       if (Math.random() < 0.5) dir.fx.sparks(_b, 0xd9b8ff, 1, 2.5);
     } else view.beam.hide();
-    if (r.act === 'charge' && dir.player && !r.dead) {                  // the tell: a thin aiming line
-      const e = eyeOf(r), p = dir.player;
+    const aimAt = dir.targetOf ? dir.targetOf(r) : dir.player;          // (part 12: the one it is after)
+    if (r.act === 'charge' && aimAt && !r.dead) {                       // the tell: a thin aiming line
+      const e = eyeOf(r), p = aimAt;
       _a.set(e.x, e.y, e.z); _b.set(p.pos.x, p.pos.y + p.height * 0.6, p.pos.z);
       view.aim.set(_a, _b, 0.2 + 0.5 * (1 - r.actT / D.charge));
     } else view.aim.hide();
@@ -158,6 +159,10 @@ function startStomp(r, ctx, front) {
 // not yet hostile: walks its patrol route (stopping at each point to look around), or plods between points
 // around its home. When something catches its eye it stops and stares that way until it is sure (or forgets).
 function wander(r, ctx, dt, p) {
+  if (r.lure) {                                                      // (a Lure Grenade beeping nearby: plod over)
+    if (Math.hypot(r.lure.x - r.pos.x, r.lure.z - r.pos.z) > 4) walkToward(r, r.lure.x, r.lure.z, 1.8, dt, D.turn); else stopWalking(r, dt);
+    return;
+  }
   if (r.aware > 0.12 && r.lastSeen) {
     stopWalking(r, dt);
     turnToward(r, yawOf(r.lastSeen.x - r.pos.x, r.lastSeen.z - r.pos.z), D.turn * 0.8, dt);

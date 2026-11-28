@@ -19,6 +19,13 @@ export function groundY(r, ctx) {
 // not yet hostile: fly its patrol route if it has one, otherwise hover around home in a slow circle (a guard,
 // r.hover { r, alt }, circles as wide and as high as it was told; the ground under its home is measured once)
 export function patrol(r, ctx, dt, radius, alt, speed) {
+  // a Lure Grenade beeping nearby: go and look (circling it a few metres off)
+  if (r.lure) {
+    const L = r.lure, a = (ctx.time * 0.6 + r.phase) % (Math.PI * 2);
+    flyToward(r, L.x + Math.cos(a) * 3.5, Math.max(groundY(r, ctx), L.y) + (r.hover ? r.hover.alt : alt), L.z + Math.sin(a) * 3.5, Math.max(speed * 2, 4.5), 5, dt);
+    turnToward(r, yawOf(L.x - r.pos.x, L.z - r.pos.z), 2.5, dt);
+    return;
+  }
   if (r.route && r.route.length) { followRoute(r, ctx, dt, alt, speed); return; }
   const rad = r.hover ? r.hover.r : radius, h = r.hover ? r.hover.alt : alt;
   r.patrolA = (r.patrolA ?? r.phase) + dt * speed / Math.max(rad, 1);
@@ -156,7 +163,7 @@ const _tmp = new THREE.Vector3();
 
 // the lock-on laser: from the eye to the player's chest while locking
 export function drawLock(view, r, dir, color, width) {
-  const p = dir.player;
+  const p = dir.targetOf ? dir.targetOf(r) : dir.player;                 // (part 12: the one it is after)
   if (!view.lockBeam) view.lockBeam = dir.fx.beam(color, width);
   if (r.atk === 'lock' && p && !r.dead && r.sees) {
     const e = eyeOf(r);

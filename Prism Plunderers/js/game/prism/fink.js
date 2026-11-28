@@ -63,7 +63,7 @@ export const fink = {
 
   animate(view, r, dt, alpha, dir) {
     animateFlyer(view, r, dt, alpha, dir);
-    const t = dir.time, p = dir.player, cone = view.scanMesh;
+    const t = dir.time, p = dir.targetOf ? dir.targetOf(r) : dir.player, cone = view.scanMesh;
     if (view.wrecked) return;
     // the scan cone (it points along -y of its pivot): a lazy sweep while patrolling, on you while scanning
     const scanning = r.state === 'scan' && p && !r.dead;

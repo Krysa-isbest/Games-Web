@@ -1,26 +1,58 @@
 // The inventory: plain data on the player, changed only through these functions (so a co-op host can check
 // every move later). Layout as in Arc Raiders:
-//   equip  { shield, melee, weapon1, weapon2 }
-//   bag    20 slots      (the backpack)
+//   equip  { shield, melee, weapon1, weapon2, kit }
+//   bag    the backpack (its upgrade's slots, plus the kit's extra ones; bagBase = without the kit)
 //   quick  4 slots       (the Q wheel: heals, shield tools, grenades)
 //   safe   2 slots       (the safe pocket: kept when you die)
+// The kit (like an augment) decides how many quick-use and safe slots are open (the rest are locked), how much you
+// can carry and which shields fit; with no kit, BASE_KIT (items.js). lockKit: in a raid the kit cannot be changed.
 // An item is { id, n } or, for things with their own state, { id, n: 1, d: {...} } (a gun's ammo, a shield's health).
 // A slot reference is { a: 'equip' | 'bag' | 'quick' | 'safe' | 'box', i: index or equip slot name }.
 // A box (a wreck, a crate) is { id, name, slots: [...] }.
-import { ITEMS, stackOf } from './items.js';
+import { ITEMS, stackOf, BASE_KIT } from './items.js';
 import { SHIELDS } from './stats.js';
 
 export const BAG_SLOTS = 20, QUICK_SLOTS = 4, SAFE_SLOTS = 2;
-export const EQUIP_SLOTS = ['shield', 'melee', 'weapon1', 'weapon2'];
-export const MAX_WEIGHT = 60;
+export const EQUIP_SLOTS = ['shield', 'melee', 'weapon1', 'weapon2', 'kit'];
+export const MAX_WEIGHT = BASE_KIT.weight;                 // (with no kit; maxWeight(inv) is the real limit)
 
 export function makeInventory() {
   return {
-    equip: { shield: null, melee: null, weapon1: null, weapon2: null },
-    bag: Array(BAG_SLOTS).fill(null),
+    equip: { shield: null, melee: null, weapon1: null, weapon2: null, kit: null },
+    bag: Array(BAG_SLOTS).fill(null), bagBase: BAG_SLOTS,
     quick: Array(QUICK_SLOTS).fill(null),
     safe: Array(SAFE_SLOTS).fill(null),
   };
+}
+// ---------- the kit ----------
+export function kitOf(inv) {
+  const k = inv && inv.equip && inv.equip.kit, d = k && ITEMS[k.id];
+  return d && d.kit ? d.kit : BASE_KIT;
+}
+export const maxWeight = inv => kitOf(inv).weight;
+// is this quick or safe slot open with the kit you wear?
+export function usable(inv, ref) {
+  if (ref.a === 'quick') return ref.i < kitOf(inv).quick;
+  if (ref.a === 'safe') return ref.i < kitOf(inv).safe;
+  return true;
+}
+const firstFree = (inv, area) => { const arr = inv[area]; for (let i = 0; i < arr.length; i++) if (!arr[i] && usable(inv, { a: area, i })) return i; return -1; };
+// why a kit (or no kit: null) would not fit what you carry, or '' when it does
+export function kitProblem(inv, kitItem) {
+  const K = kitItem && ITEMS[kitItem.id] && ITEMS[kitItem.id].kit ? ITEMS[kitItem.id].kit : BASE_KIT, name = kitItem ? ITEMS[kitItem.id].name : 'No kit';
+  if (inv.quick.some((s, i) => s && i >= K.quick)) return `${name}: only ${K.quick} quick-use slots. Empty the others first.`;
+  if (inv.safe.some((s, i) => s && i >= K.safe)) return `${name}: ${K.safe ? 'only ' + K.safe + ' safe slot' + (K.safe > 1 ? 's' : '') : 'no safe pocket'}. Empty it first.`;
+  const sh = inv.equip.shield;
+  if (sh && !K.shields.includes(ITEMS[sh.id].shield)) return `${name}: takes ${K.shields.join(' and ')} shields only. Take the shield off first.`;
+  const room = (inv.bagBase ?? inv.bag.length) + K.bag;
+  if (inv.bag.some((s, i) => s && i >= room)) return `${name}: a smaller backpack (${room} slots). Empty the last ones first.`;
+  return '';
+}
+// the backpack as big as the kit makes it
+function fitBag(inv) {
+  const room = (inv.bagBase ?? inv.bag.length) + kitOf(inv).bag;
+  while (inv.bag.length < room) inv.bag.push(null);
+  while (inv.bag.length > room && !inv.bag[inv.bag.length - 1]) inv.bag.pop();
 }
 // a new item. Guns come loaded, shields charged.
 export function makeItem(id, n = 1) {
@@ -28,7 +60,7 @@ export function makeItem(id, n = 1) {
   if (!def) throw new Error('Unknown item: ' + id);
   const it = { id, n: Math.max(1, Math.min(n, stackOf(id))) };
   if (def.weapon) it.d = { ammo: def.weapon.mag };
-  if (def.shield) it.d = { type: def.shield, hp: SHIELDS[def.shield].hp, broken: false };
+  if (def.shield) it.d = { type: def.shield, hp: SHIELDS[def.shield].hp, dur: SHIELDS[def.shield].dur, broken: false };
   return it;
 }
 export const sameRef = (a, b) => a.a === b.a && a.i === b.i;
@@ -43,22 +75,29 @@ export function setAt(inv, ref, it, box) {
   if (ref.a === 'equip') inv.equip[ref.i] = it || null;
   else areaOf(inv, ref.a, box)[ref.i] = it || null;
 }
-// can this slot hold this item?
-export function accepts(ref, it) {
+// can this slot hold this item? (with inv: the kit's locked slots and the shields it takes)
+export function accepts(ref, it, inv = null) {
   if (!it) return true;
+  if (inv && (ref.a === 'quick' || ref.a === 'safe') && !usable(inv, ref)) return false;
   const d = ITEMS[it.id];
-  if (ref.a === 'equip') return ref.i === 'shield' ? d.cat === 'shield' : ref.i === 'melee' ? d.cat === 'melee' : d.cat === 'weapon';
+  if (ref.a === 'equip') {
+    if (ref.i === 'kit') return d.cat === 'kit';
+    if (ref.i === 'shield') return d.cat === 'shield' && (!inv || kitOf(inv).shields.includes(d.shield));
+    return ref.i === 'melee' ? d.cat === 'melee' : d.cat === 'weapon';
+  }
   if (ref.a === 'quick') return !!d.quick;
   return true;
 }
 const stackable = (a, b) => a && b && a.id === b.id && !a.d && !b.d && stackOf(a.id) > 1;
+const isKit = ref => ref.a === 'equip' && ref.i === 'kit';
 
 // Drag and drop: moves an item onto a slot. Same kind: the stacks merge. Something else there: they swap, if
-// each fits the other's slot. Returns true when something changed.
+// each fits the other's slot. A new kit (or none) must fit what you carry. Returns true when something changed.
 export function move(inv, from, to, box) {
   if (sameRef(from, to)) return false;
   const a = getAt(inv, from, box), b = getAt(inv, to, box);
   if (!a) return false;
+  if ((isKit(from) || isKit(to)) && inv.lockKit) return false;             // (in a raid the kit stays)
   if (stackable(a, b)) {
     const room = stackOf(a.id) - b.n;
     if (room <= 0) return false;
@@ -67,7 +106,15 @@ export function move(inv, from, to, box) {
     if (a.n <= 0) setAt(inv, from, null, box);
     return true;
   }
-  if (!accepts(to, a) || !accepts(from, b)) return false;
+  if (!accepts(to, a, inv) || !accepts(from, b, inv)) return false;
+  if (isKit(to) || isKit(from)) {                                           // the kit changes: what you carry must fit
+    const next = isKit(to) ? a : b;
+    setAt(inv, to, a, box); setAt(inv, from, b, box);
+    const why = kitProblem(inv, next);
+    if (why) { setAt(inv, from, a, box); setAt(inv, to, b, box); return false; }
+    fitBag(inv);
+    return true;
+  }
   setAt(inv, to, a, box);
   setAt(inv, from, b, box);
   return true;
@@ -77,9 +124,9 @@ export function split(inv, ref, box) {
   const it = getAt(inv, ref, box);
   if (!it || it.d || it.n < 2) return false;
   let area = ref.a === 'equip' ? 'bag' : ref.a;
-  let arr = areaOf(inv, area, box), i = arr.indexOf(null);
+  let arr = areaOf(inv, area, box), i = area === 'box' ? arr.indexOf(null) : firstFree(inv, area);
   if (i < 0 && area !== 'bag') { area = 'bag'; arr = inv.bag; i = arr.indexOf(null); }
-  if (i < 0 || !accepts({ a: area, i }, it)) return false;
+  if (i < 0 || !accepts({ a: area, i }, it, inv)) return false;
   const half = Math.floor(it.n / 2);
   it.n -= half;
   arr[i] = { id: it.id, n: half };
@@ -105,9 +152,9 @@ export function addItem(inv, item) {
   }
   if (d.cat === 'weapon') for (const k of ['weapon1', 'weapon2']) if (!inv.equip[k]) { inv.equip[k] = item; return 0; }
   if (d.cat === 'melee' && !inv.equip.melee) { inv.equip.melee = item; return 0; }
-  if (d.cat === 'shield' && !inv.equip.shield) { inv.equip.shield = item; return 0; }
+  if (d.cat === 'shield' && !inv.equip.shield && kitOf(inv).shields.includes(d.shield)) { inv.equip.shield = item; return 0; }   // (if your kit takes it)
   if (d.quick) {
-    const i = inv.quick.indexOf(null);
+    const i = firstFree(inv, 'quick');                                     // (an open quick slot: the kit decides how many)
     if (i >= 0 && !inv.quick.some(s => s && s.id === item.id)) { inv.quick[i] = { ...item, n: Math.min(n, stackOf(item.id)) }; n -= inv.quick[i].n; if (n <= 0) return 0; }
   }
   while (n > 0) {
@@ -150,7 +197,10 @@ export function loseOnDeath(inv) {
   inv.bag.fill(null); inv.quick.fill(null);
 }
 // the player's live shield is the equipped shield item's own state
-export function syncShield(p) { p.shield = p.inv && p.inv.equip.shield ? p.inv.equip.shield.d : null; }
+export function syncShield(p) {
+  p.shield = p.inv && p.inv.equip.shield ? p.inv.equip.shield.d : null;
+  if (p.shield && p.shield.dur === undefined) p.shield.dur = SHIELDS[p.shield.type].dur;   // (a shield from before durability: as new)
+}
 
 // ---------- moving things between areas (the inventory screen's clicks) ----------
 // picks up the item in a slot (of a box, usually): like a pickup from the ground. Returns how many moved.
@@ -173,7 +223,7 @@ export function transfer(inv, ref, area, box) {
     for (const s of arr) if (n > 0 && s && s !== it && s.id === it.id && !s.d && s.n < stackOf(it.id)) { const k = Math.min(n, stackOf(it.id) - s.n); s.n += k; n -= k; }
   }
   if (n <= 0) { setAt(inv, ref, null, box); return true; }
-  const i = arr.indexOf(null);
+  const i = area === 'box' || area === 'bag' ? arr.indexOf(null) : firstFree(inv, area);   // (quick, safe: open slots only)
   it.n = n;
   if (i < 0) return false;
   setAt(inv, ref, null, box);
@@ -184,6 +234,7 @@ export function transfer(inv, ref, area, box) {
 export function equipSlotFor(inv, it, prefer = 'weapon1') {
   const c = ITEMS[it.id].cat;
   if (c === 'shield') return 'shield';
+  if (c === 'kit') return 'kit';
   if (c === 'melee') return 'melee';
   if (c === 'weapon') return !inv.equip.weapon1 ? 'weapon1' : !inv.equip.weapon2 ? 'weapon2' : prefer === 'weapon2' ? 'weapon2' : 'weapon1';
   return null;

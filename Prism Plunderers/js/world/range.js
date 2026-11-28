@@ -15,8 +15,8 @@ import { wallPieces } from '../core/physics.js';
 
 // what the test range's supply crate fills itself back up to every time you open it
 export const CRATE_STOCK = [
-  ['shield_medium', 1], ['shield_heavy', 1], ['shield_cell', 5], ['repair_kit', 3], ['medkit', 3], ['stim', 5],
-  ['frag_grenade', 3], ['light_ammo', 120], ['pulse_cell', 180], ['scrap_pistol', 1], ['pulse_carbine', 1],
+  ['shield_medium', 1], ['shield_heavy', 1], ['prism_charger', 5], ['shield_recharger', 3], ['repair_kit', 2], ['medkit', 3], ['bandage', 5], ['stim', 5],
+  ['frag_grenade', 3], ['impact_grenade', 3], ['tactical_grenade', 3], ['lure_grenade', 3], ['seeker_grenade', 2], ['light_ammo', 60], ['pulse_cell', 90], ['raider_kit', 1],
 ];
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
@@ -40,6 +40,7 @@ export function buildRange(scene, phys, glowTex) {
     nest: new THREE.MeshBasicMaterial({ color: 0x0c0a10, transparent: true, opacity: 0.6, depthWrite: false }),
     button: M(0xb98aff, 0.4, { emissive: 0x7a3cff, emissiveIntensity: 0.7 }),
     buttonRed: M(0xff6a5a, 0.4, { emissive: 0xc0281a, emissiveIntensity: 0.6 }),
+    buttonBoss: M(0xffb347, 0.4, { emissive: 0xd9731a, emissiveIntensity: 0.7 }),
   };
   const q = new THREE.Quaternion(), eu = new THREE.Euler();
 
@@ -198,8 +199,9 @@ export function buildRange(scene, phys, glowTex) {
   deco(-0.5, 0.97, 17.3, 0.5, 0.12, 0.35, mat.metal); deco(0.45, 0.99, 17.2, 0.3, 0.16, 0.3, mat.shieldM);
   items.add({
     id: 'bench', pos: { x: 0, y: 1, z: 16.6 }, radius: 2.3,
-    hold: p => p.shield ? SHIELDS[p.shield.type].time : 0,
-    label: p => !p.shield || shieldFull(p) ? null : `${SHIELDS[p.shield.type].restore} the shield (${SHIELDS[p.shield.type].item})`,
+    // (the update after part 12: the bench does what a Repair Kit does, for any shield: durability and charge, 8 s)
+    hold: p => p.shield ? 8 : 0,
+    label: p => !p.shield || (shieldFull(p) && p.shield.dur >= SHIELDS[p.shield.type].dur - 0.5) ? null : 'Repair the shield (durability and charge, like a Repair Kit)',
     use: p => restoreShield(p),
   });
   // med station
@@ -251,19 +253,21 @@ export function buildRange(scene, phys, glowTex) {
   solid(nest.x, nest.h + 0.15, nest.z, nest.w + 0.3, 0.3, nest.d + 0.3, mat.concD);
   paint(nest.x, nest.z, nest.w - 0.4, nest.d - 0.4, mat.nest, 0.016);
   sign('Scatter nest', 'They sleep until they see you.\nDo not stand still inside', nest.x + nest.w / 2 + 1.6, nest.z + 4.6, Math.PI / 2);
-  // the robot console
+  // the robot console: ten buttons, left to right the five Prism, the two big ones (orange: the Stormer, the
+  // Citadel), the drop pod, then the red ones (clear, invincible)
   const posts = [];
-  for (let i = 0; i < 8; i++) {
-    const x = -7 + i * 2;
+  for (let i = 0; i < 10; i++) {
+    const x = -9 + i * 2;
     solid(x, 0.5, -34, 0.6, 1.0, 0.6, mat.metal);
-    deco(x, 1.04, -34, 0.44, 0.08, 0.44, i >= 6 ? mat.buttonRed : mat.button);
+    deco(x, 1.04, -34, 0.44, 0.08, 0.44, i >= 8 ? mat.buttonRed : i === 5 || i === 6 ? mat.buttonBoss : mat.button);
     posts.push({ x, y: 1.0, z: -34 });
   }
-  paint(0, -32.6, 17, 0.12, mat.arenaLine);
-  sign('Robot console', 'Walk up to a button, press E.\nThe Prism appear in the arena', 9.6, -33.2, 0);
+  paint(0, -32.6, 21, 0.12, mat.arenaLine);
+  sign('Robot console', 'Walk up to a button, press E.\nThe Prism appear in the arena', 11.6, -33.2, 0);
   sign('Prism arena', 'Fight the robots here', -9.6, -36.5, 0, 2.2);
   const spots = {
     fink: { x: 8, y: 4.5, z: -55 }, fly: { x: -4, y: 3.5, z: -63 }, swatter: { x: 10, y: 5.5, z: -67 }, roach: { x: 3, y: 0.1, z: -69 },
+    stormer: { x: 0, y: 16, z: -62 }, citadel: { x: 44, y: 0, z: -48 },     // (the Citadel lands east of the arena)
     scatter: [{ x: nest.x - 2, y: 0.1, z: nest.z - 2 }, { x: nest.x + 1, y: 0.1, z: nest.z + 1.6 }, { x: nest.x - 1.6, y: 0.1, z: nest.z + 2.4 }],
   };
   // patrol routes for the robots the console spawns (they fly or walk these until they notice you)

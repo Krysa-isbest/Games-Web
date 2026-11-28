@@ -11,8 +11,8 @@
 // raid, the container is your stash (on the left), and instead of dropping things you sell them to the Trader.
 // onChange(op) runs after every change there (to save the stash and the loadout).
 import { ITEMS, RARITY, CATEGORY } from '../game/items.js';
-import { getAt, move, split, removeAt, takeFrom, transfer, takeAll, equipSlotFor, syncShield, accepts, weight, MAX_WEIGHT,
-  BAG_SLOTS, QUICK_SLOTS, SAFE_SLOTS, count } from '../game/inventory.js';
+import { getAt, move, split, removeAt, takeFrom, transfer, takeAll, equipSlotFor, syncShield, accepts, weight, maxWeight,
+  BAG_SLOTS, QUICK_SLOTS, SAFE_SLOTS, count, kitOf, usable, kitProblem } from '../game/inventory.js';
 import { startUse, cannotUse } from '../game/weapons.js';
 import { SHIELDS } from '../game/stats.js';
 import { P, Credits } from '../core/save.js';
@@ -27,7 +27,7 @@ const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cl
 const icon = id => `<svg class="ic"><use href="#it-${ITEMS[id].icon}"/></svg>`;
 const refOf = e => e && e.dataset.a ? { a: e.dataset.a, i: e.dataset.a === 'equip' ? e.dataset.i : +e.dataset.i } : null;
 const sameRef = (a, b) => !!a && !!b && a.a === b.a && String(a.i) === String(b.i);
-const EQUIP_NAMES = { shield: 'Shield', melee: 'Melee', weapon1: 'Weapon 1', weapon2: 'Weapon 2' };
+const EQUIP_NAMES = { shield: 'Shield', melee: 'Melee', weapon1: 'Weapon 1', weapon2: 'Weapon 2', kit: 'Kit' };
 const kg = v => v.toFixed(1);
 
 export class InventoryScreen {
@@ -57,7 +57,7 @@ export class InventoryScreen {
     const t = el('div', 'inv-title', head);
     t.innerHTML = this.lobby ? '<small>Next raid</small><h2>Loadout</h2>' : '<small>Raider</small><h2>Inventory</h2>';
     const wt = this.wt = el('div', 'inv-weight', head);
-    wt.innerHTML = '<span class="iw-label">Weight</span><b id="inv-wt">0.0</b><span>/ ' + kg(MAX_WEIGHT) + ' kg</span><i><s id="inv-wtbar"></s></i>';
+    wt.innerHTML = '<span class="iw-label">Weight</span><b id="inv-wt">0.0</b><span id="inv-wtmax">/ ' + kg(maxWeight(this.p.inv)) + ' kg</span><i><s id="inv-wtbar"></s></i>';
     const cr = el('div', 'inv-cr', head);
     cr.innerHTML = '<svg><use href="#i-cr"/></svg><b id="inv-cr">0</b>';
     this.closeBtn = el('button', 'inv-close', head);
@@ -73,6 +73,7 @@ export class InventoryScreen {
     const mk = (parent, a, i, cls = 'slot') => { const s = el('div', cls, parent); s.dataset.a = a; s.dataset.i = String(i); this.slots.push(s); return s; };
     mk(small, 'equip', 'shield', 'slot eq');
     mk(small, 'equip', 'melee', 'slot eq');
+    mk(small, 'equip', 'kit', 'slot eq');                  // (the kit: like an augment)
     mk(eq, 'equip', 'weapon1', 'slot card');
     mk(eq, 'equip', 'weapon2', 'slot card');
     // backpack, quick use, safe pocket
@@ -173,6 +174,7 @@ export class InventoryScreen {
   // redraws only when something changed
   render(force = false) {
     const p = this.p, inv = p.inv, b = this.box;
+    if (inv.bag.length !== this.bagN) { this.build(); force = true; }    // (a kit with a bigger or smaller backpack)
     const part = it => it ? `${it.id}:${it.n}:${it.d ? (it.d.ammo ?? '') + '/' + (it.d.hp !== undefined ? Math.ceil(it.d.hp) : '') + (it.d.broken ? 'x' : '') : ''}` : '-';
     const sig = [Object.values(inv.equip).map(part), inv.bag.map(part), inv.quick.map(part), inv.safe.map(part),
       b ? b.id + '|' + b.revealed + '|' + b.slots.map(part) : 'nobox', p.using ? p.using.ref.a + p.using.ref.i : '', P.credits].join(';');
@@ -181,12 +183,14 @@ export class InventoryScreen {
     for (const s of this.slots) this.drawSlot(s, getAt(inv, refOf(s), b));
     const used = arr => arr.filter(Boolean).length;
     this.hBag.innerHTML = `Backpack <span>${used(inv.bag)}/${inv.bag.length}</span>`;
-    this.hQuick.innerHTML = `Quick use <span>${used(inv.quick)}/${QUICK_SLOTS}</span><em>${esc(kn('wheel'))} item wheel</em>`;
-    this.hSafe.innerHTML = `Safe pocket <span>${used(inv.safe)}/${SAFE_SLOTS}</span><em>kept when you die</em>`;
+    const K = kitOf(inv), mw = maxWeight(inv);
+    this.hQuick.innerHTML = `Quick use <span>${used(inv.quick)}/${K.quick}</span><em>${esc(kn('wheel'))} item wheel</em>`;
+    this.hSafe.innerHTML = `Safe pocket <span>${used(inv.safe)}/${K.safe}</span><em>${K.safe ? 'kept when you die' : 'your kit has none'}</em>`;
     const w = weight(inv);
     $('inv-wt').textContent = kg(w);
-    $('inv-wtbar').style.width = Math.min(100, w / MAX_WEIGHT * 100).toFixed(1) + '%';
-    this.wt.classList.toggle('over', w > MAX_WEIGHT);
+    $('inv-wtmax').textContent = '/ ' + kg(mw) + ' kg';
+    $('inv-wtbar').style.width = Math.min(100, w / mw * 100).toFixed(1) + '%';
+    this.wt.classList.toggle('over', w > mw);
     $('inv-cr').textContent = (P.credits || 0).toLocaleString('en-US');
     this.boxCol.classList.toggle('hidden', !b);
     this.cols.classList.toggle('with-box', !!b);
@@ -200,9 +204,11 @@ export class InventoryScreen {
   drawSlot(s, it, searching = false) {
     const ref = refOf(s), card = s.classList.contains('card');
     const using = this.p.using && sameRef(this.p.using.ref, ref);
+    const locked = !it && !usable(this.p.inv, ref);                        // (a quick or safe slot your kit does not open)
     s.className = s.className.split(' ').filter(c => c === 'slot' || c === 'card' || c === 'eq' || c === 'hidden').join(' ') +
-      (it ? ' full r-' + ITEMS[it.id].rarity : ' empty') + (searching ? ' searching' : '') + (using ? ' using' : '');
+      (it ? ' full r-' + ITEMS[it.id].rarity : ' empty') + (searching ? ' searching' : '') + (using ? ' using' : '') + (locked ? ' locked' : '');
     if (searching) { s.innerHTML = '<i class="spin"></i>'; return; }
+    if (locked) { s.innerHTML = '<svg class="lock"><use href="#i-lock"/></svg>'; return; }
     if (!it) {
       s.innerHTML = ref.a === 'equip' ? `<span class="hint">${EQUIP_NAMES[ref.i]}</span>` : ref.a === 'quick' ? `<span class="hint">${ref.i + 1}</span>` : '';
       return;
@@ -215,8 +221,8 @@ export class InventoryScreen {
         ? `<span class="c-name">${esc(def.name)}</span><span class="c-ammo"><b>${it.d.ammo}</b>/${W.mag}<em>${esc(ITEMS[W.ammo].name)} · ${count(this.p.inv, W.ammo)}</em></span><span class="c-key">${ref.i === 'weapon1' ? esc(kn('weapon1')) : esc(kn('weapon2'))}</span>`
         : `<i class="bar"><s style="width:${(it.d.ammo / W.mag * 100).toFixed(0)}%"></s></i>`;
     } else if (def.shield) {
-      const f = it.d.hp / SHIELDS[it.d.type].hp;
-      extra = `<i class="bar sh${it.d.broken ? ' broken' : ''}"><s style="width:${(f * 100).toFixed(0)}%"></s></i>`;
+      const S = SHIELDS[it.d.type], f = it.d.hp / S.hp, wf = (it.d.dur ?? S.dur) / S.dur;
+      extra = `<i class="bar sh${it.d.broken ? ' broken' : ''}"><s style="width:${(f * 100).toFixed(0)}%"></s></i><i class="bar dur"><s style="width:${(wf * 100).toFixed(0)}%"></s></i>`;
     } else if (it.n > 1 || def.stack > 1) extra = `<b class="n">${it.n}</b>`;
     if (ref.a === 'equip' && ref.i === 'melee' && !card) extra += `<span class="c-key">${esc(kn('melee'))}</span>`;
     s.innerHTML = icon(it.id) + extra + (using ? '<i class="use-ring"></i>' : '');
@@ -281,9 +287,23 @@ export class InventoryScreen {
     syncShield(p);
     if (ok && this.lobby) this.onChange?.(op);
     if (ok) { if (op.t !== 'use') uiSfx.click(); bus.emit('inv:changed', op, box); }
-    else if (op.t !== 'use') uiSfx.error();
+    else if (op.t !== 'use') { uiSfx.error(); const why = this.whyNot(op); if (why) bus.emit('use:denied', p, why); }
     this.render();
     return ok;
+  }
+
+  // why a move did not happen, when the kit is the reason (shown as a pop-up / toast)
+  whyNot(op) {
+    const inv = this.p.inv, K = kitOf(inv), isKit = r => r && r.a === 'equip' && r.i === 'kit';
+    const it = op.from ? getAt(inv, op.from, this.box) : op.ref ? getAt(inv, op.ref, this.box) : null;
+    if (!it) return '';
+    const d = ITEMS[it.id], to = op.t === 'equip' ? { a: 'equip', i: equipSlotFor(inv, it) } : op.to;
+    if ((isKit(op.from) || isKit(to)) && inv.lockKit) return 'Kits cannot be changed during a raid';
+    if (isKit(to) && d.cat === 'kit') return kitProblem(inv, it);
+    if (isKit(op.from)) return kitProblem(inv, null);
+    if (to && to.a === 'equip' && to.i === 'shield' && d.cat === 'shield' && !K.shields.includes(d.shield)) return `Your kit takes ${K.shields.join(' and ')} shields only`;
+    if (to && (to.a === 'quick' || to.a === 'safe') && !usable(inv, to)) return to.a === 'quick' ? 'Your kit does not open that quick-use slot' : 'Your kit does not open that safe slot';
+    return '';
   }
 
   // ---------- the mouse ----------
@@ -323,7 +343,7 @@ export class InventoryScreen {
       for (const s of [...this.slots, ...this.boxSlots]) {
         const r = refOf(s);
         if (sameRef(r, d.ref) || s.classList.contains('hidden') || s.classList.contains('searching')) continue;
-        s.classList.toggle('ok', accepts(r, it) && accepts(d.ref, getAt(this.p.inv, r, this.box)));
+        s.classList.toggle('ok', accepts(r, it, this.p.inv) && accepts(d.ref, getAt(this.p.inv, r, this.box), this.p.inv));
       }
     }
     if (d.on) {
@@ -448,14 +468,30 @@ export class InventoryScreen {
       rows.push(['Damage', W.damage], ['Fire rate', `${(1 / W.interval).toFixed(1)} / s`], ['Magazine', `${it.d.ammo} / ${W.mag}`], ['Ammo', ITEMS[W.ammo].name], ['Reload', `${W.reload} s`], ['Mode', W.mode === 'auto' ? 'Automatic' : 'Semi-automatic']);
     } else if (def.melee) rows.push(['Damage', def.melee.damage], ['Swing', `${def.melee.swing} s`], ['Reach', `${def.melee.reach} m`]);
     else if (def.shield) {
-      const S = SHIELDS[def.shield];
-      rows.push(['Defence', `${Math.round(S.def * 100)}%`], ['Shield', `${Math.ceil(it.d.hp)} / ${S.hp}${it.d.broken ? ' (broken)' : ''}`], ['Restored with', S.item]);
+      const S = SHIELDS[def.shield], dur = it.d.dur ?? S.dur;
+      rows.push(['Defence', `${Math.round(S.def * 100)}%`], ['Charge', `${Math.ceil(it.d.hp)} / ${S.hp}${it.d.broken ? ' (empty)' : ''}`], ['Durability', `${Math.ceil(dur)} / ${S.dur}${dur <= 0 ? ' (worn out)' : ''}`],
+        ['Charged with', 'Prism Charger, Shield Recharger'], ['Repaired with', 'Repair Kit']);
+    } else if (def.kit) {
+      const K = def.kit;
+      rows.push(['Quick-use slots', K.quick], ['Safe pocket', K.safe ? `${K.safe} slot${K.safe > 1 ? 's' : ''}` : 'none'], ['Backpack', K.bag ? `+${K.bag} slots` : '+0'], ['Carry weight', `${K.weight} kg`],
+        ['Shields', K.shields.join(', ')]);
+      if (K.search) rows.push(['Searching', `${Math.round((1 - K.search) * 100)}% faster`]);
+      if (K.reload) rows.push(['Reloading', `${Math.round((1 - K.reload) * 100)}% faster`]);
     } else if (def.use) {
       if (def.use.heal) rows.push(['Heals', def.use.heal]);
-      if (def.use.stamina) rows.push(['Stamina', '+' + def.use.stamina]);
-      if (def.use.shield) rows.push(['Shields', def.use.shield.join(', ')]);
+      if (def.use.stamina) rows.push(['Stamina', def.use.stamina === 'max' ? 'to full' : '+' + def.use.stamina]);
+      if (def.use.rush) rows.push(['Free sprinting', `${def.use.rush} s`]);
+      if (def.use.charge) rows.push(['Shield charge', '+' + def.use.charge]);
+      if (def.use.repair) rows.push(['Shield', 'full durability and charge']);
       rows.push(['Takes', `${def.use.time} s`]);
-    } else if (def.throw) rows.push(['Damage', `${def.throw.damage} within ${def.throw.radius} m`], ['Fuse', `${def.throw.fuse} s`]);
+    } else if (def.throw) {
+      const T = def.throw;
+      if (T.damage) rows.push(['Damage', `${T.damage} within ${T.radius} m`]);
+      if (T.kind === 'smoke') rows.push(['Smoke', `${T.radius} m for ${T.time} s`]);
+      if (T.kind === 'lure') rows.push(['Lures', `Prism within ${T.radius} m, ${T.time} s`]);
+      if (T.kind === 'seeker') rows.push(['Seeks', `the nearest Prism within ${T.range} m`]);
+      rows.push(['Goes off', T.kind === 'impact' ? 'when it hits' : T.kind === 'seeker' ? 'when it reaches a Prism' : `after ${T.fuse} s`]);
+    }
     rows.push(['Weight', `${kg((def.weight || 0) * it.n)} kg`], ['Value', `${(def.value * it.n).toLocaleString('en-US')} cr`]);
     if (def.stack > 1) rows.push(['Stack', `${it.n} / ${def.stack}`]);
     this.tip.innerHTML = `<header style="--rc:${R.color}"><small>${esc(R.name)} · ${esc(CATEGORY[def.cat])}</small><b>${esc(def.name)}</b></header>` +

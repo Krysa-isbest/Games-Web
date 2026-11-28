@@ -30,12 +30,13 @@ export const RAID = { time: 20 * 60, hold: 8, open: [150, 420], first: [45, 110]
 // what you go in with (DESIGN 19: "Scrap Pistol, Crowbar, 2 Medkits, 1 Repair Kit"; the light shield is what the
 // Repair Kit is for, and the rounds are what the pistol needs)
 export const START_KIT = {
-  equip: { weapon2: 'scrap_pistol' },                      // (v0.8.2, the user: "the pistol and a bit of ammo and 1 medkit")
+  equip: { weapon2: 'scrap_pistol', kit: 'free_kit' },     // (v0.8.2, the user: "the pistol and a bit of ammo and 1 medkit"; the Free Kit: no safe pocket)
   quick: [['medkit', 1]],
   bag: [['light_ammo', 36]],
 };
 export function giveStartKit(p) {
   const inv = p.inv;
+  inv.lockKit = true;                                      // (in a raid the kit stays as it is)
   for (const [slot, id] of Object.entries(START_KIT.equip)) if (!inv.equip[slot]) inv.equip[slot] = makeItem(id);
   START_KIT.quick.forEach(([id, n], i) => { if (!inv.quick[i]) inv.quick[i] = makeItem(id, n); else addItem(inv, makeItem(id, n)); });
   for (const [id, n] of START_KIT.bag) addItem(inv, makeItem(id, n));
@@ -45,10 +46,12 @@ export function giveStartKit(p) {
 export const clock = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 // api: the play scene's (scene, player, world, prism, hud, cam, glow, phys)
-export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } = {}) {
+// (part 12, a squad) wait: start in 'wait' until go() (everyone loaded); stay(): keep the scene while the squad is
+// still in; onOut(): you are out; mates: the squadmates' drop spots [{ x, z, yaw }] (their pods come down with yours)
+export function createRaid(api, { seed = 1, threat = threatNow(), stay = null, wait = false, onOut = null, mates = [] } = {}) {
   const p = api.player, L = api.world.layout, rnd = rng(seed);
   const R = {
-    phase: 'drop', t: 0, left: RAID.time, kills: 0, deadT: 0, cause: '', done: false, quitArm: 0, wasCalling: false,
+    phase: wait ? 'wait' : 'drop', t: 0, left: RAID.time, kills: 0, deadT: 0, cause: '', done: false, quitArm: 0, wasCalling: false, waitT: 0,
     threat, redT: 0, supply: null,                                    // (part 11) time in the sealed red zone; the supply drop
     extracts: L.extracts.map(e => ({ id: e.id, name: e.name, x: e.x, z: e.z, openAt: RAID.open[0] + rnd() * (RAID.open[1] - RAID.open[0]) })),
     pickup: null,
@@ -91,8 +94,8 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
       use: () => {
         if (s.taken || s.t < SUPPLY_FALL) return;
         s.taken = true;
-        addItem(p.inv, makeItem('medkit', 1)); addItem(p.inv, makeItem('stim', 2));
-        api.hud.pop('+1 Medkit, +2 Stim', 'good');
+        addItem(p.inv, makeItem('medkit', 1)); addItem(p.inv, makeItem('bandage', 2));
+        api.hud.pop('+1 Medkit, +2 Bandage', 'good');
         api.world.items.remove(supplyUse);
         if (crate) crate.visible = false;
       },
@@ -127,7 +130,8 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
     bus.emit('raid:end', summary);
     // (part 12) the squad leader's game runs the Prism for everyone: it stays in the raid (you are out, your things
     // are in the stash already) until the rest of the squad is out too
-    if (stay?.()) { R.out = summary; p.out = true; p.god = true; api.hud.pop('You are out · the raid goes on for your squad until they are out', 'good'); return; }
+    onOut?.(result);
+    if (stay?.()) { R.out = summary; p.out = true; p.god = true; api.hud.pop('You are out · you can watch your squad until they are out too', 'good'); return; }
     Scenes.go('menu', { raid: summary });
   }
   const merge = list => {
@@ -138,7 +142,7 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
 
   // ---------- events ----------
   const offs = [
-    bus.on('prism:dead', (r, src) => { if (src) R.kills++; }),
+    bus.on('prism:dead', (r, src) => { if (src && (src.id === undefined || src.id === p.id)) R.kills++; }),   // (your own kills, not a squadmate's)
     // a hit stops the call (applyDamage already dropped the hold): say so
     bus.on('damage', (t, hit, res) => { if (t === p && !res.dodged && R.wasCalling) { R.wasCalling = false; api.hud.pop('Pick-up call interrupted', 'bad'); } }),
     bus.on('player:dead', t => { if (t === p && !R.cause) R.cause = p.deathCause ? `Killed by: ${p.deathCause}` : 'You died'; }),
@@ -151,17 +155,30 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
   const flameM = new THREE.MeshBasicMaterial({ color: 0xffd39a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
   const add = (parent, geo, mat, x = 0, y = 0, z = 0, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; parent.add(m); return m; };
   // the pod: an armoured capsule, its door facing you (local +z)
-  const pod = new THREE.Group();
-  add(pod, new THREE.CylinderGeometry(1.05, 1.25, 2.6, 8), metal, 0, 1.5, 0);
-  add(pod, new THREE.ConeGeometry(1.05, 1.2, 8), metal, 0, 3.4, 0);
-  add(pod, new THREE.CylinderGeometry(1.35, 1.05, 0.45, 8), dark, 0, 0.22, 0);
-  add(pod, new THREE.TorusGeometry(1.08, 0.05, 6, 24), amber, 0, 2.55, 0, false).rotation.x = Math.PI / 2;
-  const door = add(pod, new THREE.BoxGeometry(1.05, 1.9, 0.14), dark, 0, 1.3, 1.12);
-  add(door, new THREE.BoxGeometry(0.7, 0.08, 0.02), amber, 0, 0.55, 0.08, false);
-  const podFlame = add(pod, new THREE.ConeGeometry(0.9, 3.5, 10), flameM, 0, -1.6, 0, false);
-  podFlame.rotation.x = Math.PI;
+  function makePod() {
+    const g = new THREE.Group();
+    add(g, new THREE.CylinderGeometry(1.05, 1.25, 2.6, 8), metal, 0, 1.5, 0);
+    add(g, new THREE.ConeGeometry(1.05, 1.2, 8), metal, 0, 3.4, 0);
+    add(g, new THREE.CylinderGeometry(1.35, 1.05, 0.45, 8), dark, 0, 0.22, 0);
+    add(g, new THREE.TorusGeometry(1.08, 0.05, 6, 24), amber, 0, 2.55, 0, false).rotation.x = Math.PI / 2;
+    const d = add(g, new THREE.BoxGeometry(1.05, 1.9, 0.14), dark, 0, 1.3, 1.12);
+    add(d, new THREE.BoxGeometry(0.7, 0.08, 0.02), amber, 0, 0.55, 0.08, false);
+    const f = add(g, new THREE.ConeGeometry(0.9, 3.5, 10), flameM, 0, -1.6, 0, false);
+    f.rotation.x = Math.PI;
+    return { g, door: d, flame: f };
+  }
+  const own = makePod(), pod = own.g, door = own.door, podFlame = own.flame;
   pod.rotation.y = sp.yaw + Math.PI;
   api.scene.add(pod);
+  // (part 12) the squadmates' pods come down with yours, at their spots
+  const matePods = mates.map(m => {
+    const q = makePod(), mfx = fwdX(m.yaw || 0), mfz = fwdZ(m.yaw || 0);
+    q.fx = mfx; q.fz = mfz; q.at = { x: m.x - mfx * 2.3, z: m.z - mfz * 2.3 };
+    q.g.rotation.y = (m.yaw || 0) + Math.PI;
+    api.scene.add(q.g);
+    api.phys.box({ x: q.at.x, y: 1.6, z: q.at.z }, { x: 2.2, y: 3.2, z: 2.2 });
+    return q;
+  });
   // the dropship: a flat hull, a cockpit, two engines with glowing undersides, a ramp at the back
   const ship = new THREE.Group();
   add(ship, new THREE.BoxGeometry(4.2, 1.6, 9), metal, 0, 0, 0);
@@ -199,11 +216,12 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
   // ---------- the camera shots: the pod coming down, the dropship taking you away ----------
   const look = new THREE.Vector3(), from = new THREE.Vector3();
   let shake = 0, dustT = 0;
-  const podPos = t => {
-    if (t >= RAID.fall) return { x: podAt.x, y: 0, z: podAt.z };
+  const podPosAt = (t, at, ax, az) => {
+    if (t >= RAID.fall) return { x: at.x, y: 0, z: at.z };
     const k = t / RAID.fall, e = k * k;                                            // falling faster and faster
-    return { x: podAt.x - fx * 70 * (1 - e), y: 240 * (1 - e), z: podAt.z - fz * 70 * (1 - e) };
+    return { x: at.x - ax * 70 * (1 - e), y: 240 * (1 - e), z: at.z - az * 70 * (1 - e) };
   };
+  const podPos = t => podPosAt(t, podAt, fx, fz);
   // the dropship comes in from outside the city, hovers over the pad (its ramp towards the city), and leaves the
   // way it came, nose first; yaw turns its nose (+z) away from the city
   function shipPos(t) {
@@ -216,11 +234,15 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
 
   return {
     raid: R,
-    // no control and no harm while the pod comes down and while the dropship takes you
-    frozen: () => R.phase === 'drop' || R.phase === 'pickup',
-    hideRaider: () => R.phase === 'drop' && R.t < RAID.out || (R.phase === 'pickup' && R.t > 4.6),
+    // no control and no harm while you wait for the squad, while the pod comes down and while the dropship takes you
+    frozen: () => R.phase === 'wait' || R.phase === 'drop' || R.phase === 'pickup',
+    hideRaider: () => R.phase === 'wait' || R.phase === 'drop' && R.t < RAID.out || (R.phase === 'pickup' && R.t > 4.6),
+    // (part 12) the squad is in: the pods fall together; and the leader's clock now and then
+    go() { if (R.phase === 'wait') { R.phase = 'drop'; R.t = 0; } },
+    syncClock(left) { if (R.phase === 'live' && Math.abs(R.left - left) > 0.75) R.left = Math.max(0, left); },
     step(dt) {
       if (R.done) { if (R.out && !stay?.()) { const s = R.out; R.out = null; Scenes.go('menu', { raid: s }); } return; }
+      if (R.phase === 'wait') { R.waitT += dt; return; }
       R.t += dt;
       if (R.phase === 'drop' && R.t >= RAID.out) {
         R.phase = 'live'; R.t = 0; p.god = false; bus.emit('raid:landed');
@@ -250,13 +272,14 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
     deathText: () => R.out ? 'Your squad is still in the raid: you go back to the lobby when they are out' : `You lose what you carried, except the safe pocket · the lobby in ${Math.max(0, Math.ceil(RAID.down - R.deadT))}`,
     // the pause menu's button: twice to leave (it costs everything you carry)
     quit() {
+      if (R.out) { const s = R.out; R.out = null; Scenes.go('menu', { raid: s }); return; }   // watching the squad: back now
       if (R.quitArm > 0) { finish('left'); return; }
       R.quitArm = 4;
       quitBtn.textContent = 'Leave? You lose what you carry';
     },
     // the camera during the pod and the pick-up; false: the normal camera
     camera(camera, dt) {
-      if (R.phase === 'drop' && R.t < RAID.out) {
+      if (R.phase === 'wait' || R.phase === 'drop' && R.t < RAID.out) {
         const q = podPos(R.t);
         if (R.t < RAID.fall) { from.set(q.x + sx * 9 - fx * 7, q.y + 5, q.z + sz * 9 - fz * 7); look.set(q.x, q.y + 1.2, q.z); }
         else { from.set(podAt.x + fx * 6.5 + sx * 4, 2.3, podAt.z + fz * 6.5 + sz * 4); look.set(podAt.x, 1.4, podAt.z); }
@@ -289,7 +312,7 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
         }
       }
       // the pod: falling, landing in a cloud of dust, its door blowing off
-      const q = podPos(R.phase === 'drop' ? R.t : RAID.out);
+      const q = podPos(R.phase === 'drop' ? R.t : R.phase === 'wait' ? 0 : RAID.out);
       pod.position.set(q.x, q.y, q.z);
       podFlame.visible = R.phase === 'drop' && R.t < RAID.fall;
       if (podFlame.visible) podFlame.scale.set(1, 0.8 + Math.random() * 0.4, 1);
@@ -307,11 +330,24 @@ export function createRaid(api, { seed = 1, threat = threatNow(), stay = null } 
           api.prism.sound('boom', { x: podAt.x, y: 1, z: podAt.z });
         }
       }
-      if (door.userData.off && door.userData.v !== undefined && door.position.z < 6) {
-        door.userData.v = Math.max(0, door.userData.v - dt * 6);
-        door.position.z += door.userData.v * dt;
-        door.position.y = Math.max(0.1, door.position.y + (door.userData.v - 3) * dt);
-        door.rotation.x = Math.min(Math.PI / 2, door.rotation.x + dt * 3.5);
+      // (part 12) the squadmates' pods: the same fall, at the same time (the squad's go)
+      for (const m of matePods) {
+        const mq = podPosAt(R.phase === 'drop' ? R.t : R.phase === 'wait' ? 0 : RAID.out, m.at, m.fx, m.fz);
+        m.g.position.set(mq.x, mq.y, mq.z);
+        m.flame.visible = podFlame.visible;
+        if (podFlame.visible) m.flame.scale.set(1, 0.8 + Math.random() * 0.4, 1);
+        if (R.phase === 'drop' && R.t >= RAID.fall && !m.landed) {
+          m.landed = true;
+          for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; api.prism.fx.smoke(new THREE.Vector3(m.at.x + Math.cos(a) * 1.8, 0.3, m.at.z + Math.sin(a) * 1.8), 2.4, 2.4, 0xb59f80, 1.2); }
+        }
+        if (R.phase === 'drop' && R.t >= RAID.door && !m.door.userData.off) m.door.userData.off = true, m.door.userData.v = 7;
+      }
+      for (const d of [door, ...matePods.map(m => m.door)]) {
+        if (!(d.userData.off && d.userData.v !== undefined && d.position.z < 6)) continue;
+        d.userData.v = Math.max(0, d.userData.v - dt * 6);
+        d.position.z += d.userData.v * dt;
+        d.position.y = Math.max(0.1, d.position.y + (d.userData.v - 3) * dt);
+        d.rotation.x = Math.min(Math.PI / 2, d.rotation.x + dt * 3.5);
       }
       // the dropship
       ship.visible = R.phase === 'pickup';

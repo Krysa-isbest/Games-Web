@@ -5,11 +5,13 @@
 import * as THREE from 'three';
 import { PRISM, REINFORCEMENTS } from './defs.js';
 import { BUILD, toWreck } from './models.js';
-import { makeRobot, attachRobotBody, detachRobotBody, hitSpheres, becomeHostile, hear, moveRobot, fall, groundBelow, center, damageRobot, GRAVITY } from './robot.js';
+import { makeRobot, attachRobotBody, detachRobotBody, hitSpheres, becomeHostile, hear, moveRobot, fall, groundBelow, center, damageRobot, GRAVITY, SMOKES } from './robot.js';
 import { fink } from './fink.js';
 import { fly, swatter } from './fly.js';
 import { scatter } from './scatter.js';
 import { roach } from './roach.js';
+import { stormer } from './stormer.js';
+import { citadel } from './citadel.js';
 import { Fx } from '../fx.js';
 import { applyDamage } from '../damage.js';
 import { BODY } from '../stats.js';
@@ -21,15 +23,17 @@ import { SHARED } from '../loot.js';
 import { Sfx } from '../sfx.js';
 import { Sound } from '../../core/sound.js';
 import { bus } from '../../core/events.js';
-import { G } from '../../core/physics.js';
+import { G, groups } from '../../core/physics.js';
 import { rng } from '../../core/util.js';
+import { yawOf } from '../move-math.js';
 
-export const BRAINS = { fink, fly, swatter, scatter, roach };
-const BOOM = { fink: 0.7, fly: 0.7, swatter: 1.3, scatter: 0.5, roach: 2.4 };
+export const BRAINS = { fink, fly, swatter, scatter, roach, stormer, citadel };
+const BOOM = { fink: 0.7, fly: 0.7, swatter: 1.3, scatter: 0.5, roach: 2.4, stormer: 3.4, citadel: 6 };
 // how far away each kind is still drawn on a big map (the scene's drawRange is the most): a Fly 170 m away is a dot
 // a few pixels big in the haze, a Scatter on the ground is behind a wall long before that (step 5d: many more robots)
-const SEEN = { fink: 200, fly: 170, scatter: 130, swatter: 240, roach: 240 };
+const SEEN = { fink: 200, fly: 170, scatter: 130, swatter: 240, roach: 240, stormer: 320, citadel: 600 };
 const FAR_THINK = 80, SLOW_STEP = 3 / 60;              // calm robots further away than this step every 3rd tick (part 7)
+const MISSILE_R = 0.6;                                  // how big a Citadel missile is for your bullets (generous: it is small and quick)
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 export class PrismDirector {
@@ -42,7 +46,8 @@ export class PrismDirector {
     scene.add(this.group);
     this.fx = new Fx(scene, glow);
     this.robots = []; this.views = new Map(); this.wrecks = [];
-    this.bolts = []; this.rockets = []; this.bombs = []; this.gas = []; this.pods = []; this.grenades = [];
+    this.bolts = []; this.rockets = []; this.bombs = []; this.gas = []; this.pods = []; this.grenades = []; this.smokes = []; this.shells = [];
+    this.missiles = []; this.missileN = 0;                // (the Citadel's homing missiles; ids so a squad can shoot the same one down)
     this.nextId = 1; this.time = 0; this.player = null;
     this.reinforcements = reinforcements;
     this.ctx = { phys, player: null, robots: this.robots, director: this, rnd: this.rnd, time: 0, dt: 0 };
@@ -62,8 +67,9 @@ export class PrismDirector {
       trail: (() => { const g = new THREE.CylinderGeometry(0.015, 0.06, 1, 6, 1, true); g.translate(0, -0.5, 0); g.rotateX(Math.PI / 2); return g; })(),
       rocket: (() => { const g = new THREE.CylinderGeometry(0.06, 0.08, 0.45, 8); g.rotateX(Math.PI / 2); return g; })(),
       bomb: new THREE.SphereGeometry(0.06, 8, 6),
+      missile: (() => { const g = new THREE.CylinderGeometry(0.07, 0.13, 0.9, 8); g.rotateX(Math.PI / 2); return g; })(),
     };
-    this.free = { bolt: [], rocket: [], bomb: [], gas: [], nade: [] };
+    this.free = { bolt: [], rocket: [], bomb: [], gas: [], nade: [], shell: [], missile: [] };
   }
 
   // ---------- robots ----------
@@ -89,9 +95,9 @@ export class PrismDirector {
     const view = BUILD[type](this.glow);
     this.group.add(view.root);
     this.views.set(r.id, view);
-    if (PRISM[type].flyer && Sound.ctx) view.hum = Sound.loop({ freq: type === 'swatter' ? 150 : type === 'fink' ? 520 : 300, q: 5, filter: 'bandpass' });
+    if ((PRISM[type].flyer || PRISM[type].tower) && Sound.ctx) view.hum = Sound.loop({ freq: type === 'swatter' ? 150 : type === 'fink' ? 520 : type === 'stormer' ? 70 : type === 'citadel' ? 42 : 300, q: 5, filter: 'bandpass' });
     if (hostile) {
-      if (target) r.lastSeen = { x: target.x, y: target.y, z: target.z };
+      if (target) { r.lastSeen = { x: target.x, y: target.y, z: target.z }; r.unseen = 0; }   // (it hunts you from there; before, it gave up at once when it could not see you yet)
       becomeHostile(r, this.ctx, this.player, false);
     }
     BRAINS[type].animate(view, r, 0, 1, this);
@@ -155,13 +161,23 @@ export class PrismDirector {
     const gy = groundBelow(this.phys, r.pos.x, r.pos.y + 1, r.pos.z);
     const y = d.flyer ? gy + d.radius * 0.55 : gy;
     v.root.position.set(r.pos.x, y, r.pos.z);
-    v.root.rotation.set((this.rnd() - 0.5) * 0.5, r.yaw + Math.PI, (this.rnd() - 0.5) * 0.6);
-    const w = { id: r.id, type: r.type, view: v, pos: { x: r.pos.x, y, z: r.pos.z }, looted: false, smoke: r.type === 'roach' ? 25 : 8, item: null, box: null };
+    const tilt = d.tower ? 0.05 : 1;                                       // (a tower's stump stands nearly straight)
+    v.root.rotation.set((this.rnd() - 0.5) * 0.5 * tilt, r.yaw + Math.PI, (this.rnd() - 0.5) * 0.6 * tilt);
+    const big = r.type === 'roach' || !!d.boss;                            // (the Roach, a Stormer: a big wreck, a longer search)
+    const w = { id: r.id, type: r.type, big, view: v, pos: { x: r.pos.x, y, z: r.pos.z }, looted: false, smoke: big ? 25 : 8, item: null, box: null, cols: null };
+    // (the Citadel) its top broke away in the destruction phase; the burnt stump stays solid
+    if (d.tower) {
+      v.onWreck?.();
+      w.smoke = 90;
+      const R = this.phys.R, wd = this.phys.world;
+      w.cols = [[1.5, 1.5, 7.6], [6, 3, 6.0]].map(([cy, h, rad]) =>
+        wd.createCollider(R.ColliderDesc.cylinder(h, rad).setTranslation(r.pos.x, y + cy, r.pos.z).setCollisionGroups(groups(G.WORLD, 0xffff))));
+    }
     if (this.items) {
-      const reach = r.type === 'roach' ? 3.2 : 2.2;
+      const reach = big ? Math.max(3.2, d.radius + 1.3) : 2.2;
       w.item = this.items.add({
         id: 'wreck' + r.id, pos: { x: r.pos.x, y: y + 0.6, z: r.pos.z }, radius: reach,
-        hold: () => w.box ? 0 : r.type === 'roach' ? 2.5 : 1.2,               // searching takes a moment; opening again does not
+        hold: () => w.box ? 0 : big ? 2.5 : 1.2,                             // searching takes a moment; opening again does not
         label: () => w.box ? (w.box.slots.some(Boolean) ? `Open the ${d.name} wreck` : null) : `Search the ${d.name} wreck`,
         use: p => {
           if (SHARED.open) { SHARED.open('wreck' + w.id, p, b => { w.box = b; }); return; }   // (a squad: the leader's wreck)
@@ -192,17 +208,25 @@ export class PrismDirector {
   }
   clear() {
     for (const r of [...this.robots]) this.remove(r);
-    for (const w of this.wrecks) { this.items?.remove(w.item); this.dropView(w.view); }
+    for (const w of this.wrecks) { this.items?.remove(w.item); this.dropView(w.view); for (const c of w.cols || []) this.phys.world.removeCollider(c, false); }
     this.wrecks.length = 0;
+    for (const m of this.missiles) this.recycle('missile', m); this.missiles.length = 0;
     for (const g of this.grenades) this.recycle('nade', g); this.grenades.length = 0;
     for (const b of this.bolts) this.recycle('bolt', b); this.bolts.length = 0;
     for (const b of this.rockets) this.recycle('rocket', b); this.rockets.length = 0;
     for (const b of this.bombs) this.recycle('bomb', b); this.bombs.length = 0;
+    for (const s of this.shells) this.recycle('shell', s); this.shells.length = 0;
     for (const g of this.gas) this.recycle('gas', g); this.gas.length = 0;
     for (const p of this.pods) this.group.remove(p.view); this.pods.length = 0;
+    this.smokes.length = 0; SMOKES.length = 0;
   }
 
   // ---------- one simulation step ----------
+  // (part 12) who a robot is after, for drawing its laser and scan: lookup(id) knows the squad (set by net/world.js)
+  targetOf(r) {
+    if (r.target && this.lookup) { const q = this.lookup(r.target); if (q) return q; }
+    return this.player;
+  }
   // (part 12) a squad: the robot goes after its target while it is a fair one, or whoever is nearest. A downed
   // player who keeps still is not seen; nobody fair: null (the brains handle that).
   pickTarget(r, T) {
@@ -210,8 +234,10 @@ export class PrismDirector {
     const d2 = q => (q.pos.x - r.pos.x) ** 2 + (q.pos.z - r.pos.z) ** 2;
     let best = null, bd = Infinity;
     for (const q of T) if (fair(q)) { const d = d2(q); if (d < bd) { bd = d; best = q; } }
+    // it sticks to its target: someone else only when they are much nearer (under 0.4 times as far), or when it has
+    // lost sight of its target for 2 s and someone else is nearer (a Fly circling one raider passes close to others)
     const cur = r.hostile && r.target ? T.find(q => q.id === r.target && fair(q)) : null;
-    if (cur && best !== cur && bd >= d2(cur) * 0.36) return cur;
+    if (cur && best !== cur) { const dc = d2(cur); return bd < dc * 0.16 || (r.unseen > 2 && bd < dc) ? best : cur; }
     return best;
   }
   step(dt, player) {
@@ -219,7 +245,7 @@ export class PrismDirector {
     const c = this.ctx;
     c.player = player; c.dt = dt; c.time = this.time;
     const T = this.targets;                                // (part 12) the squad, or null: just you
-    if (this.puppet) { this.puppet(dt); this.stepBolts(dt); this.stepRockets(dt); this.stepBombs(dt); this.stepGas(dt); this.stepPods(dt); this.stepGrenades(dt); return; }
+    if (this.puppet) { this.puppet(dt); this.stepBolts(dt); this.stepRockets(dt); this.stepBombs(dt); this.stepShells(dt); this.stepMissiles(dt); this.stepGas(dt); this.stepPods(dt); this.stepGrenades(dt); this.stepSmokes(dt); return; }
     for (const r of [...this.robots]) {
       if (r.gone) continue;
       r.prev.x = r.pos.x; r.prev.y = r.pos.y; r.prev.z = r.pos.z; r.prevYaw = r.yaw;
@@ -240,7 +266,7 @@ export class PrismDirector {
       c.dt = dt;
     }
     c.player = player;
-    this.stepBolts(dt); this.stepRockets(dt); this.stepBombs(dt); this.stepGas(dt); this.stepPods(dt); this.stepGrenades(dt);
+    this.stepBolts(dt); this.stepRockets(dt); this.stepBombs(dt); this.stepShells(dt); this.stepMissiles(dt); this.stepGas(dt); this.stepPods(dt); this.stepGrenades(dt); this.stepSmokes(dt);
   }
 
   // ---------- the bullet test for the player's gun: the nearest robot part or wall along a ray ----------
@@ -262,7 +288,16 @@ export class PrismDirector {
         if (t >= 0 && t < bestT) { bestT = t; robot = r.dead ? null : r; part = s.name; }
       }
     }
-    return { t: bestT, robot, part, point: { x: o.x + d.x * bestT, y: o.y + d.y * bestT, z: o.z + d.z * bestT }, wall: !robot && !!wh && bestT >= wh.t - 1e-4 };
+    // (the Citadel's missiles can be shot down)
+    let missile = null;
+    for (const m of this.missiles) {
+      const ox = m.pos.x - o.x, oy = m.pos.y - o.y, oz = m.pos.z - o.z, b = ox * d.x + oy * d.y + oz * d.z;
+      const disc = b * b - (ox * ox + oy * oy + oz * oz - MISSILE_R * MISSILE_R);
+      if (disc < 0) continue;
+      const t = b - Math.sqrt(disc);
+      if (t >= 0 && t < bestT) { bestT = t; missile = m; robot = null; part = null; }
+    }
+    return { t: bestT, robot, part, missile, point: { x: o.x + d.x * bestT, y: o.y + d.y * bestT, z: o.z + d.z * bestT }, wall: !robot && !missile && !!wh && bestT >= wh.t - 1e-4 };
   }
   hear(pos, radius, amount) { hear(this.robots, pos, radius, amount); }
 
@@ -310,16 +345,59 @@ export class PrismDirector {
     g.pos.set(o.x, o.y, o.z); g.prev.copy(g.pos);
     g.vel.set(v.x, v.y, v.z);
     g.fuse = T.fuse; g.T = T; g.src = src; g.rest = false; g.spin = 0; g.clink = 0;
+    g.age = 0; g.target = null; g.homing = false; g.lureT = -1; g.beepT = 0;
     this.grenades.push(g);
     return g;
   }
+  // (the update after part 12) the nearest robot within range of a point, for the Seeker Grenade
+  nearestRobot(pos, range) {
+    let best = null, bd = range * range;
+    for (const r of this.robots) {
+      if (r.dead || r.gone) continue;
+      const c = center(r), d = (c.x - pos.x) ** 2 + (c.y - pos.y) ** 2 + (c.z - pos.z) ** 2;
+      if (d < bd && !this.phys.ray(pos, { x: (c.x - pos.x) / Math.sqrt(d), y: (c.y - pos.y) / Math.sqrt(d), z: (c.z - pos.z) / Math.sqrt(d) }, Math.max(0, Math.sqrt(d) - PRISM[r.type].radius), G.WORLD)) { bd = d; best = r; }
+    }
+    return best;
+  }
+  touchesRobot(pos, pad) {
+    for (const r of this.robots) {
+      if (r.dead || r.gone) continue;
+      const c = center(r), R = PRISM[r.type].radius + pad;
+      if ((c.x - pos.x) ** 2 + (c.y - pos.y) ** 2 + (c.z - pos.z) ** 2 < R * R) return true;
+    }
+    return false;
+  }
+  // Grenades by kind (items.js throw.kind): frag (bounces, a fuse), impact (goes off when it hits), smoke (a smoke
+  // screen the Prism cannot see through), lure (beeps and flashes: calm Prism nearby come to look), seeker (homes in
+  // on the nearest robot and goes off on it).
   stepGrenades(dt) {
     for (let i = this.grenades.length - 1; i >= 0; i--) {
-      const g = this.grenades[i];
+      const g = this.grenades[i], T = g.T, kind = T.kind || 'frag';
       g.prev.copy(g.pos);
-      g.fuse -= dt; g.clink -= dt;
-      if (!g.rest) {
-        g.vel.y -= GRAVITY * dt;
+      g.fuse -= dt; g.clink -= dt; g.age += dt;
+      // a lure that has gone off: it lies there beeping and calls calm robots over
+      if (g.lureT >= 0) {
+        g.lureT -= dt; g.beepT -= dt;
+        if (g.beepT <= 0) { g.beepT = 0.5; this.sound('beep', g.pos); _a.copy(g.pos); _a.y += 0.3; this.fx.flash(_a, 0xffb224, 1.4, 0.18); }
+        for (const r of this.robots) if (!r.dead && !r.hostile && (r.pos.x - g.pos.x) ** 2 + (r.pos.z - g.pos.z) ** 2 < T.radius * T.radius) r.lure = { x: g.pos.x, y: g.pos.y, z: g.pos.z, t: 3 };
+        if (g.lureT < 0) { this.recycle('nade', g); this.grenades[i] = this.grenades[this.grenades.length - 1]; this.grenades.pop(); }
+        continue;
+      }
+      let go = g.fuse <= 0;
+      // a seeker: after a moment it finds a robot and steers into it (no gravity while it homes in)
+      if (kind === 'seeker' && g.age > 0.45 && !go) {
+        if (!g.target || g.target.dead || g.target.gone) g.target = this.nearestRobot(g.pos, T.range);
+        if (g.target) {
+          const c = center(g.target), dx = c.x - g.pos.x, dy = c.y - g.pos.y, dz = c.z - g.pos.z, l = Math.hypot(dx, dy, dz) || 1, sp = Math.max(T.speed, 16);
+          const k = Math.min(1, dt * 6);
+          g.vel.x += (dx / l * sp - g.vel.x) * k; g.vel.y += (dy / l * sp - g.vel.y) * k; g.vel.z += (dz / l * sp - g.vel.z) * k;
+          g.homing = true; g.rest = false;
+          g.trailT = (g.trailT || 0) - dt;
+          if (g.trailT <= 0) { g.trailT = 0.04; this.fx.smoke(g.pos, 0.3, 0.6, 0x9c8fb0, 0.2); }
+        } else g.homing = false;
+      }
+      if (!g.rest && !go) {
+        if (!g.homing) g.vel.y -= GRAVITY * dt;
         let left = dt;
         for (let k = 0; k < 3 && left > 1e-5; k++) {
           const len = g.vel.length() * left;
@@ -330,6 +408,7 @@ export class PrismDirector {
           const t = Math.max(0, h.t - 0.06);
           g.pos.addScaledVector(_w, t);
           left *= 1 - t / len;
+          if (kind === 'impact' || (kind === 'seeker' && g.age > 0.45)) { go = true; break; }   // these go off on what they hit
           // bounce: lose most of the speed into the surface and some along it
           const vn = g.vel.x * h.nx + g.vel.y * h.ny + g.vel.z * h.nz;
           if (vn < 0) { g.vel.x -= 1.35 * vn * h.nx; g.vel.y -= 1.35 * vn * h.ny; g.vel.z -= 1.35 * vn * h.nz; }
@@ -338,11 +417,18 @@ export class PrismDirector {
           if (h.ny > 0.6 && g.vel.length() < 1.1) { g.rest = true; g.vel.set(0, 0, 0); break; }
         }
       }
-      if (g.fuse <= 0) {
-        const T = g.T, pos = { x: g.pos.x, y: g.pos.y + 0.12, z: g.pos.z };
+      if (!go && (kind === 'impact' || (kind === 'seeker' && g.age > 0.45)) && this.touchesRobot(g.pos, 0.3)) go = true;
+      if (go && kind === 'smoke') {
+        this.smokeScreen({ x: g.pos.x, y: g.pos.y, z: g.pos.z }, T.radius, T.time);
+        this.sound('pop', g.pos);
+        this.recycle('nade', g); this.grenades[i] = this.grenades[this.grenades.length - 1]; this.grenades.pop();
+      } else if (go && kind === 'lure') {
+        g.lureT = T.time; g.beepT = 0; g.rest = true; g.vel.set(0, 0, 0);
+      } else if (go) {
+        const pos = { x: g.pos.x, y: g.pos.y + 0.12, z: g.pos.z };
         this.blast(pos, T.radius, T.damage, T.inner, 'blast', 'Your own grenade', pos);
         this.blastRobots(pos, T.radius, T.damage, T.inner, g.src);
-        this.boom(pos, 1.25, 0xffa860);
+        this.boom(pos, kind === 'seeker' ? 1.1 : 1.25, kind === 'seeker' ? 0xc49bff : 0xffa860);
         bus.emit('wpn:grenade', pos, T);
         this.recycle('nade', g); this.grenades[i] = this.grenades[this.grenades.length - 1]; this.grenades.pop();
       }
@@ -450,6 +536,157 @@ export class PrismDirector {
       }
     }
   }
+  // (the update after part 12) a Stormer's cannon: a big glowing shell, a little drop, an explosion where it lands
+  fireShell(from, aim, src) {
+    const D = PRISM[src.type] || PRISM.stormer, g = 6;
+    const dx = aim.x - from.x, dy = aim.y - from.y, dz = aim.z - from.z, L = Math.hypot(dx, dy, dz) || 1, T = L / D.cannonSpeed;
+    this.addShell(from, { x: dx / T, y: dy / T + 0.5 * g * T, z: dz / T }, T + 1.5, D.cannonDamage, D.cannonRadius, D.cannonInner);
+    this.fx.flash({ x: from.x, y: from.y, z: from.z }, 0xc49bff, 2.2, 0.15);
+    this.fx.smoke(_a.set(from.x, from.y, from.z), 1.2, 1.2, 0x3a3540, 1.2);
+    this.sound('cannon', from);
+  }
+  addShell(pos, vel, life, damage, radius, inner) {
+    const s = this.take('shell', () => {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), this.mat.ring);
+      if (this.glow) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: 0xa36bff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); sp.scale.setScalar(1.2); mesh.add(sp); }
+      return { mesh, pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3() };
+    });
+    s.pos.set(pos.x, pos.y, pos.z); s.prev.copy(s.pos); s.vel.set(vel.x, vel.y, vel.z);
+    s.life = life; s.damage = damage; s.radius = radius; s.inner = inner; s.trailT = 0;
+    this.shells.push(s);
+    return s;
+  }
+  stepShells(dt) {
+    const p = this.player;
+    for (let i = this.shells.length - 1; i >= 0; i--) {
+      const s = this.shells[i];
+      s.prev.copy(s.pos); s.vel.y -= 6 * dt; s.pos.addScaledVector(s.vel, dt); s.life -= dt;
+      const seg = _v.subVectors(s.pos, s.prev), len = seg.length();
+      let at = null;
+      if (len > 1e-6) { const h = this.phys.ray(s.prev, _w.copy(seg).divideScalar(len), len, G.WORLD); if (h) at = _a.copy(s.prev).addScaledVector(_w, h.t); }
+      if (!at && p && !p.dead && hitsBody(p, s.prev, s.pos, 0.35)) at = _a.copy(s.pos);
+      if (!at && s.life <= 0) at = _a.copy(s.pos);
+      if (at) {
+        const pos = { x: at.x, y: at.y + 0.1, z: at.z };
+        this.blast(pos, s.radius, s.damage, s.inner, 'blast', 'Stormer cannon', pos);
+        this.boom(pos, 1.4, 0xc49bff);
+        this.recycle('shell', s); this.shells[i] = this.shells[this.shells.length - 1]; this.shells.pop();
+      }
+    }
+  }
+  // a Stormer's lightning: instant, from the cannon to the target's chest; a wall in between takes it. Returns where
+  // it struck. (The target may be a squadmate's stand-in: applyDamage sends it to their game.)
+  lightning(from, p, damage, source) {
+    const to = { x: p.pos.x, y: p.pos.y + (p.height || 1.8) * 0.6, z: p.pos.z };
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, L = Math.hypot(dx, dy, dz) || 1;
+    const h = this.phys.ray(from, { x: dx / L, y: dy / L, z: dz / L }, L, G.WORLD);
+    const end = h ? { x: from.x + dx / L * h.t, y: from.y + dy / L * h.t, z: from.z + dz / L * h.t } : to;
+    if (!h && !p.dead) applyDamage(p, { amount: damage, type: 'laser', source, from });
+    this.zapFx(from, end);
+    this.sound('zap', from);
+    return end;
+  }
+  // the lightning's look: a jagged bright line that fades in a quarter of a second
+  zapFx(from, to) {
+    const n = 9, dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, L = Math.hypot(dx, dy, dz) || 1;
+    let px = from.x, py = from.y, pz = from.z;
+    for (let i = 1; i <= n; i++) {
+      const k = i / n, j = i < n ? Math.min(0.9, L * 0.03) : 0;
+      const qx = from.x + dx * k + (Math.random() - 0.5) * j * 2, qy = from.y + dy * k + (Math.random() - 0.5) * j * 2, qz = from.z + dz * k + (Math.random() - 0.5) * j * 2;
+      _a.set(px, py, pz); _b.set(qx, qy, qz);
+      this.fx.tracer(_a, _b, 0xd9b8ff, 0.09, 0.25);
+      this.fx.tracer(_a, _b, 0xffffff, 0.035, 0.18);
+      px = qx; py = qy; pz = qz;
+    }
+    this.fx.flash(_a.set(from.x, from.y, from.z), 0xc49bff, 2.4, 0.2);
+    this.fx.flash(_b.set(to.x, to.y, to.z), 0xffffff, 2.8, 0.25);
+    this.fx.sparks(_b, 0xd9b8ff, 10, 6);
+  }
+  // ---------- (the update after part 12) the Citadel ----------
+  // it comes down at `site`, facing `target` (from 140 m up in 10 s; its brain shows the red circle and lands it)
+  citadelIn(site, target) {
+    const D = PRISM.citadel;
+    const yaw = target ? yawOf(target.pos.x - site.x, target.pos.z - site.z) : 0;
+    const r = this.spawn('citadel', { x: site.x, y: site.y + D.arriveFrom, z: site.z }, { yaw });
+    r.mode = 'arrive'; r.st = 0; r.landAt = { x: site.x, y: site.y, z: site.z };
+    if (target) { r.target = target.id ?? null; r.lastSeen = { x: target.pos.x, y: target.pos.y, z: target.pos.z }; }
+    bus.emit('citadel:in', r, site);
+    return r;
+  }
+  // its homing missiles: out of the pod upward, then they turn after their target (at most missileTurn radians a
+  // second, so a sharp turn or a roll at the last moment makes one miss: then it has lost you and blows up in the air
+  // a moment later); one hit brings one down. Each game flies its own copy (a squad: ids, so a missile shot down is
+  // gone for everyone; net/world.js)
+  fireMissile(from, target, src) {
+    const dx = target.pos.x - from.x, dz = target.pos.z - from.z, l = Math.hypot(dx, dz) || 1;
+    const m = this.addMissile(from, { x: dx / l * 5, y: 10, z: dz / l * 5 }, target.id ?? null, ++this.missileN);
+    this.fx.flash({ x: from.x, y: from.y, z: from.z }, 0xc49bff, 1.6, 0.12);
+    this.sound('missile', from);
+    return m;
+  }
+  addMissile(pos, vel, targetId, id) {
+    const m = this.take('missile', () => {
+      const mesh = new THREE.Mesh(this.geo.missile, this.mat.rocket);
+      if (this.glow) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: 0xb98aff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); sp.scale.setScalar(0.9); sp.position.z = -0.45; mesh.add(sp); }
+      return { mesh, pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3() };
+    });
+    m.pos.set(pos.x, pos.y, pos.z); m.prev.copy(m.pos); m.vel.set(vel.x, vel.y, vel.z);
+    m.id = id; m.targetId = targetId; m.life = PRISM.citadel.missileLife; m.age = 0; m.lost = false; m.trailT = 0;
+    this.missiles.push(m);
+    return m;
+  }
+  // who a missile is after: you, or (a squad) the friend it was fired at, where they are drawn
+  missileTarget(m) {
+    if (m.targetId != null && this.lookup) { const q = this.lookup(m.targetId); if (q) return q; }
+    return m.targetId == null || !this.player || m.targetId === this.player.id ? this.player : null;
+  }
+  stepMissiles(dt) {
+    const D = PRISM.citadel, p = this.player;
+    for (let i = this.missiles.length - 1; i >= 0; i--) {
+      const m = this.missiles[i];
+      m.prev.copy(m.pos); m.age += dt; m.life -= dt;
+      const tg = m.lost ? null : this.missileTarget(m);
+      if (tg && !tg.dead && m.age > 0.35) {
+        // turn towards the target's chest, at most missileTurn radians a second, and speed up
+        const tx = tg.pos.x - m.pos.x, ty = tg.pos.y + (tg.height || 1.8) * 0.55 - m.pos.y, tz = tg.pos.z - m.pos.z, tl = Math.hypot(tx, ty, tz) || 1;
+        const sp = m.vel.length() || 1, cx = m.vel.x / sp, cy = m.vel.y / sp, cz = m.vel.z / sp;
+        const ang = Math.acos(clamp(cx * tx / tl + cy * ty / tl + cz * tz / tl, -1, 1));
+        const k = ang > 1e-4 ? Math.min(1, D.missileTurn * dt / ang) : 1;
+        const nx = cx + (tx / tl - cx) * k, ny = cy + (ty / tl - cy) * k, nz = cz + (tz / tl - cz) * k, nl = Math.hypot(nx, ny, nz) || 1;
+        const ns = Math.min(D.missileSpeed, sp + 16 * dt);
+        m.vel.set(nx / nl * ns, ny / nl * ns, nz / nl * ns);
+      } else if (!tg) m.vel.y -= 2 * dt;
+      m.pos.addScaledVector(m.vel, dt);
+      // what it hits: a wall or the ground; you (unless you roll through it: then it has lost you); its target where
+      // it is drawn (a squadmate); or its time runs out
+      let at = null;
+      const seg = _v.subVectors(m.pos, m.prev), len = seg.length();
+      if (len > 1e-6) { const h = this.phys.ray(m.prev, _w.copy(seg).divideScalar(len), len, G.WORLD); if (h) at = _a.copy(m.prev).addScaledVector(_w, h.t); }
+      if (!at && !m.lost && p && !p.dead && hitsBody(p, m.prev, m.pos, 0.55)) {
+        if (p.iframes > 0) { m.lost = true; m.life = Math.min(m.life, 1.2); m.vel.y = Math.abs(m.vel.y) * 0.4 + 6; bus.emit('prism:dodge', p, 'missile'); }   // (it lost you: it climbs away and blows up in the air)
+        else at = _a.copy(m.pos);
+      }
+      if (!at && !m.lost && tg && tg !== p && Math.hypot(tg.pos.x - m.pos.x, tg.pos.y + 1 - m.pos.y, tg.pos.z - m.pos.z) < 1.0) at = _a.copy(m.pos);
+      if (!at && m.life <= 0) at = _a.copy(m.pos);
+      if (at) {
+        const pos = { x: at.x, y: at.y + 0.1, z: at.z };
+        this.blast(pos, D.missileRadius, D.missileDamage, D.missileInner, 'blast', 'Citadel missile', pos);
+        this.boom(pos, 1.0, 0xc49bff);
+        this.dropMissile(i);
+      }
+    }
+  }
+  dropMissile(i) { const m = this.missiles[i]; this.recycle('missile', m); this.missiles[i] = this.missiles[this.missiles.length - 1]; this.missiles.pop(); }
+  // a missile shot down: a pop in the air, no damage. Returns what the hit marker needs.
+  missileDown(m, src) {
+    const i = this.missiles.indexOf(m);
+    if (i < 0) return null;
+    this.fx.explosion(_a.copy(m.pos), 0.55, 0xc49bff);
+    this.sound('pop', m.pos);
+    this.dropMissile(i);
+    bus.emit('prism:missile', m, src);
+    return { dmg: 1, part: 'missile', weak: false, broke: true, killed: true };
+  }
   // a missed Scatter bursts into small bombs thrown around it
   cluster(pos, total, n, src) {
     const start = { x: pos.x, y: pos.y + 0.3, z: pos.z };
@@ -512,6 +749,28 @@ export class PrismDirector {
     bus.emit('prism:boom', pos, size);
   }
   warn(pos, radius, time) { this.fx.ring(pos, radius, 0xff4d3d, time, 'hold'); }
+  // (the update after part 12) a Tactical Grenade's smoke: robots cannot see into or through it (robot.js SMOKES)
+  smokeScreen(pos, radius, time) {
+    this.smokes.push({ x: pos.x, y: pos.y, z: pos.z, r: radius, t: time, life: time, puffT: 0 });
+  }
+  stepSmokes(dt) {
+    SMOKES.length = 0;
+    for (let i = this.smokes.length - 1; i >= 0; i--) {
+      const s = this.smokes[i];
+      s.t -= dt; s.puffT -= dt;
+      if (s.t <= 0) { this.smokes.splice(i, 1); continue; }
+      const grow = Math.min(1, (s.life - s.t) / 0.8), R = s.r * grow;
+      if (s.puffT <= 0 && s.t > 1) {
+        s.puffT = 0.18;
+        for (let k = 0; k < 2; k++) {
+          const a = this.rnd() * Math.PI * 2, d = Math.sqrt(this.rnd()) * R * 0.75;
+          _a.set(s.x + Math.cos(a) * d, s.y + 0.4 + this.rnd() * 1.6, s.z + Math.sin(a) * d);
+          this.fx.smoke(_a, R * 0.55, 3.2, 0xb9b4ab, 0.25);
+        }
+      }
+      SMOKES.push({ x: s.x, y: s.y + 1.2, z: s.z, r: R });
+    }
+  }
   emp(pos, radius, time, src) {
     this.fx.ring({ x: pos.x, y: pos.y, z: pos.z }, radius, 0x7fd0ff, 0.9);
     _a.set(pos.x, pos.y + 1, pos.z);
@@ -617,7 +876,7 @@ export class PrismDirector {
   frame(dt, alpha) {
     this.fx.update(dt);
     const p = this.player, far = this.drawRange;
-    const away = (pos, type) => p && far < Infinity && Math.hypot(pos.x - p.pos.x, pos.z - p.pos.z) > Math.min(far, SEEN[type] || far);
+    const away = (pos, type) => p && far < Infinity && Math.hypot(pos.x - p.pos.x, pos.z - p.pos.z) > (type === 'citadel' ? SEEN.citadel : Math.min(far, SEEN[type] || far));   // (a 30 m tower: seen from anywhere near)
     for (const w of this.wrecks) { const hide = away(w.pos, w.type); if (w.view.root.visible === hide) w.view.root.visible = !hide; }
     for (const r of this.robots) {
       const v = this.views.get(r.id);
@@ -628,17 +887,29 @@ export class PrismDirector {
       BRAINS[r.type].animate(v, r, dt, alpha, this);
       if (v.hum) {
         const d = p ? Math.hypot(r.pos.x - p.pos.x, r.pos.y - p.pos.y, r.pos.z - p.pos.z) : 99;
-        v.hum.set(r.dead || r.falling ? 0 : 0.05 * Math.max(0, 1 - d / 28) * (r.type === 'swatter' ? 1.4 : 1), 0);
+        const big = r.type === 'stormer', tower = r.type === 'citadel';     // (a Stormer's deep drone carries much further; the Citadel's further still)
+        v.hum.set(r.dead || r.falling ? 0 : 0.05 * Math.max(0, 1 - d / (tower ? 160 : big ? 75 : 28)) * (r.type === 'swatter' ? 1.4 : tower ? 3.2 : big ? 2.4 : 1), 0);
       }
     }
     for (const w of this.wrecks) {
       if (w.smoke <= 0) continue;
       w.smoke -= dt;
       w.puff = (w.puff || 0) - dt;
-      if (w.puff <= 0) { w.puff = w.type === 'roach' ? 0.12 : 0.25; _a.set(w.pos.x + (Math.random() - 0.5) * 0.4, w.pos.y + 0.4, w.pos.z + (Math.random() - 0.5) * 0.4); this.fx.smoke(_a, w.type === 'roach' ? 1.4 : 0.6, 2, 0x1f1c21, 1.1); }
+      if (w.puff <= 0) { w.puff = w.big ? 0.12 : 0.25; _a.set(w.pos.x + (Math.random() - 0.5) * 0.4, w.pos.y + 0.4, w.pos.z + (Math.random() - 0.5) * 0.4); this.fx.smoke(_a, w.big ? 1.4 : 0.6, 2, 0x1f1c21, 1.1); }
     }
     for (const b of this.bolts) { b.mesh.position.lerpVectors(b.prev, b.pos, alpha); b.mesh.lookAt(_a.copy(b.mesh.position).sub(b.vel)); }
     for (const b of this.bombs) b.mesh.position.lerpVectors(b.prev, b.pos, alpha);
+    for (const s of this.shells) {
+      s.mesh.position.lerpVectors(s.prev, s.pos, alpha);
+      s.trailT -= dt;
+      if (s.trailT <= 0) { s.trailT = 0.025; this.fx.smoke(s.mesh.position, 0.5, 0.8, 0x6a5f78, 0.2); }
+    }
+    for (const m of this.missiles) {
+      m.mesh.position.lerpVectors(m.prev, m.pos, alpha);
+      m.mesh.lookAt(_a.copy(m.mesh.position).add(m.vel));
+      m.trailT -= dt;
+      if (m.trailT <= 0) { m.trailT = 0.03; this.fx.smoke(m.mesh.position, 0.4, 0.7, 0x8d72c4, 0.25); }
+    }
     for (const g of this.grenades) {
       g.mesh.position.lerpVectors(g.prev, g.pos, alpha);
       if (!g.rest) g.spin += dt * 11;

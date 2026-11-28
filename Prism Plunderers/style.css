@@ -722,3 +722,46 @@ body.no-hitmarks .xhit { display: none; }
 #sq-status.bad { color: var(--bad); }
 .slot.mate span { font: 700 18px var(--cond); }
 .slot.mate:not(.ready) { opacity: .6; }
+/* ---------- part 12: the squad in a raid ---------- */
+.hud-tags, .hud-pings { position: absolute; inset: 0; pointer-events: none; }
+.ntag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; margin: -28px 0 0 -60px; width: 120px;
+  font: 700 14px var(--cond); text-transform: uppercase; letter-spacing: .04em; color: #7fe3ff; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); transition: opacity .15s; }
+.ntag span { font: 500 12px var(--ui); text-transform: none; color: #d8f6ff; }
+.ntag i { display: block; width: 56px; height: 3px; background: rgba(0, 0, 0, .5); }
+.ntag i s { display: block; height: 100%; background: #7fe3ff; }
+.ntag.down, .ntag.down span { color: #ff6a5a; } .ntag.down i s { background: #ff6a5a; }
+.ntag.dead { color: #9aa1ad; opacity: .7; }
+.ping { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; margin: -34px 0 0 -70px; width: 140px;
+  font: 700 14px var(--cond); text-transform: uppercase; color: #ffd36b; text-shadow: 0 1px 2px rgba(0, 0, 0, .85); }
+.ping i { width: 14px; height: 14px; margin-bottom: 2px; transform: rotate(45deg); border: 2px solid currentColor; background: rgba(255, 211, 107, .25); }
+.ping span { font: 500 12px var(--ui); text-transform: none; }
+.ping.enemy { color: #ff7a6a; } .ping.enemy i { background: rgba(255, 122, 106, .3); }
+.team { position: absolute; left: 24px; top: 150px; display: flex; flex-direction: column; gap: 6px; min-width: 190px; }
+.tm { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; padding: 6px 9px; border-radius: 4px; background: rgba(10, 11, 14, .55); }
+.tm b { font: 700 15px var(--cond); text-transform: uppercase; color: #7fe3ff; }
+.tm span { font: 500 12px var(--ui); color: var(--dim); }
+.tm i { grid-column: 1 / 3; position: relative; display: block; height: 4px; background: rgba(255, 255, 255, .1); }
+.tm i s { position: absolute; left: 0; top: 0; bottom: 0; background: #e8eef5; }
+.tm i u { position: absolute; left: 0; bottom: -3px; height: 2px; background: #7fb8ff; }
+.tm.down b, .tm.down span { color: #ff6a5a; } .tm.dead, .tm.out { opacity: .55; }
+.hud-chat { position: absolute; left: 24px; bottom: 210px; width: min(420px, 40vw); pointer-events: none; }
+.hud-chatlog p { margin: 0 0 3px; padding: 3px 8px; border-radius: 3px; background: rgba(10, 11, 14, .5); font: 500 14px/1.35 var(--ui); color: #e8eef5; animation: rise .2s ease both; }
+.hud-chatlog b { color: #7fe3ff; } .hud-chatlog i { color: var(--dim); }
+.hud-chatin { width: 100%; margin-top: 4px; padding: 8px 10px; border: 0; border-radius: 4px; color: #fff; background: rgba(10, 11, 14, .8); font: 500 15px var(--ui); pointer-events: auto; box-shadow: inset 0 0 0 1px var(--acc); }
+.hud-spec { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); padding: 8px 16px; border-radius: 4px; background: rgba(10, 11, 14, .7); font: 600 15px var(--ui); color: #d8f6ff; white-space: nowrap; }
+.map-dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; font: 700 9px/12px var(--cond); text-align: center; color: #0b0c0f; }
+.map-dot.mate { background: #7fe3ff; box-shadow: 0 0 0 2px rgba(0, 0, 0, .6); } .map-dot.mate.down { background: #ff6a5a; }
+.map-dot.ping { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 0; transform: rotate(45deg); background: #ffd36b; } .map-dot.ping.enemy { background: #ff7a6a; }
+.map-dot.boss { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 4px; background: #b98aff; color: #14081f; font: 800 12px/22px var(--cond); box-shadow: 0 0 0 2px rgba(0, 0, 0, .6), 0 0 14px rgba(185, 138, 255, .9); animation: bossdot 1.2s ease-in-out infinite alternate; }
+@keyframes bossdot { to { box-shadow: 0 0 0 2px rgba(0, 0, 0, .6), 0 0 26px rgba(255, 79, 154, .95); } }
+.row input.txt { padding: 7px 10px; border: 0; border-radius: 4px; color: var(--text); background: rgba(0, 0, 0, .35); font: 500 15px var(--ui); }
+
+/* ---------- the update after part 12: mythic, kits (locked slots), shield durability ---------- */
+.r-mythic { --rc: #ff4f6e; }
+.slot .bar.dur { bottom: 3px; height: 2px; }
+.slot .bar.dur s { background: #e8d9a8; }
+.slot.locked { background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .025) 0 6px, rgba(0, 0, 0, .15) 6px 12px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); cursor: not-allowed; }
+.slot.locked .lock { width: 18px; height: 18px; color: rgba(238, 240, 243, .25); }
+.wpn-quick i.locked { display: none; }
+.wh-seg.locked { opacity: .15; }
+.eq-small { grid-template-columns: repeat(3, 1fr) !important; }

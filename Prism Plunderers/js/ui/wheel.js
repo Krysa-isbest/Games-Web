@@ -3,6 +3,7 @@
 // world keeps going.
 import { ITEMS, RARITY } from '../game/items.js';
 import { cannotUse } from '../game/weapons.js';
+import { usable } from '../game/inventory.js';
 import { kn } from '../core/input.js';
 import { $, esc } from '../core/util.js';
 
@@ -51,10 +52,10 @@ export class ItemWheel {
     if (sig === this.sig) return;
     this.sig = sig;
     this.segs.forEach((s, i) => {
-      const it = inv.quick[i], def = it && ITEMS[it.id];
+      const it = inv.quick[i], def = it && ITEMS[it.id], open = usable(inv, { a: 'quick', i });   // (the kit opens 2 to 4)
       const why = def && def.use ? cannotUse(this.p, it.id) : null;
-      s.className = 'wh-seg s' + i + (it ? ' r-' + def.rarity : ' empty') + (i === this.sel ? ' on' : '') + (why ? ' no' : '');
-      s.innerHTML = it ? `<svg><use href="#it-${def.icon}"/></svg><b>${it.n}</b><span>${esc(def.name)}</span>` : `<span>Empty</span>`;
+      s.className = 'wh-seg s' + i + (it ? ' r-' + def.rarity : ' empty') + (i === this.sel ? ' on' : '') + (why ? ' no' : '') + (open ? '' : ' locked');
+      s.innerHTML = it ? `<svg><use href="#it-${def.icon}"/></svg><b>${it.n}</b><span>${esc(def.name)}</span>` : `<span>${open ? 'Empty' : 'Locked'}</span>`;
     });
     const it = this.sel >= 0 ? inv.quick[this.sel] : null;
     if (it) {

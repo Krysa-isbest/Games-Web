@@ -34,6 +34,7 @@ import { makeItem, addItem, syncShield } from '../game/inventory.js';
 import { stepWeapons, inHand, grenadeLaunch, SWITCH, GRENADE_READY, THROW } from '../game/weapons.js';
 import { MODEL_OF } from '../game/weapon-models.js';
 import { GroundLoot } from '../game/loot.js';
+import { Pings } from '../game/pings.js';
 import { Raider } from '../game/raider.js';
 import { OrbitCam } from '../game/camera.js';
 import { Hud } from '../game/hud.js';
@@ -48,8 +49,8 @@ const DOWN = { x: 0, y: -1, z: 0 };
 const lerp = (a, b, t) => a + (b - a) * t;
 // what you start with (and get again after dying, until raid rules exist)
 export const KIT = {
-  equip: { weapon1: 'pulse_carbine', weapon2: 'scrap_pistol', melee: 'crowbar', shield: 'shield_light' },
-  quick: [['medkit', 2], ['stim', 3], ['repair_kit', 1], ['frag_grenade', 2]],
+  equip: { weapon1: 'pulse_carbine', weapon2: 'scrap_pistol', melee: 'crowbar', shield: 'shield_light', kit: 'raider_kit' },
+  quick: [['medkit', 2], ['bandage', 3], ['prism_charger', 2], ['frag_grenade', 2]],
   bag: [['pulse_cell', 90], ['light_ammo', 48]],
 };
 export function giveKit(p) {
@@ -64,7 +65,7 @@ export function createPlayScene(o) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, Engine.w / Engine.h, o.near || 0.05, o.far || 900);
   let phys = null, sky = null, world = null, player = null, raider = null, cam = null, hud = null, glow = null, prism = null, footing = null;
-  let ground = null, inv = null, wheel = null, map = null, arc = null, extra = null, lamp = null;
+  let ground = null, inv = null, wheel = null, map = null, arc = null, extra = null, lamp = null, pings = null;
   let deadT = 0, beatT = 0, slideLoop = null, gasLoop = null, windLoop = null, invOpen = false, pendingQuick = -1, reloadSound = 0;
   let lampOn = false, dark = 0, light0 = null, shadowsOn = S.shadows !== 'off';
   const offs = [];
@@ -129,7 +130,7 @@ export function createPlayScene(o) {
   function inventoryClosed() {
     invOpen = false;
     if (!player) return;
-    grab(true).then(() => { if (!Input.locked && !player.dead) showPause(true); });
+    grab(true).then(() => { if (!Input.locked && player && !player.dead) showPause(true); });   // (player: gone if the scene closed meanwhile)
   }
 
   // ---------- what the model holds ----------
@@ -287,6 +288,7 @@ export function createPlayScene(o) {
     get footing() { return footing; },
     get phys() { return phys; }, get world() { return world; }, get prism() { return prism; }, get player() { return player; },
     get hud() { return hud; }, get cam() { return cam; }, get ground() { return ground; }, get glow() { return glow; },
+    get pings() { return pings; },
   };
 
   return {
@@ -301,6 +303,7 @@ export function createPlayScene(o) {
     get range() { return world; },
     get extra() { return extra; },
     get lamp() { return lamp; },
+    get pings() { return pings; },
     async enter(params = {}) {
       api.params = params;                                 // (part 12: { coop } when a squad goes in together)
       document.body.dataset.mode = 'game';
@@ -327,7 +330,7 @@ export function createPlayScene(o) {
       for (const g of world.groundItems || []) ground.place(makeItem(g.id, g.n), g);
 
       const sp = (o.spawn && o.spawn(api, world)) || spawnPoint();     // (a squad: the same drop zone for everyone)
-      player = createPlayer({ name: P.name, spawn: sp, ...(o.stats ? { stats: o.stats() } : {}) });     // (a raid: the skill tree's numbers)
+      player = createPlayer({ id: o.playerId ? o.playerId() : 'p0', name: P.name, spawn: sp, ...(o.stats ? { stats: o.stats() } : {}) });     // (a raid: the skill tree's numbers; a squad: your id in it)
       attachBody(player, phys);
       (o.kit || giveKit)(player);
       raider = new Raider({ shadows: true });
@@ -350,7 +353,9 @@ export function createPlayScene(o) {
       wheel = new ItemWheel(player);
       map = world.layout ? new MapScreen(world.layout) : null;
       hints();
+      pings = new Pings();                                 // (part 12: the middle mouse button marks a spot)
       extra = o.setup ? o.setup(api) || {} : {};
+      if (map) map.dotsFn = () => extra.mapDots ? [...pings.dots(), ...extra.mapDots()] : pings.dots();
       slideLoop = Sound.loop({ freq: 900, q: 0.6 });
       gasLoop = Sound.loop({ freq: 3200, q: 0.5, filter: 'highpass' });
       windLoop = world.wind ? Sound.loop({ freq: 380, q: 0.4, filter: 'lowpass' }) : null;
@@ -394,6 +399,7 @@ export function createPlayScene(o) {
       Debug.extra = null;
       slideLoop?.stop(); gasLoop?.stop(); windLoop?.stop();
       extra?.dispose?.();
+      pings?.dispose(); pings = null;
       invOpen = false;
       inv?.dispose();
       wheel?.hide();
@@ -424,6 +430,8 @@ export function createPlayScene(o) {
       const live = !player.dead && Input.locked && !frozen;
       const cmd = live ? readCommand(cam, { quick: pendingQuick, noFire: wheel.open || (map && map.open) }) : idleCommand(cam);
       pendingQuick = -1;
+      // a ping: where the crosshair points, for you and your squad
+      if (live && Input.pressed('ping')) { const pg = pings.cast(player, cmd, prism, phys); if (pg) { pings.add(pg, player.id, ''); bus.emit('ping:local', pg); } }
       stepPlayer(player, cmd, dt, ctx);
       stepWeapons(player, cmd, dt, wctx);
       world.step(dt, player);
@@ -466,6 +474,7 @@ export function createPlayScene(o) {
         mode: p.mode, speed, fwd: p.vel.x * fx + p.vel.z * fz, side: -(p.vel.x * -fz + p.vel.z * fx),
         grounded: p.grounded, vy: p.vel.y, crouch: p.crouch, sprint: p.sprinting, aim: p.aiming || p.firing,
         rollT: p.rollT / ROLL.time, deathT: p.deathT, downT: p.downT, landT: p.landT, landPower: p.landPower, hurtT: p.hurtT,
+        climbK: p.climb ? Math.min(1, p.climb.t / p.climb.time) : 0,
         turn: p.turn, using: !!p.use || !!p.using, lookYaw: angDiff(facing, cam.yaw), lookPitch: cam.pitch,
         hand: handState(p), ground: footing,
       });
@@ -486,6 +495,7 @@ export function createPlayScene(o) {
       if (world.markers) hud.updateCompass(cam.yaw, p);
       prism.frame(stop ? 0 : dt, a);
       hud.updatePrism(dt, prism, camera, cam.yaw);
+      pings.frame(stop ? 0 : dt, camera, p, prism);
       world.frame(stop ? 0 : dt, a, p);
       extra.frame?.(stop ? 0 : dt);
       ground.frame(stop ? 0 : dt, p);

@@ -8,7 +8,7 @@ import { bus } from '../core/events.js';
 import { capturing } from '../core/input.js';
 import { $, esc } from '../core/util.js';
 import { UI } from './screens.js';
-import { seg, toggle, slider, row, heading, el } from './widgets.js';
+import { seg, toggle, slider, row, heading, el, text } from './widgets.js';
 
 export const PAGES = [['game', 'Game'], ['controls', 'Controls'], ['graphics', 'Graphics'], ['sound', 'Sound']];
 const IDS = PAGES.map(p => p[0]);
@@ -79,6 +79,12 @@ function renderGame() {
     row('Hit markers', toggle('hitMarks', applyGame), 'The little cross that flashes on the crosshair when a shot lands.'),
     heading('Language'),
     row('Language', el('span', 'val', 'English'), 'More languages may come later.'),
+    heading('Network (co-op)'),
+    row('Your own room server', toggle('peerOwn'), 'Room codes use the free public PeerJS server. Or run your own (e.g. "npx peer --port 9000" on a PC in your Tailscale network); everyone in the squad must use the same one.'),
+    row('Server address', text('peerHost', { placeholder: '100.x.y.z or a name' })),
+    row('Port', text('peerPort', { num: true, width: 100 })),
+    row('Path', text('peerPath', { placeholder: '/', width: 100 })),
+    row('Secure (https)', toggle('peerSecure')),
   );
 }
 

@@ -94,6 +94,8 @@ export const SETTINGS_DEFAULTS = {
   vol: 0.8, music: 0.6, sfx: 1, ui: 0.7, ambient: 0.8, bgMute: true,
   // game (part 10, ui/settings.js): camera shake, HUD size, crosshair colour, hit markers; the settings tab last open
   shake: 1, hud: 1, xc: 'white', hitMarks: true, setTab: 'game',
+  // co-op (part 12): your own PeerJS room server instead of the free public one (e.g. on your Tailscale network)
+  peerOwn: false, peerHost: '', peerPort: 9000, peerPath: '/', peerSecure: false,
 };
 // what each preset sets (anything changed by hand afterwards makes the preset 'custom'); High is how v0.6 looked
 export const PRESETS = {
@@ -105,12 +107,12 @@ export const PRESETS = {
 
 // ---------- profile ----------
 export const PROFILE_DEFAULTS = {
-  v: 2,
+  v: 3,
   name: 'Plunderer', color: '#a36bff',
   credits: 0,                                   // Scrap Credits
   stash: [],                                    // [{ id, n }] stackable, or [{ id, n: 1, d: {...} }] for items with their own state
   // what you take into the next raid (part 8; game/economy.js): an inventory like the raider's
-  loadout: { equip: { shield: null, melee: null, weapon1: null, weapon2: null }, bag: [], quick: [null, null, null, null], safe: [null, null] },
+  loadout: { equip: { shield: null, melee: null, weapon1: null, weapon2: null, kit: null }, bag: [], quick: [null, null, null, null], safe: [null, null] },
   skills: { points: 0, nodes: {} },             // nodes: { nodeId: level }
   // the workshop (part 8): each station's level (0 = not built yet), the backpack's level, Pip's finds
   workshop: { level: 1, known: [], stations: { gunsmith: 0, medbay: 0, gear: 0, explosives: 0 }, bag: 0, chicken: { finds: [] } },
@@ -121,8 +123,30 @@ export const PROFILE_DEFAULTS = {
 
 // v1 had a vertical 75° default; v2 measures FOV horizontally (default 90°). An untouched old default moves over.
 const migrateSettings = old => { if ((old.v || 1) < 2 && old.fov === 75) old.fov = 90; return old; };
-// v1 kept the loadout as names (never used); v2 keeps it as an inventory of items (part 8)
-const migrateProfile = old => { if ((old.v || 1) < 2) delete old.loadout; return old; };
+// v1 kept the loadout as names (never used); v2 keeps it as an inventory of items (part 8).
+// v3 (the update after part 12): the Shield Cell became the Shield Recharger; kits arrived. With no kit you have 2
+// quick-use slots, 1 safe slot and light shields only, so what sits in the slots that close (and a medium or heavy
+// shield) goes back to the stash, and a player from before kits gets a Scavenger Kit to start with.
+const RENAMED_IDS = { shield_cell: 'shield_recharger' };
+export const migrateProfile = old => {
+  const v = old.v || 1;
+  if (v < 2) delete old.loadout;
+  if (v < 3) {
+    const ren = it => { if (it && RENAMED_IDS[it.id]) it.id = RENAMED_IDS[it.id]; return it; };
+    old.stash = (Array.isArray(old.stash) ? old.stash : []).map(ren).filter(Boolean);
+    const back = it => { if (it) old.stash.push(it.d ? { id: it.id, n: 1, d: it.d } : { id: it.id, n: it.n }); };
+    const L = old.loadout;
+    if (L && L.equip) {
+      for (const k of Object.keys(L.equip)) ren(L.equip[k]);
+      for (const a of ['bag', 'quick', 'safe']) if (Array.isArray(L[a])) L[a].forEach(ren);
+      if (Array.isArray(L.quick)) L.quick.forEach((it, i) => { if (i >= 2 && it) { back(it); L.quick[i] = null; } });
+      if (Array.isArray(L.safe)) L.safe.forEach((it, i) => { if (i >= 1 && it) { back(it); L.safe[i] = null; } });
+      if (L.equip.shield && L.equip.shield.id !== 'shield_light') { back(L.equip.shield); L.equip.shield = null; }
+    }
+    old.stash.push({ id: 'scav_kit', n: 1 });
+  }
+  return old;
+};
 
 export const Stores = {
   settings: makeStore('settings', SETTINGS_DEFAULTS, migrateSettings),

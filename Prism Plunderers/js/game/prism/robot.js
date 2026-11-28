@@ -54,9 +54,19 @@ export function routeNext(r) {
 export function attachRobotBody(r, phys) {
   const d = PRISM[r.type], R = phys.R, w = phys.world;
   const c = center(r);
-  const body = w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(c.x, c.y, c.z));
-  const shape = d.flyer || r.type === 'scatter' ? R.ColliderDesc.ball(d.radius) : R.ColliderDesc.capsule(0.15, d.radius);
+  const bd = R.RigidBodyDesc.kinematicPositionBased().setTranslation(c.x, c.y, c.z);
+  if (d.tower) { const h = (r.yaw + Math.PI) / 2; bd.setRotation({ x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) }); }   // (its shape turns with it: the same frame as its parts)
+  const body = w.createRigidBody(bd);
+  const shape = d.tower ? R.ColliderDesc.cylinder(1.5, 7.6).setTranslation(0, 1.5 - d.center, 0)
+    : d.flyer || r.type === 'scatter' ? R.ColliderDesc.ball(d.radius) : R.ColliderDesc.capsule(0.15, d.radius);
   const col = w.createCollider(shape.setCollisionGroups(ROBOT_GROUPS), body);
+  // (the Citadel) a tower: stacked cylinders up its height and the two bay housings, so nobody walks into it
+  if (d.tower) for (const s of TOWER_SHAPE) {
+    const sd = s.box ? R.ColliderDesc.cuboid(s.box[0], s.box[1], s.box[2]) : R.ColliderDesc.cylinder(s.h, s.r);
+    sd.setTranslation(s.x || 0, s.y - d.center, s.z || 0);
+    if (s.ry) sd.setRotation({ x: 0, y: Math.sin(s.ry / 2), z: 0, w: Math.cos(s.ry / 2) });
+    w.createCollider(sd.setCollisionGroups(ROBOT_GROUPS), body);
+  }
   const ctl = w.createCharacterController(0.03);
   ctl.setUp({ x: 0, y: 1, z: 0 });
   if (!d.flyer) {
@@ -67,6 +77,11 @@ export function attachRobotBody(r, phys) {
   ctl.setApplyImpulsesToDynamicBodies(false);
   Object.defineProperty(r, 'phys', { value: { phys, body, col, ctl }, enumerable: false, writable: true, configurable: true });
 }
+// the Citadel's solid shape above its base cylinder (y: the middle, from its feet; h: half the height)
+export const TOWER_SHAPE = [
+  { y: 6, h: 3, r: 6.0 }, { y: 12, h: 3, r: 4.7 }, { y: 18, h: 3, r: 3.5 }, { y: 23.5, h: 2.5, r: 2.5 },
+  { box: [2.2, 2.5, 1.8], x: 6.0, y: 2.5, z: -6.0, ry: -Math.PI / 4 }, { box: [2.2, 2.5, 1.8], x: -6.0, y: 2.5, z: -6.0, ry: Math.PI / 4 },
+];
 export function detachRobotBody(r) {
   const ph = r.phys;
   if (!ph) return;
@@ -173,11 +188,25 @@ export function canSee(r, p, phys) {
     if (a > d.fov * Math.PI / 360) return false;
   }
   const h = phys.ray(eye, { x: tx / dist, y: ty / dist, z: tz / dist }, Math.max(0.01, dist - 0.4), G.WORLD);
-  return !h;
+  if (h) return false;
+  return !smokeBlocks(eye, { x: eye.x + tx, y: eye.y + ty, z: eye.z + tz });     // (a Tactical Grenade's smoke)
+}
+// (the update after part 12) smoke screens the director keeps here: { x, y, z, r }. A line of sight that passes
+// through one (or ends inside one) is blocked.
+export const SMOKES = [];
+export function smokeBlocks(a, b) {
+  for (const s of SMOKES) {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L2 = dx * dx + dy * dy + dz * dz;
+    const t = L2 > 1e-9 ? Math.max(0, Math.min(1, ((s.x - a.x) * dx + (s.y - a.y) * dy + (s.z - a.z) * dz) / L2)) : 0;
+    const qx = a.x + dx * t - s.x, qy = a.y + dy * t - s.y, qz = a.z + dz * t - s.z;
+    if (qx * qx + qy * qy + qz * qz < s.r * s.r) return true;
+  }
+  return false;
 }
 // fills awareness while it sees you (faster up close and when you sprint nearby), empties it when it does not
 export function perceive(r, ctx, dt) {
   const d = PRISM[r.type], p = ctx.player;
+  if (r.lure && ((r.lure.t -= dt) <= 0 || r.hostile)) r.lure = null;   // (a Lure Grenade: calm robots go to look for a while)
   r.sees = canSee(r, p, ctx.phys);
   if (r.sees) { r.unseen = 0; r.lastSeen = { x: p.pos.x, y: p.pos.y, z: p.pos.z }; r.target = p.id; }
   else r.unseen += dt;
@@ -226,6 +255,7 @@ export function damageRobot(r, partName, amount, ctx, src) {
   const d = PRISM[r.type];
   let part = partName ? d.parts.find(p => p.name === partName) : null;
   if (part && part.open && !r.hatchOpen) part = null;          // a shut hatch is just armour
+  if (part && part.needs && !part.needs.every(n => r.broken[n])) part = null;   // (still covered)
   let mult = part && part.mult ? part.mult : 1;
   const armor = part && part.armor !== undefined ? part.armor : d.armor;
   if (r.hot) mult *= d.hotMult || 1;
@@ -234,12 +264,18 @@ export function damageRobot(r, partName, amount, ctx, src) {
   if (part && part.hp) {
     if (!r.broken[part.name]) {
       r.partHp[part.name] -= dmg;
-      if (r.partHp[part.name] <= 0) { r.partHp[part.name] = 0; r.broken[part.name] = true; res.broke = true; bus.emit('prism:break', r, part.name); }
+      if (r.partHp[part.name] <= 0) {
+        r.partHp[part.name] = 0; r.broken[part.name] = true; res.broke = true;
+        if (part.breakDmg) r.hp -= part.breakDmg;                          // (the Citadel: breaking a weak spot hurts it badly)
+        bus.emit('prism:break', r, part.name);
+      }
     }
-    r.hp -= dmg * 0.5;                         // a hit on a thruster hurts the body a little too
+    r.hp -= dmg * (part.toBody ?? 0.5);        // a hit on a thruster hurts the body a little too (a Citadel weak spot: fully)
   } else r.hp -= dmg;
   r.hurtT = 0; r.flash = 0.07;
+  if (src) r.lastSrc = src;                    // (who hit it last: the Citadel's brain credits them when it comes down)
   if (!r.hostile && src) { r.lastSeen = { ...src.pos }; becomeHostile(r, ctx, ctx.director?.targets?.find(q => q.id === src.id) || ctx.player, true); }   // shooting it gives you away
+  if (d.tower && r.hp < 1) r.hp = 1;           // (the Citadel only comes down when its top core is gone: its brain does that)
   if (r.hp <= 0) { r.hp = 0; res.killed = true; ctx.director?.kill(r, src); }
   bus.emit('prism:hit', r, res, src);
   return res;
@@ -251,7 +287,9 @@ export function hitSpheres(r, out) {
   out.length = 0;
   for (const p of d.parts) {
     if (p.open && !r.hatchOpen) continue;
-    if (p.hp && r.broken[p.name] && p.name.startsWith('thruster')) continue;   // a broken thruster is gone
+    if (p.hp && r.broken[p.name] && (p.name.startsWith('thruster') || p.plate)) continue;   // a broken thruster (or a plate shot off) is gone
+    if (p.needs && !p.needs.every(n => r.broken[n])) continue;                // (covered until those plates are gone)
+    if (p.until && p.until.every(n => r.broken[n])) continue;                 // (the Citadel's petals: open once the bays are gone)
     const [x, y, z] = p.at;
     out.push({ name: p.name, r: p.r, x: r.pos.x + x * c + z * s, y: r.pos.y + y, z: r.pos.z - x * s + z * c });
   }

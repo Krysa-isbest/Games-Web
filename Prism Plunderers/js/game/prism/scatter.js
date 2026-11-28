@@ -28,7 +28,8 @@ export const scatter = {
     }
     perceive(r, ctx, dt);
     if (!r.hostile || !p) {
-      stopWalking(r, dt);
+      if (r.lure && Math.hypot(r.lure.x - r.pos.x, r.lure.z - r.pos.z) > 2) walkToward(r, r.lure.x, r.lure.z, D.speed * 0.7, dt, 10);   // (a Lure Grenade)
+      else stopWalking(r, dt);
       if (r.aware > 0 && r.sees && p) turnToward(r, yawOf(p.pos.x - r.pos.x, p.pos.z - r.pos.z), 3, dt);
     } else if (r.state !== 'windup') {
       r.state = 'chase';

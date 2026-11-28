@@ -9,9 +9,18 @@ import { kn } from '../core/input.js';
 import { SHIELDS } from './stats.js';
 import { fwdX, fwdZ, yawOf, angDiff } from './move-math.js';
 import { ITEMS, RARITY } from './items.js';
-import { count, weight, MAX_WEIGHT } from './inventory.js';
+import { count, weight, maxWeight, usable } from './inventory.js';
 import { inHand, slotItem, spreadOf } from './weapons.js';
 import { PRISM } from './prism/defs.js';
+import { citadelStatus } from './prism/citadel.js';
+
+// (the update after part 12) what breaking a Stormer's or the Citadel's parts says
+const BREAK_TEXT = {
+  cannonL: 'Cannon destroyed', cannonR: 'Cannon destroyed', zapper: 'Lightning cannon destroyed',
+  coreF: 'Core panel destroyed', coreL: 'Core panel destroyed', coreR: 'Core panel destroyed',
+  bayL: 'Fabrication bay destroyed', bayR: 'Fabrication bay destroyed', topCore: 'Top core destroyed: the Citadel is coming apart',
+  turretL: 'Turret destroyed', turretR: 'Turret destroyed', turretB: 'Turret destroyed',
+};
 import { $, esc } from '../core/util.js';
 import { S } from '../core/save.js';
 const _p = new THREE.Vector3();
@@ -57,7 +66,8 @@ export class Hud {
       bus.on('heal', t => { if (t === this.p) this.pop('Healed', 'good'); }),
       bus.on('prism:alert', r => this.alertT.set(r.id, 1.2)),
       bus.on('prism:dead', r => this.pop(`${PRISM[r.type].name} destroyed`, 'kill')),
-      bus.on('prism:break', (r, part) => { if (part.startsWith('thruster')) this.pop('Thruster destroyed', 'weak'); }),
+      bus.on('prism:break', (r, part) => { const t = BREAK_TEXT[part] || (part.startsWith('thruster') ? 'Thruster destroyed' : part.startsWith('plate') ? 'Plate shot off' : ''); if (t) this.pop(t, 'weak'); }),
+      bus.on('prism:dodge', (t, what) => { if (t === this.p && what === 'missile') this.pop('Missile dodged', 'good'); }),
       bus.on('prism:emp', t => { if (t === this.p) this.pop('EMP · shield offline', 'bad'); }),
       bus.on('prism:loot', (t, items) => {
         if (t !== this.p) return;
@@ -157,27 +167,40 @@ export class Hud {
     let text = '', k = -1, kind = '';
     const fink = dir.robots.find(r => r.type === 'fink' && !r.dead && r.state === 'call') || dir.robots.find(r => r.type === 'fink' && !r.dead && r.state === 'scan' && r.scan > 0.02);
     const pod = dir.pods.find(q => q.phase === 'falling');
-    if (pod) { text = 'Drop pod incoming'; kind = 'bad'; }
+    const cit = dir.robots.find(r => r.type === 'citadel' && r.mode === 'arrive' && !r.dead);   // (the update after part 12)
+    if (cit) {
+      const L = cit.landAt || cit.pos, dx = L.x - p.pos.x, dz = L.z - p.pos.z;
+      const card = ['north', 'north-west', 'west', 'south-west', 'south', 'south-east', 'east', 'north-east'][((Math.round(yawOf(dx, dz) / (Math.PI / 4)) % 8) + 8) % 8];
+      text = `The Citadel is coming down · ${Math.round(Math.hypot(dx, dz))} m ${card}`; k = Math.min(1, cit.st / PRISM.citadel.arriveTime); kind = 'bad';
+    } else if (pod) { text = 'Drop pod incoming'; kind = 'bad'; }
     else if (fink && fink.state === 'call') { text = `Fink calling reinforcements · ${Math.ceil((1 - fink.call) * PRISM.fink.call)} s`; k = fink.call; kind = 'bad'; }
-    else if (fink) { text = 'A Fink is scanning you'; k = fink.scan; kind = 'warn'; }
+    else if (fink) { text = !fink.target || fink.target === p.id ? 'A Fink is scanning you' : 'A Fink is scanning your squad'; k = fink.scan; kind = 'warn'; }
     if (text) {
       this.set('bt', $('hb-text'), 'text', text);
       this.set('bf', $('hb-fill'), 'width', k >= 0 ? (k * 100).toFixed(1) + '%' : '100%');
       this.set('bc', $('hud-banner'), 'class', 'hud-banner ' + kind + (k < 0 ? ' nobar' : ''));
     } else this.set('bc', $('hud-banner'), 'class', 'hud-banner hidden');
-    // the Roach's health bar, while one is after you
-    const boss = dir.robots.find(r => r.type === 'roach' && !r.dead && r.hostile && Math.hypot(r.pos.x - p.pos.x, r.pos.z - p.pos.z) < 70);
+    // a big one's health bar (the Roach, a Stormer, the Citadel), while it is after you (or, the Citadel, near)
+    let boss = null, bd = Infinity;
+    for (const r of dir.robots) {
+      if (r.dead || !(r.type === 'roach' || PRISM[r.type].boss) || !(r.hostile || r.type === 'citadel')) continue;
+      const d = Math.hypot(r.pos.x - p.pos.x, r.pos.z - p.pos.z);
+      if (d < (r.type === 'roach' ? 70 : r.type === 'citadel' ? 260 : 140) && d < bd) { bd = d; boss = r; }
+    }
     if (boss) {
       this.set('bsf', $('boss-fill'), 'width', (boss.hp / boss.maxHp * 100).toFixed(1) + '%');
-      this.set('bsc', $('hud-boss'), 'class', 'hud-boss' + (boss.mode !== 'walk' ? ' flying' : ''));
-      this.set('bsn', $('boss-name'), 'text', boss.mode !== 'walk' ? 'Roach · in flight, the hatch is open' : 'Roach');
+      this.set('bsc', $('hud-boss'), 'class', 'hud-boss' + (boss.type === 'roach' && boss.mode !== 'walk' ? ' flying' : ''));
+      const off = PRISM[boss.type].parts.filter(q => q.plate && boss.broken[q.name]).length;
+      this.set('bsn', $('boss-name'), 'text', boss.type === 'roach' ? (boss.mode !== 'walk' ? 'Roach · in flight, the hatch is open' : 'Roach')
+        : boss.type === 'stormer' ? `Stormer${off ? ` · ${off} plate${off > 1 ? 's' : ''} off` : ''}${boss.broken.plateD1 && boss.broken.plateD2 ? ' · the thruster is open' : ''}`
+        : `Citadel · ${citadelStatus(boss)}`);
     } else this.set('bsc', $('hud-boss'), 'class', 'hud-boss hidden');
     // small bars over robots you have hurt
     let n = 0;
     const W = innerWidth / (S.hud || 1), H = innerHeight / (S.hud || 1);     // the HUD is zoomed by the HUD size setting
     for (const r of dir.robots) {
       if (n >= this.bars.length) break;
-      if (r.dead || r.hurtT > 3 || r.type === 'roach') continue;
+      if (r.dead || r.hurtT > 3 || r.type === 'roach' || PRISM[r.type].boss) continue;
       const d = PRISM[r.type];
       _p.set(r.pos.x, r.pos.y + (d.flyer ? d.bar : d.bar), r.pos.z).project(camera);
       if (_p.z > 1 || Math.abs(_p.x) > 1.1 || Math.abs(_p.y) > 1.1) continue;
@@ -190,10 +213,10 @@ export class Hud {
     for (let i = n; i < this.bars.length; i++) if (this.bars[i].on) { this.bars[i].on = false; this.bars[i].e.style.opacity = '0'; }
     // what the Prism parts you carry are worth, and a warning when you carry too much
     if (p.inv) {
-      const w = weight(p.inv), v = partsValue(p.inv);
-      const text = w > MAX_WEIGHT ? `Overweight ${w.toFixed(1)} / ${MAX_WEIGHT} kg · slower, no sprint` : v > 0 ? `Prism parts worth ${v.toLocaleString('en-US')} cr` : '';
+      const w = weight(p.inv), v = partsValue(p.inv), mw = maxWeight(p.inv);
+      const text = w > mw ? `Overweight ${w.toFixed(1)} / ${mw} kg · slower, no sprint` : v > 0 ? `Prism parts worth ${v.toLocaleString('en-US')} cr` : '';
       this.set('bag', $('v-bag'), 'text', text);
-      this.set('bagc', $('v-bag'), 'class', 'v-bag' + (w > MAX_WEIGHT ? ' over' : ''));
+      this.set('bagc', $('v-bag'), 'class', 'v-bag' + (w > mw ? ' over' : ''));
     }
   }
 
@@ -234,12 +257,12 @@ export class Hud {
     });
     // quick use
     this.quickEls.forEach((e, i) => {
-      const it = p.inv.quick[i];
+      const it = p.inv.quick[i], open = usable(p.inv, { a: 'quick', i });                  // (the kit decides how many are open)
       const using = p.using && p.using.ref.a === 'quick' && p.using.ref.i === i, held = w.active === 'throw' && w.throwSlot === i;
-      const sig = `${it ? it.id + ':' + it.n : ''}|${using || held ? 'on' : ''}`;
+      const sig = `${it ? it.id + ':' + it.n : ''}|${using || held ? 'on' : ''}|${open ? '' : 'x'}`;
       if (e.dataset.sig === sig) return;
       e.dataset.sig = sig;
-      e.className = (it ? 'r-' + ITEMS[it.id].rarity : 'empty') + (using || held ? ' on' : '');
+      e.className = (it ? 'r-' + ITEMS[it.id].rarity : open ? 'empty' : 'empty locked') + (using || held ? ' on' : '');
       e.innerHTML = it ? `<svg><use href="#it-${ITEMS[it.id].icon}"/></svg><b>${it.n}</b>` : '';
     });
     // using an item: a bar under the crosshair
@@ -317,7 +340,9 @@ export class Hud {
       this.set('sg', $('vs-ghost'), 'width', (this.ghostS * 100).toFixed(2) + '%');
       this.set('ss', $('v-shield'), '--seg', String(def.hp / 50));
       const emp = p.emp > 0 && !sh.broken;
-      this.set('st', $('vs-txt'), 'text', sh.broken ? `Broken · needs a ${def.item}` : emp ? `EMP · offline ${Math.ceil(p.emp)} s` : `${sh.type} · ${Math.round(def.def * 100)}% · ${Math.ceil(sh.hp)}`);
+      const worn = sh.dur !== undefined && sh.dur <= 0;
+      this.set('st', $('vs-txt'), 'text', worn ? 'Worn out · needs a Repair Kit' : sh.broken ? 'Empty · needs a charger' : emp ? `EMP · offline ${Math.ceil(p.emp)} s`
+        : `${sh.type} · ${Math.round(def.def * 100)}% · ${Math.ceil(sh.hp)}` + (sh.dur !== undefined ? ` · durability ${Math.ceil(sh.dur)}` : ''));
       this.set('sc', $('v-shield'), 'class', 'v-row v-shield' + (sh.broken ? ' broken' : emp ? ' emp' : ''));
     } else {
       this.ghostS = 0;

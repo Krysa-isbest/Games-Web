@@ -15,6 +15,8 @@ export const Squad = {
   get size() { return this.members.length; },
   inRaid: false,
   lines: [],                      // the chat, newest last
+  loaded: new Set(),              // (a raid starting) who has loaded The Ruins
+  go: false,                      // the leader said go
 };
 let pingT = 0;
 const meEntry = () => ({ id: NET.id, name: P.name, ready: true, ping: 0, status: Squad.inRaid ? 'raid' : 'lobby', host: NET.role === 'host' });
@@ -65,8 +67,19 @@ on('chat', (m, pid) => {
   if (Squad.host) { const q = Squad.members.find(x => x.id === pid); broadcast({ t: 'chat', text, name: q?.name || '?' }); line(text, q?.name || '?'); }
   else line(text, m.name || '?');
 });
-on('raid:start', m => { Squad.inRaid = true; bus.emit('squad:start', m); });
+on('raid:start', m => {
+  Squad.inRaid = true; Squad.loaded = new Set(); Squad.go = false;
+  const me = Squad.members.find(q => q.id === NET.id);
+  if (me) me.ready = false;                                // (ready again for the next one)
+  bus.emit('squad:start', m);
+});
 on('raid:status', (m, pid) => { const q = Squad.members.find(x => x.id === pid); if (q) { q.status = m.status; shareList(); } });
+// (the raid starts when everyone has loaded The Ruins: each says so, the leader says go; kept here, because a
+// message can come before the scene has finished loading)
+on('raid:ready', (m, pid) => { Squad.loaded.add(pid); bus.emit('squad:loaded', pid); });
+on('raid:go', () => { Squad.go = true; bus.emit('squad:go'); });
+on('raid:abort', () => bus.emit('squad:abort'));
+on('note', (m, pid) => { const text = String(m.text || '').slice(0, 120); if (Squad.host) broadcast({ t: 'note', text }); line(text); });
 
 // ---------- what the game calls ----------
 export function startHosting() { Squad.members = [meEntry()]; changed(); }
@@ -88,10 +101,23 @@ export function startRaid() {
   if (!Squad.host) return null;
   const m = { t: 'raid:start', seed: (Math.random() * 0xffffffff) >>> 0, members: Squad.members.map(q => ({ id: q.id, name: q.name })) };
   broadcast(m);
-  Squad.inRaid = true;
-  for (const q of Squad.members) q.status = 'raid';
+  Squad.inRaid = true; Squad.loaded = new Set(); Squad.go = false;
+  for (const q of Squad.members) { q.status = 'raid'; if (!q.host) q.ready = false; }      // (ready again for the next one)
   shareList();
   return m;
+}
+// The Ruins finished loading here; the leader: everyone in (or long enough waited), go
+export function raidLoaded() {
+  if (Squad.host) { Squad.loaded.add(NET.id); bus.emit('squad:loaded', NET.id); }
+  else send('p0', { t: 'raid:ready' });
+}
+export function raidGo() { if (!Squad.host || Squad.go) return; Squad.go = true; broadcast({ t: 'raid:go' }); bus.emit('squad:go'); }
+export const raidAbort = () => { if (Squad.host) broadcast({ t: 'raid:abort' }); };
+// a line everyone sees in the chat ("Kai is down", "Kai extracted")
+export function note(text) {
+  if (!Squad.on) return;
+  if (Squad.host) { broadcast({ t: 'note', text }); line(text); }
+  else send('p0', { t: 'note', text });
 }
 export function raidStatus(status) {
   const me = Squad.members.find(q => q.id === NET.id);

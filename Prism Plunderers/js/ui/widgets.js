@@ -45,6 +45,17 @@ export function slider(key, { min, max, step, fmt = v => String(v) }, onChange) 
   box.append(inp, out);
   return box;
 }
+// a line of text (or a number with num: true), saved as you type
+export function text(key, { placeholder = '', num = false, width = 220 } = {}, onChange) {
+  const inp = el('input', 'txt');
+  inp.type = num ? 'number' : 'text';
+  inp.value = S[key] ?? '';
+  inp.placeholder = placeholder;
+  inp.spellcheck = false; inp.autocomplete = 'off';
+  inp.style.width = width + 'px';
+  inp.oninput = () => commit(key, num ? +inp.value || 0 : inp.value, onChange);
+  return inp;
+}
 // label on the left, control on the right, optional hint under the label
 export function row(label, control, hint = '') {
   const r = el('div', 'row');

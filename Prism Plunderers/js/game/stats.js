@@ -66,15 +66,28 @@ export const FALL = {
   safe: 13,            // landing speed (m/s) that does not hurt: about 3.8 m of drop
   hard: 10,            // above this you stumble for a moment
   perMs: 42,           // damage per m/s above `safe`: a 7 m drop costs about 190
+  rollMax: 26,         // a landing roll (crouch just before you land) takes all of it up to this (about a 15 m drop)
+  rollKeep: 0.4,       // ...and above it you still take this share
+  rollBuffer: 0.35,    // crouch pressed this long before landing still rolls
+};
+
+// parkour (the update after part 12): vault over low things, haul yourself up onto ledges
+export const PARKOUR = {
+  vaultMin: 0.4, vaultMax: 1.3,   // obstacle heights (m above the feet) you vault over (or step up onto, if deep)
+  climbMax: 2.4,                   // the highest ledge you can haul yourself onto
+  reach: 0.8,                      // how far in front of you the obstacle may be
+  vaultTime: 0.45, climbTime: 0.8, stepUpTime: 0.45,
 };
 
 // The three shields. def = the share of damage taken off your health while the shield holds.
-// The shield itself takes the full damage. Light is repaired with a Repair Kit, medium and heavy are
-// recharged with a Shield Cell.
+// The shield itself takes the full damage. hp = its charge: when that runs out the shield is empty (no defence)
+// until a Prism Charger or a Shield Recharger refills it. dur = its durability: everything the shield takes also
+// wears it down, and a worn-out shield cannot be charged again until a Repair Kit restores it (the designer's
+// "What i would add in the next update.txt": 1000 / 1500 / 2000).
 export const SHIELDS = {
-  light:  { name: 'Light shield',  def: 0.30, hp: 200, restore: 'Repair',   item: 'Repair Kit',  time: 8 },
-  medium: { name: 'Medium shield', def: 0.40, hp: 300, restore: 'Recharge', item: 'Shield Cell', time: 4 },
-  heavy:  { name: 'Heavy shield',  def: 0.50, hp: 400, restore: 'Recharge', item: 'Shield Cell', time: 4 },
+  light:  { name: 'Light shield',  def: 0.30, hp: 200, dur: 1000, restore: 'Recharge', item: 'a charger', time: 2.5 },
+  medium: { name: 'Medium shield', def: 0.40, hp: 300, dur: 1500, restore: 'Recharge', item: 'a charger', time: 2.5 },
+  heavy:  { name: 'Heavy shield',  def: 0.50, hp: 400, dur: 2000, restore: 'Recharge', item: 'a charger', time: 2.5 },
 };
 export const SHIELD_ORDER = ['light', 'medium', 'heavy'];
 

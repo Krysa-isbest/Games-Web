@@ -19,6 +19,8 @@ export class MapScreen {
     const cv = el('canvas', '', view);
     cv.width = PX; cv.height = PX;
     this.me = el('i', 'map-me', view);
+    this.dots = [];                                        // (part 12) squadmates and pings: dotsFn() -> [{ x, z, kind, label }]
+    this.dotsFn = null;
     const foot = el('footer', '', frame);
     foot.innerHTML = '<span><i class="lg red"></i>Red zone: the best loot, the most Prism</span><span><i class="lg yellow"></i>Yellow zone</span>' +
       '<span><i class="lg ex"></i>Extraction (opens with the raid rules)</span><span><i class="lg open"></i>Buildings you can enter</span>';
@@ -39,6 +41,18 @@ export class MapScreen {
     for (const e of this.L.extracts) { const d = Math.hypot(e.x - p.pos.x, e.z - p.pos.z); if (d < bd) { bd = d; best = e; } }
     const t = best ? `Nearest extraction: ${best.name}, ${Math.round(bd)} m` : '';
     if ($('map-where').textContent !== t) $('map-where').textContent = t;
+    // squadmates and pings
+    const list = this.dotsFn ? this.dotsFn() : [];
+    while (this.dots.length < list.length) this.dots.push(el('i', 'map-dot', this.view));
+    this.dots.forEach((e, i) => {
+      const d = list[i];
+      if (!d) { if (e.style.display !== 'none') e.style.display = 'none'; return; }
+      e.style.display = '';
+      e.className = 'map-dot ' + (d.kind || '');
+      e.style.left = ((d.x + h) / (2 * h) * 100).toFixed(2) + '%';
+      e.style.top = ((d.z + h) / (2 * h) * 100).toFixed(2) + '%';
+      if (e.textContent !== (d.label || '')) e.textContent = d.label || '';
+    });
   }
   dispose() { this.close(); this.root.innerHTML = ''; }
 }

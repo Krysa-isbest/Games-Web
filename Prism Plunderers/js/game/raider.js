@@ -299,7 +299,7 @@ export class Raider {
     }
 
     // torso
-    const lean = 0.035 * sp * gait * (back ? -0.6 : 1) + 0.3 * w.crouch - 0.38 * w.slide - 0.06 * w.air + 0.25 * w.use;
+    const lean = 0.035 * sp * gait * (back ? -0.6 : 1) + 0.3 * w.crouch - 0.38 * w.slide - 0.06 * w.air + 0.25 * w.use + (mode === 'vault' ? 0.4 : 0);
     this.lean = dt ? damp(this.lean, lean, 8, dt) : lean;
     const hurt = Math.exp(-(s.hurtT ?? 9) * 9);
     const breathe = Math.sin(t * 1.7) * 0.012 * (1 - gait);
@@ -330,6 +330,9 @@ export class Raider {
       ux = lerp(ux, -0.9, w.roll); uz = lerp(uz, sd * 0.3, w.roll); ex = lerp(ex, -2.0, w.roll);
       if (dead) { ux = 0.3; uy = 0; uz = sd * 1.1; ex = -0.3; }
       if (down) { const c = Math.sin(this.t * 5 + (left ? 0 : Math.PI)) * crawl; ux = -2.6 + c * 0.45; uy = 0; uz = sd * 0.3; ex = -0.4 - Math.max(0, c) * 0.6; }
+      // (parkour) hauling up: arms up on the ledge, pulling down as you rise; vaulting: a hand down on the obstacle
+      if (mode === 'mantle') { const k = s.climbK || 0; ux = -2.7 + 1.7 * k; uy = 0; uz = sd * 0.22; ex = -0.35 - 0.9 * k; }
+      if (mode === 'vault' && left) { ux = -0.55; uy = 0; uz = sd * 0.55; ex = -0.15; }
       a.up.rotation.set(ux, uy, uz);
       a.el.rotation.set(ex, 0, 0);
     }

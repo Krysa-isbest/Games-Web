@@ -507,7 +507,8 @@ function solidGrid(L) {
 
 // ---------- a few things lying around (on empty bits of floor inside buildings) ----------
 function looseItems(L, kit) {
-  const pool = [['light_ammo', 12, 30], ['pulse_cell', 15, 35], ['stim', 1, 1], ['scrap_metal', 1, 3], ['wires', 1, 2], ['battery', 1, 1]];
+  // (the same length as before, so the city's random stream does not move: a bandage where a stim used to lie)
+  const pool = [['light_ammo', 12, 30], ['pulse_cell', 15, 35], ['bandage', 1, 1], ['scrap_metal', 1, 3], ['wires', 1, 2], ['battery', 1, 1]];
   const spots = [...L.floorSpots];
   for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(kit.R() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
   for (const s of spots.slice(0, 80)) {

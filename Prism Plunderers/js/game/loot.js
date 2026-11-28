@@ -11,9 +11,10 @@ import { fwdX, fwdZ } from './move-math.js';
 import { G } from '../core/physics.js';
 import { bus } from '../core/events.js';
 
-// (part 12) shared loot in a squad: on a friend's game, crates and wrecks belong to the leader. open(id, p, keep)
-// asks for a box; commit(box, before, after) asks to change it (only if nobody changed it first)
-export const SHARED = { open: null, commit: null };
+// (part 12) shared loot in a squad: on a friend's game, crates, wrecks and the items on the ground belong to the
+// leader. open(id, p, keep) asks for a box; commit(box, before, after) asks to change it (only if nobody changed it
+// first); drop(item, pos) puts an item down through the leader; take(p, d) asks for an item on the ground
+export const SHARED = { open: null, commit: null, drop: null, take: null };
 
 export class GroundLoot {
   constructor({ scene, phys, items }) {
@@ -50,10 +51,12 @@ export class GroundLoot {
     const x = p.pos.x + fx * ahead - fz * side, z = p.pos.z + fz * ahead + fx * side;
     const y = groundBelow(this.phys, x, p.pos.y + 1.2, z);
     bus.emit('loot:dropped', p, item);
+    if (SHARED.drop) { SHARED.drop(item, { x, y, z }); return null; }          // (a squad friend: the leader places it)
     return this.place(item, { x, y, z });
   }
-  place(item, pos) {
-    const d = { id: 'drop' + this.nextId++, item, pos: { x: pos.x, y: pos.y, z: pos.z }, view: null, inter: null };
+  // id: the leader's id for it (a squad friend's game), or a new one
+  place(item, pos, id = null) {
+    const d = { id: id || 'drop' + this.nextId++, item, pos: { x: pos.x, y: pos.y, z: pos.z }, view: null, inter: null };
     d.view = this.view(item);
     d.view.position.set(pos.x, pos.y, pos.z);
     d.view.rotation.y = (this.nextId * 2.39996) % (Math.PI * 2);
@@ -68,6 +71,7 @@ export class GroundLoot {
   }
   // into the inventory, as much as fits. Returns how many were picked up.
   pickUp(p, d) {
+    if (SHARED.take) { SHARED.take(p, d); return 0; }                           // (a squad friend: ask the leader)
     const n = d.item.n, left = addItem(p.inv, d.item);
     if (left >= n) { bus.emit('loot:full', p, d.item); return 0; }
     bus.emit('loot:pickup', p, d.item.id, n - left);

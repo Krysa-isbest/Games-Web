@@ -52,6 +52,14 @@ export const Sfx = {
       N(0.09, { freq: 1500, q: 0.6, vol: 0.15 }); T(160, 0.08, { type: 'square', vol: 0.07, to: 60 }); N(0.2, { freq: 420, filter: 'lowpass', vol: 0.1 });
     }
   },
+  // (part 12) a squadmate's shot, quieter with distance; and the ping blip
+  remoteShot(model, d) {
+    const v = near(d, 110) * 0.85;
+    if (v < 0.01) return;
+    if (model === 'carbine') { N(0.06, { freq: 2400, q: 0.9, vol: 0.1 * v }); T(560, 0.09, { type: 'sawtooth', vol: 0.045 * v, to: 140 }); N(0.12, { freq: 600, filter: 'lowpass', vol: 0.07 * v }); }
+    else { N(0.09, { freq: 1500, q: 0.6, vol: 0.15 * v }); T(160, 0.08, { type: 'square', vol: 0.07 * v, to: 60 }); N(0.2, { freq: 420, filter: 'lowpass', vol: 0.1 * v }); }
+  },
+  ping(enemy) { T(enemy ? 1180 : 880, 0.07, { type: 'triangle', vol: 0.08 }); T(enemy ? 1580 : 1320, 0.1, { type: 'triangle', vol: 0.07, delay: 0.07 }); },
   dry() { T(1800, 0.02, { type: 'square', vol: 0.05 }); T(1200, 0.02, { type: 'square', vol: 0.03, delay: 0.03 }); },
   magOut() { T(320, 0.05, { type: 'square', vol: 0.05, to: 200 }); N(0.05, { freq: 2200, q: 2, vol: 0.05 }); },
   magIn() { T(240, 0.04, { type: 'square', vol: 0.07 }); N(0.04, { freq: 3000, q: 2, vol: 0.06, delay: 0.03 }); },
@@ -72,7 +80,9 @@ export const Sfx = {
   robot(name, d, extra) {
     const f = ROBOT[name];
     if (!f) return;
-    const far = name === 'boom_big' || name === 'pod' || name === 'mini' ? 90 : name === 'boom' || name === 'rocket' || name === 'beacon' ? 60 : 40;
+    const far = name === 'alarm' || name === 'citadel' ? 900 : name === 'quake' ? 300                                  // (the Citadel: heard all over the city)
+      : name === 'boom_big' || name === 'pod' || name === 'mini' || name === 'cannon' || name === 'zap' ? 110
+      : name === 'boom' || name === 'rocket' || name === 'beacon' || name === 'swarm' || name === 'zapcharge' || name === 'missile' || name === 'fab' ? 60 : 40;
     const v = near(d, far);
     if (v > 0.001) f(v, extra);
   },
@@ -108,5 +118,15 @@ const ROBOT = {
   emp: v => { T(1800, 0.6, { type: 'sawtooth', vol: 0.08 * v, to: 60 }); N(0.5, { freq: 3500, filter: 'highpass', vol: 0.08 * v }); },
   loot: v => { T(880, 0.08, { type: 'triangle', vol: 0.07 * v }); T(1320, 0.12, { type: 'triangle', vol: 0.07 * v, delay: 0.07 }); },
   break: v => { N(0.25, { freq: 1600, q: 0.6, vol: 0.14 * v }); T(500, 0.3, { type: 'square', vol: 0.05 * v, to: 90 }); },
+  // (the update after part 12) the Stormer and the Citadel
+  cannon: v => { T(70, 0.6, { vol: 0.34 * v, to: 30 }); N(0.8, { freq: 500, filter: 'lowpass', vol: 0.28 * v, to: 90 }); N(0.25, { freq: 2400, vol: 0.1 * v }); },
+  zapcharge: v => { T(220, 1.6, { type: 'sawtooth', vol: 0.06 * v, to: 1800 }); N(1.6, { freq: 3000, q: 2, vol: 0.04 * v, to: 6000 }); },
+  zap: v => { N(0.5, { freq: 5000, filter: 'highpass', vol: 0.3 * v, to: 1500 }); T(90, 0.5, { type: 'sawtooth', vol: 0.18 * v, to: 40 }); N(0.9, { freq: 300, filter: 'lowpass', vol: 0.2 * v, to: 80, delay: 0.05 }); },
+  swarm: v => { for (let i = 0; i < 4; i++) T(600 + i * 120, 0.18, { type: 'square', vol: 0.04 * v, to: 300, delay: i * 0.12 }); },
+  missile: v => { N(0.6, { freq: 2000, q: 0.8, vol: 0.12 * v, to: 900 }); T(300, 0.4, { type: 'sawtooth', vol: 0.05 * v, to: 900 }); },
+  citadel: v => { T(40, 3, { type: 'sawtooth', vol: 0.18 * v, to: 25 }); N(3, { freq: 160, filter: 'lowpass', vol: 0.25 * v, to: 60 }); },
+  alarm: v => { for (let i = 0; i < 3; i++) T(880, 0.35, { type: 'square', vol: 0.07 * v, to: 600, delay: i * 0.5 }); },
+  quake: v => { N(2.2, { freq: 90, filter: 'lowpass', vol: 0.45 * v, to: 30 }); T(32, 2.2, { type: 'sawtooth', vol: 0.25 * v, to: 18 }); N(0.6, { freq: 900, vol: 0.12 * v, to: 200 }); },
+  fab: v => { T(180, 0.5, { type: 'square', vol: 0.05 * v, to: 520 }); N(0.4, { freq: 2600, q: 1.5, vol: 0.06 * v, to: 900, delay: 0.25 }); },
   clink: v => { T(2600, 0.05, { type: 'triangle', vol: 0.06 * v, to: 2100 }); N(0.03, { freq: 4200, q: 2, vol: 0.04 * v }); },
 };

@@ -143,4 +143,9 @@ export function prismGroups(L, kit, blocked = () => false) {
   for (const yd of bazaars.slice(0, 4)) { const s = freeNear({ ...mid(yd), y: 0.1 }); if (s) nest(s, 2, 70); }
   const alleys = shuffle(L.alleys.filter(a => { const m = mid(a); return fairAt(m.x, m.z); }), R);
   for (const a of alleys.slice(0, 4)) { const s = freeNear({ ...mid(a), y: 0.1 }); if (s) nest(s, 2, 60); }
+
+  // ---------- the update after part 12: a Stormer high over the industrial yard (from threat level Known on) ----------
+  // (last, and with no random numbers, so the rest of the city stays exactly as it was)
+  // (over the crossing at XS[8], ZS[2]: open sky to spawn in; y is the height it wakes up at)
+  add('guard', ['stormer'], { x: 226, y: 18, z: -226 }, { hover: { r: 28, alt: 19 }, radius: 210, noRespawn: true, minTier: 1 });
 }

@@ -20,7 +20,7 @@ import { UI } from './screens.js';
 const ROMAN = ['', 'I', 'II', 'III', 'IV'];
 const icon = id => `<svg class="ic"><use href="#it-${ITEMS[id].icon}"/></svg>`;
 const HEN = '<svg class="ic hen" viewBox="0 0 48 48"><path d="M30 8c3 0 5 2 5 5l4 2-4 2c0 6-4 11-11 12l-2 7h4v2h-9l2-9c-7-2-11-8-10-15 4 3 8 3 12 1 2-4 5-7 9-7z" fill="currentColor"/><path d="M28 3l2 4 3-3 1 5-6 1z" fill="#ff5a4d"/><circle cx="31" cy="12" r="1.4" fill="#111"/></svg>';
-let sel = 'chicken', screen = null, box = null, onTop = () => {};
+let sel = 'chicken', screen = null, box = null, onTop = () => {}, offDenied = null;
 
 export function initLobby({ refresh }) {
   onTop = refresh || onTop;
@@ -41,7 +41,7 @@ function onAct(e) {
   else if (a === 'collect') { const got = chickenCollect(); ok = got.length > 0; msg = ok ? 'Pip found: ' + got.map(f => `${f.cr} cr` + (f.id ? ` and ${f.n} ${ITEMS[f.id].name}` : '')).join(', ') : 'Nothing yet: Pip scratches about while you are out on a raid'; }
   else if (a === 'buy') { ok = buy(arg); msg = ok ? `Bought ${buyPack(arg) > 1 ? buyPack(arg) + ' ' : ''}${ITEMS[arg].name} (in your stash)` : 'Not enough Scrap Credits'; }
   else if (a === 'bag') { ok = upgradeBag(); msg = ok ? `Backpack: ${bagSlots()} slots` : 'Not enough to pay for it'; }
-  else if (a === 'free') { ok = freeKit(); msg = ok ? 'Free starter loadout: the Scrap Pistol, 36 rounds, a medkit' : 'Only for an empty loadout'; }
+  else if (a === 'free') { ok = freeKit(); msg = ok ? 'Free starter loadout: the Free Kit, the Scrap Pistol, 36 rounds, a medkit' : 'Only for an empty loadout'; }
   else if (a === 'skill') { ok = buySkill(arg); msg = ok ? 'Skill learned' : 'Not enough skill points, or the one before it is missing'; }
   else if (a === 'respec') { const back = resetSkills(); msg = `All skills unlearned: ${back} points back`; }
   else if (a === 'loadout') { openLoadout(); return; }
@@ -116,7 +116,7 @@ export function renderRaider() {
   const cell = (k, v) => `<div><small>${esc(k)}</small><b>${esc(String(v))}</b></div>`;
   $('tabpage').innerHTML = `<h2>Raider</h2><p>${esc(what)}</p>` +
     `<button class="btn primary wide" data-act="loadout"><kbd>Tab</kbd>Loadout and stash</button>` +
-    `<button class="btn wide" data-act="free"${loadoutEmpty() ? '' : ' disabled'}>Free starter loadout (pistol, ammo, medkit)</button>` +
+    `<button class="btn wide" data-act="free"${loadoutEmpty() ? '' : ' disabled'}>Free starter loadout (Free Kit, pistol, ammo, medkit)</button>` +
     `<h4>Backpack · ${bagSlots()} slots</h4>` + (next ? `${costs(next.items, next.cr)}<button class="btn" data-act="bag"${missing(next.items, next.cr).length ? ' disabled' : ''}>Upgrade to ${next.slots} slots</button>` : '<p class="ws-max">The biggest backpack.</p>') +
     `<h4>Threat · ${esc(t.name)}</h4><p class="ws-max">${esc(t.text)}${t.next ? ` Next: ${esc(t.next.name)} after ${t.next.from - t.raids} more raid${t.next.from - t.raids === 1 ? '' : 's'}.` : ''}${t.safety ? ' A supply drop comes once a raid if you are badly hurt with nothing to heal with.' : ''}</p>` +
     `<h4>Record</h4><div class="tp-grid">${cell('Raids', P.stats.raids)}${cell('Extracted', P.stats.extracted)}${cell('Deaths', P.stats.deaths)}${cell('Prism destroyed', P.stats.kills)}${cell('Stash', `${P.stash.length} / ${STASH_SLOTS}`)}</div>`;
@@ -135,6 +135,8 @@ export function openLoadout() {
   if (loadoutOpen()) return;
   const stub = { inv: loadout(), using: null, dead: false, wpn: { active: 'weapon1' }, pos: { x: 0, y: 0, z: 0 } };
   box = stashBox();
+  // (a kit that does not fit, a shield your kit does not take: say why)
+  if (!offDenied) offDenied = bus.on('use:denied', (t, why) => { if (screen && t === screen.p && why) UI.toast(why, 'bad'); });
   screen = new InventoryScreen(stub, null, {
     mode: 'lobby',
     onChange: () => { saveStash(box); saveProfile(); onTop(); },

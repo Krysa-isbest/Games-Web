@@ -6,7 +6,8 @@
 //
 // Shield rule (DESIGN.md 7.2): while the shield holds, it takes the full hit, and your health takes the hit
 // minus the shield's defence. If a hit is bigger than what is left of the shield, the rest lands on your
-// health in full. A broken shield gives no defence until it is repaired or recharged.
+// health in full. An empty shield gives no defence until it is recharged; everything a shield takes also wears
+// its durability down, and a worn-out shield gives none until a Repair Kit restores it.
 import { SHIELDS } from './stats.js';
 import { bus } from '../core/events.js';
 
@@ -43,13 +44,15 @@ export function applyDamage(t, hit) {
   let amount = hit.amount;
   const sh = t.shield;
   // an EMP (Roach) knocks the shield offline: it neither protects nor drains until it comes back
-  if (sh && !sh.broken && !(t.emp > 0) && !BYPASS.has(type)) {
+  if (sh && !sh.broken && !(t.emp > 0) && !BYPASS.has(type) && !(sh.dur <= 0)) {
     const def = SHIELDS[sh.type].def;
     const covered = Math.min(amount, sh.hp);
     sh.hp -= covered;
+    if (sh.dur !== undefined) sh.dur = Math.max(0, sh.dur - covered);   // everything it takes wears it down too
     r.shield = covered;
     amount = covered * (1 - def) + (amount - covered);
     if (sh.hp <= 1e-6) { sh.hp = 0; sh.broken = true; r.broke = true; }
+    if (sh.dur !== undefined && sh.dur <= 1e-6) { sh.dur = 0; sh.hp = 0; sh.broken = true; r.broke = true; r.worn = true; }
   }
   r.health = t.god ? 0 : Math.min(t.health, amount);             // god: the test range's invincible switch
   t.health -= r.health;
@@ -78,19 +81,32 @@ export function heal(t, amount) {
 // type: 'light' | 'medium' | 'heavy' | null (take it off). A new shield comes fully charged. With an inventory,
 // the shield is the item in the equipment slot and the player's live shield is that item's own state.
 export function equipShield(t, type) {
-  const sh = type ? { type, hp: SHIELDS[type].hp, broken: false } : null;
+  const sh = type ? { type, hp: SHIELDS[type].hp, dur: SHIELDS[type].dur, broken: false } : null;
   if (t.inv) t.inv.equip.shield = sh ? { id: 'shield_' + type, n: 1, d: sh } : null;
   t.shield = sh;
   bus.emit('shield', t, 'equip');
 }
 
-// a Repair Kit (light) or a Shield Cell (medium, heavy): back to full
+// a Repair Kit (and the test range's shield station): full durability and a full charge
 export function restoreShield(t) {
   if (!t.shield) return false;
-  t.shield.hp = SHIELDS[t.shield.type].hp;
+  const S = SHIELDS[t.shield.type];
+  t.shield.hp = S.hp; t.shield.dur = S.dur;
   t.shield.broken = false;
   bus.emit('shield', t, 'restore');
   return true;
 }
-
-export const shieldFull = t => !!t.shield && !t.shield.broken && t.shield.hp >= SHIELDS[t.shield.type].hp - 1e-6;
+// a Prism Charger (100) or a Shield Recharger (200): the charge, up to what the durability still allows; a
+// worn-out shield takes nothing. Returns how much went in.
+export function rechargeShield(t, amount) {
+  const sh = t.shield;
+  if (!sh || sh.dur <= 0) return 0;
+  const S = SHIELDS[sh.type], cap = Math.min(S.hp, sh.dur ?? S.dur), got = Math.max(0, Math.min(amount, cap - sh.hp));
+  sh.hp += got;
+  if (sh.hp > 1e-6) sh.broken = false;
+  if (got > 0) bus.emit('shield', t, 'recharge');
+  return got;
+}
+// the charge is as full as it can be (with what durability is left)
+export const shieldFull = t => !!t.shield && !t.shield.broken && t.shield.hp >= Math.min(SHIELDS[t.shield.type].hp, t.shield.dur ?? Infinity) - 1e-6;
+export const shieldWorn = t => !!t.shield && t.shield.dur !== undefined && t.shield.dur <= 0;
