@@ -364,6 +364,7 @@ export class InventoryScreen {
       else if (!s && !this.lobby && !this.overPanel(e.clientX, e.clientY)) this.apply({ t: 'drop', ref: d.ref });
     }
     this.cancelDrag();
+    if (d.on) this.render(true);         // (v0.15.1: a full redraw after every drop; the user saw a dropped item stay invisible)
   }
   cancelDrag() {
     const d = this.drag;
