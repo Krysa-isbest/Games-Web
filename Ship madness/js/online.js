@@ -353,7 +353,8 @@ export function installActions() {
   A.respawnShip = pid => G.game?.respawnShip?.(avatarOf(pid))?.id ?? null;
   A.vote = (pid, i) => { G.game?.vote?.(pid, i); return true; };
   A.shopShip = (pid, id) => G.game?.shipBuy?.(id) ?? false;
-  A.admin = (pid, label) => { if (!G.admin.everyone) return false; G.adminRun?.(label, avatarOf(pid)); return true; };
+  // cratesOnly: a guest with the secret code (settings rat) may drop supply crates, nothing else
+  A.admin = (pid, label, cratesOnly) => { const all = G.mode === 'sandbox' && G.admin.everyone; if (!all && !cratesOnly) return false; G.adminRun?.(label, avatarOf(pid), !all); return true; };
   A.chat = (pid, text) => { broadcast({ t: 'chat', id: pid, text: String(text).slice(0, 140) }); G.chat?.(pid, text); return true; };
 }
 // the killer's own client counts the kill: local kills are counted where they happen, remote ones here

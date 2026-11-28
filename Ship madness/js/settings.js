@@ -6,7 +6,19 @@ import { setVolume, sfx } from './sfx.js';
 
 const $ = id => document.getElementById(id);
 let tab = 'general', H = null, listening = null, meterRaf = 0, shownTab = null;
-export function initSettings(h) { H = h; }
+export function initSettings(h) {
+  H = h;
+  // the secret rat: code 1235 switches the supply-crate panel on or off (P in any game, just for you)
+  const rat = $('settings-rat'), msg = $('settings-rat-msg');
+  let msgT = 0;
+  if (rat) rat.onclick = () => {
+    const code = prompt('?');
+    if (code == null || code.trim() !== '1235') return;
+    S.lootPanel = !S.lootPanel; saveSettings();
+    msg.textContent = S.lootPanel ? 'Enabled' : 'Disabled';
+    msg.classList.add('on'); clearTimeout(msgT); msgT = setTimeout(() => msg.classList.remove('on'), 2500);
+  };
+}
 
 const slider = (label, k, min, max, step, fmt = v => v, hint = '') =>
   `<div class="set-row"><label>${label}${hint ? `<small>${hint}</small>` : ''}</label><div class="ctl"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${S[k]}"><output data-o="${k}">${fmt(S[k])}</output></div></div>`;

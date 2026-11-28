@@ -1,7 +1,7 @@
 // Sandbox admin panel. The host always has it; with "Admin panel for everyone" guests get it too: their world
 // actions run on the host, placed around the guest who clicked. "Give me" items are always local.
 import * as THREE from 'three';
-import { G, rand, isGuest } from './state.js';
+import { G, S, rand, isGuest } from './state.js';
 import { spawnShip, SHIP_TYPES } from './ship.js';
 import { populateShip, spawnCrate, spawnShark, clearSharks, updateStorage, LOOT } from './entities.js';
 import { makeAI } from './ai.js';
@@ -73,26 +73,37 @@ const SECTIONS = () => [
 ];
 const TOGGLES = [['god', '😇 God mode (just you)'], ['infAmmo', '♾️ Infinite ammo (just you)'], ['drops', '📦 Random supply drops'], ['everyone', '👥 Admin panel for everyone']];
 
-// host side: run a guest's request
-G.adminRun = (label, who) => {
-  for (const [, local, btns] of SECTIONS()) { if (local) continue; const b = btns.find(x => x[0] === label); if (b) { b[1](who); return; } }
+const CRATES = 2;          // SECTIONS()[CRATES]: the supply crates, all the secret code unlocks
+
+// host side: run a guest's request (crates only = a guest with the secret code)
+G.adminRun = (label, who, cratesOnly = false) => {
+  const secs = SECTIONS();
+  for (const [i, [, local, btns]] of secs.entries()) {
+    if (local || (cratesOnly && i !== CRATES)) continue;
+    const b = btns.find(x => x[0] === label); if (b) { b[1](who); return; }
+  }
 };
 
-export function canAdmin() { return G.mode === 'sandbox' && (!isGuest() || G.admin.everyone); }
+// the full panel (sandbox), or the secret one (settings rat, code 1235): supply crates only, in any game
+const fullAdmin = () => G.mode === 'sandbox' && (!isGuest() || G.admin.everyone);
+export function canAdmin() { return fullAdmin() || !!S.lootPanel; }
 export function buildAdmin() {
   const box = $('admin-body');
   box.innerHTML = '';
-  for (const [title, local, btns] of SECTIONS()) {
+  const full = fullAdmin();
+  for (const [i, [title, local, btns]] of SECTIONS().entries()) {
+    if (!full && i !== CRATES) continue;
     const sec = document.createElement('div'); sec.className = 'adm-sec';
     sec.innerHTML = `<h4>${title}</h4>`;
     const row = document.createElement('div'); row.className = 'adm-row';
     for (const [label, fn] of btns) {
       const b = document.createElement('button'); b.textContent = label;
-      b.onclick = () => { if (isGuest() && !local) act('admin', label); else fn(G.me); };
+      b.onclick = () => { if (isGuest() && !local) act('admin', label, !full); else fn(G.me); };
       row.append(b);
     }
     sec.append(row); box.append(sec);
   }
+  if (!full) return;          // the secret panel has no rules
   const sec = document.createElement('div'); sec.className = 'adm-sec';
   sec.innerHTML = '<h4>Rules</h4>';
   for (const [k, label] of TOGGLES) {
