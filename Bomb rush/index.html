@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bomb Rush</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Caveat:wght@500;700&family=Permanent+Marker&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#1b1b1d; --paper:#f3eedf; --tape:#e8ddb4; --tape2:#f5edc9; --hazard:#f2c230; --red:#d8432f;
+    --chalk:#edf5ff; --bp:#1d4d8a; --stencil:'Black Ops One',Impact,sans-serif; --marker:'Permanent Marker','Comic Sans MS',cursive; --hand:'Caveat','Segoe Print',cursive;
+  }
+  html,body{margin:0;height:100%;overflow:hidden;background:#1b1d22;font-family:system-ui,Segoe UI,sans-serif;color:#fff}
+  canvas{display:block}
+  button{font:inherit;cursor:pointer}
+  .zig{clip-path:polygon(0 8%,3% 0,6% 9%,9% 1%,12% 7%,88% 2%,91% 9%,94% 0,97% 8%,100% 2%,99% 50%,100% 94%,97% 100%,94% 92%,91% 100%,88% 93%,12% 99%,9% 92%,6% 100%,3% 93%,0 99%,1% 50%)}
+
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;pointer-events:none}
+  #timer{position:absolute;top:12px;left:50%;transform:translateX(-50%) rotate(-1deg);font-family:var(--stencil);font-size:28px;letter-spacing:2px;background:var(--ink);color:var(--hazard);padding:3px 18px 1px;box-shadow:3px 3px 0 rgba(0,0,0,.35)}
+  #scores{position:absolute;top:12px;right:12px;background:var(--paper);color:var(--ink);padding:8px 12px 6px;min-width:170px;font-family:var(--marker);font-size:15px;transform:rotate(1.2deg);box-shadow:3px 4px 0 rgba(0,0,0,.3)}
+  #scores div{display:flex;align-items:center;gap:8px;line-height:1.5}
+  #scores i{width:12px;height:12px;display:inline-block;border:2px solid var(--ink)}
+  #scores b{margin-left:auto}
+  #me{position:absolute;bottom:14px;left:14px;background:rgba(18,18,22,.78);padding:10px 14px;font-size:14px;line-height:1.55;border-left:4px solid var(--hazard)}
+  #me .parts{display:flex;gap:10px;margin-bottom:4px}
+  #me .parts span{display:flex;align-items:center;gap:2px;font-family:var(--marker);font-size:16px}
+  #me .parts span.zero{opacity:.35}
+  .pi .sk{width:26px;height:26px;stroke-width:4}
+  #hint{position:absolute;bottom:92px;left:50%;transform:translateX(-50%);background:var(--ink);font-family:var(--marker);padding:5px 14px;font-size:16px;display:none;letter-spacing:.5px}
+  #prog{position:absolute;bottom:132px;left:50%;transform:translateX(-50%);width:200px;height:10px;background:#0009;display:none}
+  #prog div{height:100%;background:var(--hazard);width:0}
+  #toasts{position:absolute;top:58px;left:50%;transform:translateX(-50%);text-align:center;display:flex;flex-direction:column;align-items:center}
+  #toasts div{background:var(--tape);color:var(--ink);margin:4px;padding:6px 18px;font-family:var(--marker);font-size:16px}
+  #toasts div:nth-child(odd){transform:rotate(-1deg)} #toasts div:nth-child(even){transform:rotate(1deg)}
+  #help{position:absolute;bottom:14px;right:14px;font-family:var(--marker);font-size:13px;color:#ddd;opacity:.75}
+  #fps{position:absolute;top:12px;left:12px;font:600 13px ui-monospace,Consolas,monospace;background:#000a;padding:2px 6px;display:none}
+  #cross{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);transition:width .12s,height .12s}
+  #cross::before,#cross::after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px #0007;left:50%;top:50%;transform:translate(-50%,-50%)}
+  #cross::before{width:2px;height:12px} #cross::after{width:12px;height:2px}
+  #cross.hot{width:26px;height:26px;border:2px solid var(--hazard);border-radius:50%;box-shadow:0 0 0 1px #0007}
+  #cross.hot::before,#cross.hot::after{background:var(--hazard);width:4px;height:4px;border-radius:50%}
+  #hurt{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 45%,#c0101099 100%)}
+  #zap{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,#9fd0ff22 30%,#3a8cff88 100%)}
+  #ghost{position:absolute;inset:0;display:none;background:radial-gradient(ellipse at center,#b8c8ff10 40%,#9fb2ff55 100%);mix-blend-mode:screen}
+
+  /* ---------- main menu ---------- */
+  #menu{position:fixed;inset:0;z-index:5;display:flex;align-items:flex-start;gap:5vw;padding:6vh 5vw;box-sizing:border-box;
+    background:radial-gradient(ellipse at 28% 40%,rgba(10,10,14,.15),rgba(10,10,14,.78) 75%)}
+  #menu.hidden{display:none}
+  .mleft{display:flex;flex-direction:column;gap:8px;min-width:300px}
+  .logo{user-select:none;margin-bottom:6px}
+  .logo .l1{display:block;font-family:var(--stencil);font-size:clamp(64px,10vw,140px);line-height:.92;color:var(--hazard);letter-spacing:6px;
+    text-shadow:6px 6px 0 var(--ink),0 0 40px rgba(0,0,0,.6);transform:rotate(-3deg)}
+  .logo .l2{display:inline-block;font-family:var(--stencil);font-size:clamp(50px,7.6vw,108px);line-height:1;color:#fff;letter-spacing:8px;margin:4px 0 0 18px;padding:0 20px 2px;
+    background:repeating-linear-gradient(-45deg,var(--ink) 0 18px,var(--red) 18px 36px);text-shadow:4px 4px 0 var(--ink);transform:rotate(1.5deg);box-shadow:6px 6px 0 rgba(0,0,0,.4)}
+  .tagline{font-family:var(--hand);font-size:30px;color:var(--paper);margin:10px 0 18px 6px;text-shadow:0 2px 6px #000}
+  nav{display:flex;flex-direction:column;align-items:flex-start;gap:14px}
+  .tape{font-family:var(--marker);font-size:30px;background:var(--tape);color:var(--ink);border:0;padding:10px 38px 8px;box-shadow:3px 4px 0 rgba(0,0,0,.35);
+    transform:rotate(var(--r,0deg));transition:transform .12s,background .12s}
+  .tape:hover,.tape.on{background:var(--tape2);transform:rotate(var(--r,0deg)) translateX(12px)}
+  .tape.on::after{content:" ✗";color:var(--red)}
+  .ver{font-family:var(--marker);color:#bbb;font-size:14px;margin:18px 0 0 6px}
+  .mright{flex:1;display:flex;justify-content:center;padding-top:2vh}
+  .clip{display:none;position:relative;width:min(560px,90vw);max-height:80vh;overflow:auto;box-sizing:border-box;padding:44px 34px 26px;color:#2a2a2a;font-family:var(--hand);font-size:22px;
+    background:linear-gradient(90deg,transparent 54px,#e6a3a3 54px,#e6a3a3 56px,transparent 56px),repeating-linear-gradient(transparent 0 31px,#c9d5e6 31px 32px),var(--paper);
+    box-shadow:0 18px 40px rgba(0,0,0,.55);transform:rotate(.8deg)}
+  .clip.open{display:block}
+  .clip::before{content:"";position:absolute;top:8px;left:50%;width:130px;height:22px;transform:translateX(-50%);background:linear-gradient(#d9dde0,#8a9095);border-radius:6px;box-shadow:0 2px 0 #555}
+  .clip h2{font-family:var(--marker);font-size:30px;margin:0 0 10px 30px;font-weight:400}
+  .clip p{margin:6px 0 6px 30px;line-height:1.25}
+  .field{margin:14px 0 14px 30px}
+  .field>span{display:block;font-family:var(--marker);font-size:18px;margin-bottom:6px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chips button{font-family:var(--marker);font-size:18px;background:transparent;color:var(--ink);border:2px solid var(--ink);padding:4px 14px;transform:rotate(-1deg)}
+  .chips button:nth-child(even){transform:rotate(1deg)}
+  .chips button.on{background:var(--ink);color:var(--paper)}
+  .seedrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:20px}
+  .seedrow input{width:110px;font:20px var(--hand);background:transparent;border:0;border-bottom:2px solid var(--ink);color:var(--ink);padding:2px 4px}
+  .smallbtn{font-family:var(--marker);font-size:16px;background:var(--tape);border:0;padding:4px 12px;color:var(--ink)}
+  .bigbtn{display:block;margin:22px auto 4px;font-family:var(--stencil);font-size:30px;letter-spacing:2px;background:var(--red);color:#fff;border:0;padding:12px 30px;transform:rotate(-1.5deg);box-shadow:5px 5px 0 var(--ink)}
+  .bigbtn:hover{transform:rotate(-1.5deg) scale(1.04)}
+  .howto li{margin:4px 0;line-height:1.2}
+  .howto{margin:0 0 0 30px;padding-left:20px}
+
+  /* settings */
+  #setTabs{display:flex;gap:8px;margin:0 0 10px 30px}
+  #setTabs button{font-family:var(--marker);font-size:17px;background:transparent;border:2px solid var(--ink);color:var(--ink);padding:3px 12px}
+  #setTabs button.on{background:var(--ink);color:var(--paper)}
+  #setBody{margin-left:30px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px}
+  .row span{font-size:21px} .row i{font-size:16px;color:#777}
+  .ctl{display:flex;align-items:center;gap:8px}
+  .ctl input[type=range]{width:150px;accent-color:var(--red)}
+  .ctl b{font:600 14px system-ui;width:44px;text-align:right;color:#333}
+  .ctl select{font:18px var(--hand);font-weight:700;background:transparent;border:2px solid var(--ink);color:var(--ink);padding:0 6px}
+  .tog{font-family:var(--marker);font-size:15px;border:2px solid var(--ink);background:transparent;color:var(--ink);padding:2px 12px;min-width:62px}
+  .tog.on{background:var(--ink);color:var(--hazard)}
+  table.keys{border-collapse:collapse;font-size:19px}
+  table.keys td{padding:3px 10px 3px 0;vertical-align:top}
+  kbd{font:600 13px system-ui;background:var(--ink);color:var(--paper);padding:2px 7px;white-space:nowrap}
+
+  /* catalogue cards (menu + blueprint) */
+  .cat{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .card{display:flex;flex-direction:column;align-items:center;text-align:center;padding:6px 4px;font-family:var(--hand);line-height:1.05}
+  .card b{font-size:20px} .card i{font-size:15px;opacity:.85}
+  .card.unknown{opacity:.45}
+  .clip .card{color:#2a3550;border:2px dashed #9aa6bb}
+  .sk{width:56px;height:56px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+  .card.fresh .sk *{stroke-dasharray:420;animation:drawIn 1.8s ease-out both}
+  @keyframes drawIn{from{stroke-dashoffset:420}to{stroke-dashoffset:0}}
+
+  /* pause / end */
+  .overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,8,12,.6);z-index:6}
+  .overlay .clip{display:block;text-align:left}
+  #pause{animation:fadein .2s .15s both}
+  @keyframes fadein{from{opacity:0}to{opacity:1}}
+  .pbtns{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin:8px 0 6px 30px}
+  .pbtns .tape{font-size:24px;padding:6px 26px}
+  #pauseSettings{display:none;margin-top:10px} #pauseSettings.open{display:block}
+  #pauseMsg{color:var(--red);margin-left:30px;min-height:1em}
+  #endTable{margin:10px 0 0 30px;border-collapse:collapse;font-size:24px} #endTable td{padding:2px 16px 2px 0}
+
+  /* ---------- the workbench blueprint ---------- */
+  #bp{position:fixed;inset:0;z-index:4;display:none;align-items:center;justify-content:center;cursor:none;background:radial-gradient(ellipse at center,rgba(0,0,0,.1),rgba(0,0,0,.6))}
+  #bp.open{display:flex}
+  #bp .board{position:absolute;left:3%;right:3%;top:7%;bottom:5%;border-radius:4px;box-shadow:0 20px 60px rgba(0,0,0,.6),inset 0 0 40px rgba(0,0,0,.45);
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,.05) 0 2px,transparent 2px 9px),repeating-linear-gradient(90deg,#5d3a22 0 3px,#7a4f2f 3px 118px,#6c4428 118px 121px,#835634 121px 236px)}
+  #bpPaper{position:relative;width:min(1080px,92vw);max-height:86vh;overflow:hidden;box-sizing:border-box;padding:22px 30px 14px;color:var(--chalk);font-family:var(--hand);
+    background:
+      linear-gradient(118deg,transparent 47%,rgba(255,255,255,.09) 48%,rgba(0,0,0,.16) 50%,transparent 51%),
+      linear-gradient(64deg,transparent 60%,rgba(0,0,0,.14) 61%,rgba(255,255,255,.07) 62.5%,transparent 63.5%),
+      linear-gradient(176deg,transparent 30%,rgba(255,255,255,.06) 31%,rgba(0,0,0,.12) 32%,transparent 33%),
+      radial-gradient(circle at 20% 15%,rgba(255,255,255,.10),transparent 35%),radial-gradient(circle at 85% 90%,rgba(0,0,0,.25),transparent 45%),
+      linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px) 0 0/26px 26px,linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px) 0 0/26px 26px,var(--bp);
+    clip-path:polygon(.6% 1.2%,28% 0,63% .9%,99.3% 0,100% 38%,99.4% 99%,71% 100%,34% 99.2%,.5% 100%,0 57%);
+    transform:rotate(-.7deg);text-shadow:0 0 1px rgba(237,245,255,.6)}
+  .pin{position:absolute;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ff8b7a,#b3261b 60%);box-shadow:2px 3px 3px rgba(0,0,0,.5);z-index:2}
+  .pin.tl{left:12px;top:12px}.pin.tr{right:14px;top:10px}.pin.bl{left:14px;bottom:12px}.pin.br{right:12px;bottom:14px}
+  .bp-title{display:flex;align-items:baseline;gap:16px;border-bottom:2px solid rgba(237,245,255,.45);margin:0 6px 10px;padding-bottom:4px}
+  .bp-title h2{font-family:var(--hand);font-weight:700;font-size:38px;margin:0;letter-spacing:1px}
+  .bp-title span{font-size:20px;opacity:.75}
+  .bp-grid{display:grid;grid-template-columns:1.05fr 1.6fr 1fr;gap:20px}
+  .bp-grid h3{font-weight:700;font-size:24px;margin:0 0 6px;opacity:.9;text-decoration:underline;text-decoration-style:wavy;text-underline-offset:5px;text-decoration-thickness:1px}
+  .part{display:grid;grid-template-columns:20px 48px 1fr auto 24px;align-items:center;gap:6px;padding:2px 8px;border:2px dashed transparent;border-radius:10px;margin-bottom:2px}
+  .part .sk{width:48px;height:48px;color:var(--c)}
+  .part .key{font:700 13px system-ui;opacity:.6}
+  .part .nm{font-size:23px}.part .ct{font-size:25px;font-weight:700}
+  .part .tick{font-size:22px;color:#9ef08a}
+  .part.none{opacity:.38} .part .miss{width:24px;height:24px;opacity:.8}
+  .hover:not(.off){border-color:rgba(237,245,255,.7)!important;background:rgba(255,255,255,.08)}
+  .mix{display:flex;flex-direction:column;align-items:center}
+  #bpSlots{display:flex;gap:10px;margin:6px 0 4px}
+  .slot{width:70px;height:70px;border:3px dashed rgba(237,245,255,.5);border-radius:50%;display:grid;place-items:center}
+  .slot .sk{width:48px;height:48px;color:var(--c)}
+  .slot.filled{border-style:solid;border-color:var(--c)}
+  .slot.empty .sk{opacity:.4;width:34px;height:34px}
+  .wires{width:100%;height:28px}
+  .wires path{fill:none;stroke:rgba(237,245,255,.55);stroke-width:2;stroke-dasharray:5 5}
+  #bpResult{min-height:132px;display:flex;align-items:center;justify-content:center}
+  .res{display:flex;align-items:center;gap:12px;max-width:380px}
+  .res .sk{width:96px;height:96px;flex:none}
+  .res b{display:block;font-size:30px} .res i{display:block;font-size:20px;opacity:.85}
+  .res.wait .eq{font-size:46px;margin-right:6px}.res.wait i{font-size:24px;opacity:.7}
+  .res.unknown .sk{opacity:.7}
+  .draw *{stroke-dasharray:420;stroke-dashoffset:calc(420px * (1 - var(--p,1)))}
+  .actions{display:flex;align-items:center;gap:22px;margin-top:2px}
+  .stamp{font-family:var(--stencil);font-size:30px;letter-spacing:3px;color:#ff6a5a;border:4px solid #ff6a5a;padding:2px 18px 0;transform:rotate(-6deg);border-radius:4px}
+  .stamp.off{opacity:.28} .stamp.busy{opacity:1;animation:thump .5s infinite alternate}
+  @keyframes thump{to{transform:rotate(-6deg) scale(1.05)}}
+  .chalkbtn{font-size:22px;border:2px dashed rgba(237,245,255,.6);border-radius:10px;padding:0 12px}
+  .chalkbtn.off{opacity:.3}
+  .barwrap{width:70%;height:6px;border:1px solid rgba(237,245,255,.5);margin-top:8px}
+  #bpProg{height:100%;width:0;background:var(--chalk)}
+  #bpShelf{display:flex;flex-wrap:wrap;gap:6px}
+  .shelfbomb{display:flex;flex-direction:column;align-items:center;width:80px;border:2px dashed transparent;border-radius:10px;text-align:center;line-height:1}
+  .shelfbomb .sk{width:52px;height:52px} .shelfbomb i{font-size:16px}
+  .shelfbomb.off{opacity:.5}
+  .empty{opacity:.6;font-size:20px;margin:4px 0}
+  .bp-cat{margin-top:8px;border-top:2px solid rgba(237,245,255,.35);padding-top:6px}
+  .bp-cat h3{font-weight:700;font-size:22px;margin:0}
+  #bpCat{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+  #bpCat .card .sk{width:44px;height:44px} #bpCat .card b{font-size:17px} #bpCat .card i{font-size:13px}
+  .bp-foot{display:flex;justify-content:space-between;font-size:18px;opacity:.75;margin-top:4px}
+  #bpMsg{color:#ffd27a;opacity:1}
+  #bpCursor{position:fixed;left:0;top:0;width:34px;height:34px;pointer-events:none;z-index:7;transform:translate(-3px,-3px)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="chalk" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+</defs></svg>
+
+<div id="hud">
+  <div id="ghost"></div><div id="hurt"></div><div id="zap"></div>
+  <div id="cross"></div>
+  <div id="timer">5:00</div>
+  <div id="scores"></div>
+  <div id="toasts"></div>
+  <div id="prog"><div></div></div>
+  <div id="hint"></div>
+  <div id="me"></div>
+  <div id="help">Esc: pause &amp; settings</div>
+  <div id="fps"></div>
+</div>
+
+<!-- main menu -->
+<div id="menu">
+  <div class="mleft">
+    <div class="logo"><span class="l1">BOMB</span><span class="l2">RUSH</span></div>
+    <div class="tagline">grab junk · build bombs · flatten the block</div>
+    <nav>
+      <button class="tape zig" data-panel="play" style="--r:-2deg">PLAY</button>
+      <button class="tape zig" data-panel="blueprints" style="--r:1.5deg">BLUEPRINTS</button>
+      <button class="tape zig" data-panel="settings" style="--r:-1deg">SETTINGS</button>
+      <button class="tape zig" data-panel="howto" style="--r:2deg">HOW TO PLAY</button>
+    </nav>
+    <div class="ver" id="ver"></div>
+  </div>
+  <div class="mright">
+    <div class="clip" data-name="play">
+      <h2>Match setup</h2>
+      <div class="field"><span>Bots</span><div class="chips"><button data-bots="0">none</button><button data-bots="1">1</button><button data-bots="2">2</button><button data-bots="3">3</button></div></div>
+      <div class="field"><span>Match length</span><div class="chips"><button data-min="3">3 min</button><button data-min="5">5 min</button><button data-min="8">8 min</button></div></div>
+      <div class="field"><span>Map</span>
+        <div class="seedrow">#<b id="seed"></b> <button class="smallbtn" id="newMap">new map</button> <input id="seedIn" placeholder="map number" inputmode="numeric"> <button class="smallbtn" id="useSeed">use</button></div>
+      </div>
+      <button class="bigbtn" id="go">BLOW IT UP</button>
+    </div>
+    <div class="clip" data-name="blueprints">
+      <h2>Your blueprints</h2>
+      <p>Every mix of 5 parts makes some bomb. Build a mix you've never tried and its sketch gets drawn in here for good.</p>
+      <div class="cat" id="menuCatalog" style="margin:10px 0 0 30px"></div>
+    </div>
+    <div class="clip" data-name="settings"><h2>Settings</h2><div id="menuSettings"></div></div>
+    <div class="clip" data-name="howto">
+      <h2>How to play</h2>
+      <ul class="howto">
+        <li>Grab <b>junk</b> off the street: <span style="color:#6d7880">pipes</span>, <span style="color:#b8601a">wires</span>, <span style="color:#c0281a">gunpowder</span>, <span style="color:#5f8a12">batteries</span>. Carry it home (one at a time).</li>
+        <li>Blow open <b>stores</b> to spill their stock: hardware = pipes, electronics = batteries &amp; wires, fireworks = gunpowder, pawn &amp; junk = anything.</li>
+        <li>At your <b>workbench</b> (E) put 5 parts on the blueprint. The mix decides the bomb. No gunpowder = no boom.</li>
+        <li>Throw bombs at other houses. Every brick you knock out is a point. Your own bricks cost you.</li>
+        <li>Steal: hold E on someone carrying something, or on a broken house's storage.</li>
+        <li>Lose your house and you're a ghost: punch carriers to make them drop stuff.</li>
+        <li>Somewhere a <b>nuke</b> and its <b>code</b> are hidden. Find both and you win on the spot.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- the settings panel moves between the main menu and the pause menu -->
+<div style="display:none"><div id="settingsWrap">
+  <div id="setTabs"><button data-tab="game">Game</button><button data-tab="gfx">Graphics</button><button data-tab="controls">Controls</button></div>
+  <div id="setBody"></div>
+</div></div>
+
+<div class="overlay" id="pause"><div class="clip">
+  <h2>Paused</h2>
+  <div class="pbtns">
+    <button class="tape zig" id="resume" style="--r:-1.5deg">RESUME</button>
+    <button class="tape zig" id="pauseSet" style="--r:1deg">SETTINGS</button>
+    <button class="tape zig" id="quit" style="--r:-.5deg">QUIT TO MENU</button>
+  </div>
+  <p id="pauseMsg"></p>
+  <div id="pauseSettings"></div>
+  <p style="font-size:18px;opacity:.7">Map #<span id="seed2"></span></p>
+</div></div>
+
+<div class="overlay" id="end"><div class="clip">
+  <h2 id="endTitle"></h2>
+  <table id="endTable"></table>
+  <div class="pbtns"><button class="tape zig" id="endMenu" style="--r:-1deg">BACK TO MENU</button></div>
+</div></div>
+
+<!-- the workbench blueprint -->
+<div id="bp">
+  <div class="board"></div>
+  <div id="bpPaper">
+    <div class="pin tl"></div><div class="pin tr"></div><div class="pin bl"></div><div class="pin br"></div>
+    <div class="bp-title"><h2>BOMB BLUEPRINT</h2><span>5 parts in · 1 bomb out</span></div>
+    <div class="bp-grid">
+      <section><h3>Your junk</h3><div id="bpStock"></div></section>
+      <section class="mix">
+        <h3>The mix</h3>
+        <div id="bpSlots"></div>
+        <svg class="wires" viewBox="0 0 400 28" preserveAspectRatio="none"><path d="M40 0 Q120 26 200 26 M120 0 Q160 20 200 26 M200 0 L200 26 M280 0 Q240 20 200 26 M360 0 Q280 26 200 26"/></svg>
+        <div id="bpResult"></div>
+        <div class="actions"><div id="bpBuild" class="stamp off" data-act="build">BUILD</div><div id="bpRepeat" class="chalkbtn off" data-act="repeat">same as last (R)</div></div>
+        <div class="barwrap"><div id="bpProg"></div></div>
+      </section>
+      <section><h3>Built bombs</h3><div id="bpShelf"></div></section>
+    </div>
+    <div class="bp-cat"><h3>Known bombs</h3><div id="bpCat"></div></div>
+    <div class="bp-foot"><span>click or 1–4: add · Backspace: take out · Enter: build · E: close</span><span id="bpMsg"></span></div>
+  </div>
+  <svg id="bpCursor" viewBox="0 0 34 34"><path d="M4 4 L14 30 L18 18 L30 14 Z" fill="#f4f8ff" stroke="#16233a" stroke-width="2" stroke-linejoin="round"/></svg>
+</div>
+
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
