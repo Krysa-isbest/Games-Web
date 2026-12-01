@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { buildTextures, signTex, labelTex, awningTex } from './textures.js';
 import { newBuilding, blockMaterial, addBlock, finishBlocks, addCollider, colliderTop, Batch, mat4, solidAt, cell } from './world.js';
-import { storeLoot } from './recipes.js';
+import { storeLoot, rareCache, PARTS } from './recipes.js';
 
 export const MAPX = 50, MAPZ = 42;
 const WHITE = 0xffffff;
@@ -94,6 +94,7 @@ export function buildMap(seed, scene, { colors, names }) {
   blockMaterial('shutter', lam(T.shutter), { frag: 0x9a9a9a, dust: false });
   blockMaterial('crate', lam(T.crate), { frag: 0xa87a48 });
   blockMaterial('fence', lam(T.fence, { alphaTest: 0.5, side: THREE.DoubleSide }), { thin: true, frag: 0xefe9dc, dust: false });
+  blockMaterial('steel', new THREE.MeshStandardMaterial({ map: T.steel, metalness: 0.65, roughness: 0.35 }), { frag: 0x9aa2aa, dust: false, spare: 2600 });   // steel plating (advanced mode)
 
   // static (merged) materials
   const M = {
@@ -602,6 +603,7 @@ export function buildMap(seed, scene, { colors, names }) {
   const nh = nukeOpts[0] || okHides[0];
   const np = nh.nukeAt || nh;
   const nukePos = new THREE.Vector3(np.x, 0, np.z);
+  let nukeObj = null, nukeCol = null;
   {
     const g = new THREE.Group();
     const nm = new THREE.MeshStandardMaterial({ color: 0x3d4a35, metalness: 0.5, roughness: 0.6 });
@@ -615,12 +617,37 @@ export function buildMap(seed, scene, { colors, names }) {
     g.position.set(np.x, 0.47, np.z);
     g.rotation.y = (nh.nukeAlongX ? 0 : Math.PI / 2) + (rng() < 0.5 ? Math.PI : 0);
     g.traverse(o => { o.castShadow = true; }); scene.add(g);
-    if (nh.nukeAlongX) addCollider(np.x - 1.9, np.x + 1.9, np.z - 0.5, np.z + 0.5, 0.95);
-    else addCollider(np.x - 0.5, np.x + 0.5, np.z - 1.9, np.z + 1.9, 0.95);
+    nukeObj = g;
+    if (nh.nukeAlongX) nukeCol = addCollider(np.x - 1.9, np.x + 1.9, np.z - 0.5, np.z + 0.5, 0.95);
+    else nukeCol = addCollider(np.x - 0.5, np.x + 0.5, np.z - 1.9, np.z + 1.9, 0.95);
   }
   const codeOpts = shuffle(okHides.filter(h => h !== nh && Math.hypot(h.x - np.x, h.z - np.z) >= 25 && farFromHouses(h, 10)));
   const ch = codeOpts[0] || okHides.find(h => h !== nh) || { x: 0, z: 40 };
   const codeSpot = { x: ch.x, z: ch.z, kind: ch.kind };
+
+  // ---------- rare spots: a hazard crate with a few rare materials (none, one, two or, rarely, three per map) ----------
+  const rareSpots = [];
+  {
+    const r = rng(), want = r < 0.22 ? 0 : r < 0.67 ? 1 : r < 0.9 ? 2 : 3;
+    const opts = shuffle(okHides.filter(h => h.kind !== 'store' && h !== nh && h !== ch && farFromHouses(h, 14) &&
+      Math.hypot(h.x - np.x, h.z - np.z) > 8 && Math.hypot(h.x - ch.x, h.z - ch.z) > 6));
+    for (const h of opts) {
+      if (rareSpots.length >= want) break;
+      if (rareSpots.some(s => Math.hypot(s.x - h.x, s.z - h.z) < 20)) continue;
+      const c = rareCache(rng);
+      rareSpots.push({ x: h.x, z: h.z, kind: c.kind, count: c.count });
+    }
+    const beamGeo = new THREE.CylinderGeometry(0.35, 0.35, 7, 10, 1, true);
+    for (const s of rareSpots) {
+      B.box(M.paint, 1.2, 0.08, 0.9, s.x, 0.14, s.z, 0x8a6a3a);                // pallet
+      B.box(M.paint, 1.1, 0.62, 0.8, s.x, 0.49, s.z, 0x4a5a32);                // olive crate
+      for (const dx of [-0.36, 0, 0.36]) B.box(M.paint, 0.12, 0.64, 0.82, s.x + dx, 0.49, s.z, 0xe8c22a);   // hazard stripes
+      addCollider(s.x - 0.6, s.x + 0.6, s.z - 0.45, s.z + 0.45, 0.8);
+      const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: PARTS[s.kind].color, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      beam.position.set(s.x, 3.6, s.z); scene.add(beam);
+      s.beam = beam;
+    }
+  }
 
   // ---------- path network for the bots: a 3 m lattice over all open ground, plus the house doors ----------
   const inBuilding = (x, z) => houses.some(b => x > b.x0 - 0.7 && x < b.x1 + 0.7 && z > b.z0 - 0.7 && z < b.z1 + 0.7) ||
@@ -673,5 +700,5 @@ export function buildMap(seed, scene, { colors, names }) {
 
   finishBlocks(scene);
   B.build(scene);
-  return { seed, houses, stores, nukePos, codeSpot, randStreet, hides: okHides, textures: Object.values(T) };
+  return { seed, houses, stores, nukePos, nukeObj, nukeCol, codeSpot, rareSpots, randStreet, hides: okHides, textures: Object.values(T) };
 }

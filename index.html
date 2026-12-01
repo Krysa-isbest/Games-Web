@@ -183,9 +183,36 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
 const GAMES = [
   {
     file: 'Bomb rush/index.html', title: 'Bomb Rush', subtitle: 'Flatten the block', art: 'bombrush',
-    desc: 'A first-person demolition game on one city block. Grab junk off the street (pipes, wires, gunpowder and batteries), blow open stores to spill their stock, and build bombs on the blueprint at your workbench. The mix of 5 parts decides the bomb: Big Bang, Cluster, Sticky, Shock, Drill, Fire, Smoke or a plain Junk Bomb. Every brick of another house you knock out is a point. Walls break brick by brick, roofs cave in, and somewhere a nuke and its code are hidden.',
-    mp: null, mpNote: 'Solo against up to 3 bots for now. Online play comes later.', lang: 'English', genre: 'Demolition · First person',
+    desc: 'A first-person demolition game on one city block. Grab junk off the street (pipes, wires, gunpowder and batteries), blow open stores to spill their stock, and build bombs on the blueprint at your workbench. The mix of 5 materials decides which of 30 bombs you get, from a plain Junk Bomb to rockets, thermite and an earthquake, and the rare ones need rare materials hidden at hazard crates. Every brick of another house you knock out is a point. Walls break brick by brick, roofs cave in, and somewhere a nuke and its code are hidden.',
+    mp: null, mpNote: 'Online with up to 4 players: one hosts a room and friends join with its 5-letter code. Bots fill the empty houses.', lang: 'English', genre: 'Demolition · First person',
     updating: true, changelog: [
+      { version: '0.8', date: '2026-12-01', notes: [
+        'Online play: host a room on the Play clipboard and friends join with the 5-letter code (up to 4 players). Bots fill the empty houses.',
+        'The host runs the match. Everyone sees the same map, bricks, bombs, items and scores. An online match does not pause.',
+      ] },
+      { version: '0.7', date: '2026-12-01', notes: [
+        'Overtime: the last minute of every match. A big OVERTIME banner, a red timer, and pre-made bombs (rare ones too) float down on parachutes. A coloured ring shows where each one lands.',
+        'The nuke reworked: bring the code to the nuke and enter it, and the nuke is in your hands. You can\'t drop it, it can\'t be stolen or knocked loose. Throw it: a huge blast and a shockwave blow everyone away, every other house goes up, and you win.',
+        'Smoke clouds block sight: inside one the world fades to grey, people in a cloud can\'t be seen from outside it, and stealing from inside one is anonymous.',
+        'New Advanced mode (Match setup): build Repair Kits and Steel Plates on your blueprint. A Repair Kit rebuilds up to 90 broken bricks around you; a Steel Plate armours a 3 m wall section so it takes two blasts. A plated door still only lets you through. Bots repair and plate too.',
+        'Ghosts are weaker: slower, a punch only every 3 seconds, and it knocks things loose only half the time.',
+        'Music: put gameplay.mp3 and overtime.mp3 in the music folder, with a Music volume slider in Settings.'
+      ] },
+      { version: '0.6.2', date: '2026-12-01', notes: [
+        'New first-person arms instead of boxes: a real arm and hand in your shirt colour.',
+        'The hand changes with what you do: relaxed when empty, cupping a bomb or part you carry, a fist when you punch, and busy fingers while you steal or enter the nuke code.'
+      ] },
+      { version: '0.6.1', date: '2026-12-01', notes: [
+        'Real characters instead of beans: a hand-made model with 17 animations. Running, carrying, charging a throw, throwing, punching, jumping, getting hit, being stunned, floating as a ghost and cheering when you win.',
+        'Every player wears a shirt in their own colour, and whatever you carry sits in your right hand.'
+      ] },
+      { version: '0.6', date: '2026-12-01', notes: [
+        '30 bombs instead of 8: 12 common, 12 rare and 6 legendary. New ones include the Bouncer, Land Mine, Frag Grenade, TNT and Demolition charges, Thermite, Flashbang, Napalm, Acid, Time Bomb, Remote Bomb, Rockets (one homing, one that splits), The Big One, the Earthquake and the Vortex.',
+        'Five rare materials: TNT, aluminium, chemicals, clockwork and, rarest of all, rocket fuel. They only lie at hazard crates with a faint light; a map has none, one, two or (rarely) three of them.',
+        'Throw what you carry: a material that hits or lands on a house goes straight into that house\'s storage.',
+        'Click any bomb in the menu or on the blueprint to see its damage, blast size, what it does and its recipe.',
+        'Remote bombs go off with G (or a click with empty hands).'
+      ] },
       { version: '0.5', date: '2026-12-01', notes: [
         'First playable version: you against up to 3 bots in 3, 5 or 8 minute matches.',
         'A new city block every match: 4 player houses, 10 stores, parks, parking lots, junkyards and construction sites around a loop road. Type a map number to play the same block again.',

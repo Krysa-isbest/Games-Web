@@ -189,6 +189,16 @@ export function buildTextures() {
       g.fillRect(((i * 37) % 4) * 32 + 16, i * 16, 1, 16);
     }
   });
+  T.steel = make(128, 128, (g, w, h) => {   // brushed steel plates with rivets (2 plates per metre)
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, gv(235)); gr.addColorStop(1, gv(200));
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) { g.fillStyle = gv(180 + R() * 70, 0.18); g.fillRect(0, y, w, 1); }
+    g.fillStyle = gv(110); g.fillRect(0, 0, w, 2); g.fillRect(0, 63, w, 2); g.fillRect(0, 0, 2, h); g.fillRect(63, 0, 2, h);
+    for (const [x, y] of [[8, 8], [56, 8], [8, 56], [56, 56], [72, 8], [120, 8], [72, 56], [120, 56], [8, 72], [56, 72], [8, 120], [56, 120], [72, 72], [120, 72], [72, 120], [120, 120]]) {
+      g.fillStyle = gv(120); g.beginPath(); g.arc(x, y, 3.2, 0, 7); g.fill();
+      g.fillStyle = gv(250); g.beginPath(); g.arc(x - 0.8, y - 0.8, 1.3, 0, 7); g.fill();
+    }
+  });
   T.facade = make(64, 64, (g, w, h) => {
     g.fillStyle = gv(235); g.fillRect(0, 0, w, h);
     speck(g, w, h, 200, 170, 255, 1, 0.3);

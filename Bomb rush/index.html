@@ -45,6 +45,8 @@
   #hurt{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 45%,#c0101099 100%)}
   #zap{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,#9fd0ff22 30%,#3a8cff88 100%)}
   #ghost{position:absolute;inset:0;display:none;background:radial-gradient(ellipse at center,#b8c8ff10 40%,#9fb2ff55 100%);mix-blend-mode:screen}
+  #flash{position:absolute;inset:0;opacity:0;background:#fffdf4}
+  #gas{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,#9be05a33 20%,#5a9a2acc 100%)}
 
   /* ---------- main menu ---------- */
   #menu{position:fixed;inset:0;z-index:5;display:flex;align-items:flex-start;gap:5vw;padding:6vh 5vw;box-sizing:border-box;
@@ -80,6 +82,9 @@
   .seedrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:20px}
   .seedrow input{width:110px;font:20px var(--hand);background:transparent;border:0;border-bottom:2px solid var(--ink);color:var(--ink);padding:2px 4px}
   .smallbtn{font-family:var(--marker);font-size:16px;background:var(--tape);border:0;padding:4px 12px;color:var(--ink)}
+  .smallbtn:disabled,.bigbtn:disabled{opacity:.55;cursor:default}
+  #netStatus{margin:6px 0 2px;font-size:18px;min-height:1em}
+  #netPlayers{display:flex;gap:12px;flex-wrap:wrap;font-family:var(--marker);font-size:17px}
   .bigbtn{display:block;margin:22px auto 4px;font-family:var(--stencil);font-size:30px;letter-spacing:2px;background:var(--red);color:#fff;border:0;padding:12px 30px;transform:rotate(-1.5deg);box-shadow:5px 5px 0 var(--ink)}
   .bigbtn:hover{transform:rotate(-1.5deg) scale(1.04)}
   .howto li{margin:4px 0;line-height:1.2}
@@ -186,6 +191,51 @@
   .bp-foot{display:flex;justify-content:space-between;font-size:18px;opacity:.75;margin-top:4px}
   #bpMsg{color:#ffd27a;opacity:1}
   #bpCursor{position:fixed;left:0;top:0;width:34px;height:34px;pointer-events:none;z-index:7;transform:translate(-3px,-3px)}
+
+  /* Update 2: 9 materials, 30 bombs, bomb details */
+  #bpStock .part{grid-template-columns:18px 36px 1fr auto 20px;padding:0 6px;margin-bottom:0}
+  #bpStock .part .sk{width:34px;height:34px}
+  #bpStock .part .nm{font-size:20px}#bpStock .part .ct{font-size:21px}#bpStock .part .tick{font-size:18px}
+  #bpStock .part.rare .nm{color:#ffe7a0}
+  #bpStock .part.rare{border-left:2px solid rgba(255,214,110,.35);border-radius:0 10px 10px 0}
+  #bpCat{grid-template-columns:repeat(15,1fr)}
+  #bpCat .card{padding:2px;border:2px dashed transparent;border-radius:8px}
+  #bpCat .card .sk{width:34px;height:34px}
+  #bpCat .card.t-rare .sk{color:#ffe7a0}#bpCat .card.t-legendary .sk{color:#ffb0ff}
+  #bpCat .card.sel{border-color:#ffd27a}
+  #bpCatCount{font-size:17px;font-weight:500;opacity:.7;margin-left:8px}
+  .bdetail{display:flex;gap:12px;align-items:flex-start;max-width:420px;text-align:left}
+  .bdetail .sk{width:84px;height:84px;flex:none}
+  .bdetail b{font-size:27px}.bdetail .tier{font-size:16px;padding:0 6px;border:1.5px solid currentColor;border-radius:4px;margin-left:4px;opacity:.85}
+  .bdetail .dmg span{color:#ffd24a;letter-spacing:2px;font-size:18px}.bdetail .dmg i{font-size:17px;opacity:.8;margin-left:6px}
+  .bdetail p{margin:4px 0;font-size:19px;line-height:1.1}.bdetail .recipe{opacity:.8;font-style:italic}
+  .bdetail.t-rare .tier{color:#ffd27a}.bdetail.t-legendary .tier{color:#ff9cf0}
+  .clip .bdetail{color:#2a3550;max-width:none;border:2px dashed #9aa6bb;padding:8px;background:rgba(255,255,255,.35)}
+  .clip .bdetail .dmg span{color:#c88a00}.clip .bdetail.t-rare .tier{color:#a8740a}.clip .bdetail.t-legendary .tier{color:#a02a90}
+  .hintp{margin:0;font-size:19px;opacity:.7}
+  .tierh{font-family:var(--marker);font-weight:400;font-size:19px;margin:12px 0 4px}.tierh span{font-size:15px;opacity:.6}
+  .tierh.t-rare{color:#a8740a}.tierh.t-legendary{color:#a02a90}
+  #menuCatalog .cat{grid-template-columns:repeat(5,1fr);gap:6px}
+  #menuCatalog .card{cursor:pointer;padding:4px 2px}#menuCatalog .card .sk{width:44px;height:44px}#menuCatalog .card b{font-size:16px}
+  #menuCatalog .card.t-rare{border-color:#d8b46a}#menuCatalog .card.t-legendary{border-color:#d88ad0}
+  #menuCatalog .card.sel{background:rgba(255,220,120,.35)}
+  #menuCatalog .card:hover{background:rgba(0,0,0,.05)}
+
+  /* Update 2, parts 2-4: overtime, tools */
+  #timer.ot{background:var(--red);color:#fff;animation:otpulse .5s infinite alternate}
+  @keyframes otpulse{to{transform:translateX(-50%) rotate(-1deg) scale(1.12)}}
+  #overtime{position:absolute;top:22%;left:50%;transform:translate(-50%,-50%) rotate(-4deg) scale(.6);opacity:0;pointer-events:none;
+    font-family:var(--stencil);font-size:clamp(48px,9vw,120px);letter-spacing:8px;color:var(--hazard);padding:0 30px;
+    background:repeating-linear-gradient(-45deg,var(--ink) 0 22px,#3a2a10 22px 44px);text-shadow:6px 6px 0 var(--ink);box-shadow:8px 8px 0 rgba(0,0,0,.45);transition:opacity .25s,transform .25s}
+  #overtime.show{opacity:1;transform:translate(-50%,-50%) rotate(-4deg) scale(1)}
+  #bpTools{margin-top:8px;border-top:2px dashed rgba(237,245,255,.35);padding-top:4px}
+  #bpTools h3{margin-bottom:2px}
+  .toolrow{display:grid;grid-template-columns:40px 1fr auto;align-items:center;gap:6px;padding:0 6px;border:2px dashed transparent;border-radius:10px}
+  .toolrow .sk{width:38px;height:38px;color:#ffd9a0}
+  .toolrow b{display:block;font-size:20px;line-height:1}.toolrow i{font-size:16px;opacity:.8}
+  .toolrow .mini{font-family:var(--stencil);font-size:15px;color:#ff6a5a;border:2px solid #ff6a5a;padding:0 6px;transform:rotate(-4deg)}
+  .toolrow.off{opacity:.35}.toolrow.busy .mini{animation:thump .5s infinite alternate}
+  .shelfbomb.tool .sk{color:#ffd9a0}
 </style>
 </head>
 <body>
@@ -194,9 +244,10 @@
 </defs></svg>
 
 <div id="hud">
-  <div id="ghost"></div><div id="hurt"></div><div id="zap"></div>
+  <div id="ghost"></div><div id="hurt"></div><div id="zap"></div><div id="gas"></div><div id="flash"></div>
   <div id="cross"></div>
   <div id="timer">5:00</div>
+  <div id="overtime">OVERTIME</div>
   <div id="scores"></div>
   <div id="toasts"></div>
   <div id="prog"><div></div></div>
@@ -224,15 +275,22 @@
       <h2>Match setup</h2>
       <div class="field"><span>Bots</span><div class="chips"><button data-bots="0">none</button><button data-bots="1">1</button><button data-bots="2">2</button><button data-bots="3">3</button></div></div>
       <div class="field"><span>Match length</span><div class="chips"><button data-min="3">3 min</button><button data-min="5">5 min</button><button data-min="8">8 min</button></div></div>
+      <div class="field"><span>Mode</span><div class="chips"><button data-mode="classic">Classic</button><button data-mode="advanced">Advanced</button></div><p id="modeDesc" style="margin:6px 0 0;font-size:19px"></p></div>
       <div class="field"><span>Map</span>
         <div class="seedrow">#<b id="seed"></b> <button class="smallbtn" id="newMap">new map</button> <input id="seedIn" placeholder="map number" inputmode="numeric"> <button class="smallbtn" id="useSeed">use</button></div>
+      </div>
+      <div class="field"><span>Play with friends</span>
+        <div class="seedrow"><input id="netName" maxlength="14" placeholder="your name" style="width:130px"> <button class="smallbtn" id="netHost">host a room</button></div>
+        <div class="seedrow" style="margin-top:6px"><input id="netCode" maxlength="5" placeholder="CODE" style="width:90px;text-transform:uppercase;letter-spacing:2px"> <button class="smallbtn" id="netJoin">join</button></div>
+        <p id="netStatus"></p><div id="netPlayers"></div>
       </div>
       <button class="bigbtn" id="go">BLOW IT UP</button>
     </div>
     <div class="clip" data-name="blueprints">
       <h2>Your blueprints</h2>
-      <p>Every mix of 5 parts makes some bomb. Build a mix you've never tried and its sketch gets drawn in here for good.</p>
-      <div class="cat" id="menuCatalog" style="margin:10px 0 0 30px"></div>
+      <p>Every mix of 5 materials makes some bomb, and there are 30 of them. Build a mix you've never tried and its sketch gets drawn in here for good. Rare bombs need rare materials from the hazard crates hidden around the block.</p>
+      <div id="menuBombInfo" style="margin:8px 0 0 30px"></div>
+      <div id="menuCatalog" style="margin:6px 0 0 30px"></div>
     </div>
     <div class="clip" data-name="settings"><h2>Settings</h2><div id="menuSettings"></div></div>
     <div class="clip" data-name="howto">
@@ -240,11 +298,15 @@
       <ul class="howto">
         <li>Grab <b>junk</b> off the street: <span style="color:#6d7880">pipes</span>, <span style="color:#b8601a">wires</span>, <span style="color:#c0281a">gunpowder</span>, <span style="color:#5f8a12">batteries</span>. Carry it home (one at a time).</li>
         <li>Blow open <b>stores</b> to spill their stock: hardware = pipes, electronics = batteries &amp; wires, fireworks = gunpowder, pawn &amp; junk = anything.</li>
-        <li>At your <b>workbench</b> (E) put 5 parts on the blueprint. The mix decides the bomb. No gunpowder = no boom.</li>
+        <li>Look out for <b>hazard crates</b> with a faint coloured light: they hold rare materials (TNT, aluminium, chemicals, clockwork, and very rarely rocket fuel). Some maps have none, some have up to three.</li>
+        <li>In a hurry? <b>Throw</b> what you carry (hold click): a material that lands inside a house goes straight into that house's storage.</li>
+        <li>At your <b>workbench</b> (E) put 5 materials on the blueprint. The mix decides which of the 30 bombs you get.</li>
         <li>Throw bombs at other houses. Every brick you knock out is a point. Your own bricks cost you.</li>
         <li>Steal: hold E on someone carrying something, or on a broken house's storage.</li>
         <li>Lose your house and you're a ghost: punch carriers to make them drop stuff.</li>
-        <li>Somewhere a <b>nuke</b> and its <b>code</b> are hidden. Find both and you win on the spot.</li>
+        <li>Somewhere a <b>nuke</b> and its <b>code</b> are hidden. Bring the code to the nuke and hold E: the nuke is yours and you can't put it down. Throw it and you win.</li>
+        <li>The last minute is <b>overtime</b>: bombs float down from the sky on parachutes. Grab them.</li>
+        <li><b>Advanced mode</b> adds Repair Kits and Steel Plates to your blueprint: fix your house from the inside, and armour its walls so they take two blasts.</li>
       </ul>
     </div>
   </div>
@@ -290,15 +352,16 @@
         <div class="actions"><div id="bpBuild" class="stamp off" data-act="build">BUILD</div><div id="bpRepeat" class="chalkbtn off" data-act="repeat">same as last (R)</div></div>
         <div class="barwrap"><div id="bpProg"></div></div>
       </section>
-      <section><h3>Built bombs</h3><div id="bpShelf"></div></section>
+      <section><h3>Built</h3><div id="bpShelf"></div><div id="bpTools" style="display:none"></div></section>
     </div>
-    <div class="bp-cat"><h3>Known bombs</h3><div id="bpCat"></div></div>
-    <div class="bp-foot"><span>click or 1–4: add · Backspace: take out · Enter: build · E: close</span><span id="bpMsg"></span></div>
+    <div class="bp-cat"><h3>Known bombs <span id="bpCatCount"></span></h3><div id="bpCat"></div></div>
+    <div class="bp-foot"><span>click or 1–9: add · Backspace: take out · Enter: build · E: close</span><span id="bpMsg"></span></div>
   </div>
   <svg id="bpCursor" viewBox="0 0 34 34"><path d="M4 4 L14 30 L18 18 L30 14 Z" fill="#f4f8ff" stroke="#16233a" stroke-width="2" stroke-linejoin="round"/></svg>
 </div>
 
-<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }</script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
 <script type="module" src="game.js"></script>
 </body>
 </html>

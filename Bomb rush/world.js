@@ -11,6 +11,7 @@ export const cell = w => Math.floor(w / CS);
 export const ck = (i, j, k) => ((i + 512) * 1024 + (k + 512)) * 64 + j;   // number key: i, k in -512..511, j in 0..63
 export const grid = new Map();
 export const buildings = [];
+export const bricks = [];
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const brickBox = new THREE.BoxGeometry(CS, CS, CS);
@@ -47,10 +48,11 @@ const sets = new Map();
 export function blockSets() { return sets; }
 // thin: a fence-like panel (0.12 m thick) standing in the middle of its 1 m cell.
 // frag: colour of the shards it breaks into (null = the brick's own colour).
-export function blockMaterial(mk, material, { thin = false, frag = null, glass = false, dust = true } = {}) {
+// spare: room for bricks turned into this material during the match (steel plating)
+export function blockMaterial(mk, material, { thin = false, frag = null, glass = false, dust = true, spare = 0 } = {}) {
   worldUV(material);
   const geo = thin ? new THREE.BoxGeometry(CS, CS, 0.12) : brickBox;
-  sets.set(mk, { mk, material, geo, thin, glass, dust, frag: frag === null ? null : new THREE.Color(frag), list: [], mesh: null });
+  sets.set(mk, { mk, material, geo, thin, glass, dust, spare, frag: frag === null ? null : new THREE.Color(frag), list: [], mesh: null, free: [], used: 0 });
 }
 // Adds the 1 m cell (x, y, z) as 8 bricks. Returns the bricks, or null if the cell is taken.
 export function addBlock(bld, x, y, z, mk, color, opt = {}) {
@@ -62,7 +64,8 @@ export function addBlock(bld, x, y, z, mk, color, opt = {}) {
     const i = 2 * x - 1 + a, j = 2 * y + jj, k = 2 * z - 1 + d;
     // a thin panel is drawn by one layer of bricks; the other layer is an invisible twin that breaks with it
     const visible = !s.thin || (alongZ ? a === 1 : d === 1);
-    const b = { i, j, k, x, y, z, bld, set: s, color: col.clone(), alive: true, isDoor: !!opt.door, front: !!opt.front, rot: opt.rot || 0, links: null, idx: -1, twin: null };
+    const b = { id: bricks.length, i, j, k, x, y, z, bld, set: s, color: col.clone(), color0: col.clone(), alive: true, isDoor: !!opt.door, front: !!opt.front, rot: opt.rot || 0, links: null, idx: -1, twin: null, hp: 1, steel: -1 };
+    bricks.push(b);   // the same map seed gives the same ids, so online players can name a brick by its number
     if (visible) { b.idx = s.list.length; s.list.push(b); }
     grid.set(ck(i, j, k), b); bld.blocks.push(b); out.push(b);
     if (s.thin) {
@@ -92,24 +95,65 @@ function brickMatrix(b) {
 // One instanced mesh per material for all standing bricks.
 export function finishBlocks(scene) {
   for (const s of sets.values()) {
-    const n = s.list.length;
-    const m = new THREE.InstancedMesh(s.geo, s.material, Math.max(1, n));
+    const n = s.list.length, cap = Math.max(1, n + s.spare);
+    const m = new THREE.InstancedMesh(s.geo, s.material, cap);
     m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
-    if (!n) m.count = 0;
     s.list.forEach((b, i) => { m.setMatrixAt(i, brickMatrix(b)); m.setColorAt(i, b.color); });
+    if (s.spare) { for (let i = n; i < cap; i++) m.setMatrixAt(i, ZERO); m.setColorAt(0, new THREE.Color(1, 1, 1)); }
+    m.count = n;   // spare instances are only drawn once used
+    s.used = n;
     scene.add(m); s.mesh = m;
   }
   for (const b of buildings) b.total = b.alive = b.blocks.length;
 }
+let steelSet = null;
 export function hideBlock(b) {
+  if (b.steel >= 0) {   // a steel brick lives in the steel mesh
+    steelSet.mesh.setMatrixAt(b.steel, ZERO); steelSet.mesh.instanceMatrix.needsUpdate = true;
+    steelSet.free.push(b.steel); b.steel = -1;
+    return;
+  }
   if (b.idx < 0) return;
   b.set.mesh.setMatrixAt(b.idx, ZERO);
   b.set.mesh.instanceMatrix.needsUpdate = true;
 }
 export function recolorBlock(b) {
+  if (b.steel >= 0) { steelSet.mesh.setColorAt(b.steel, b.color); steelSet.mesh.instanceColor.needsUpdate = true; return; }
   if (b.idx < 0) return;
   b.set.mesh.setColorAt(b.idx, b.color);
   b.set.mesh.instanceColor.needsUpdate = true;
+}
+// Put a broken brick back as it was built (repair kit). Returns false if it is already standing.
+export function restoreBrick(b) {
+  if (b.alive) return false;
+  b.alive = true; b.bld.alive++; b.hp = 1; b.burn = 0; b.wasSteel = false;
+  b.color.copy(b.color0);
+  if (b.idx >= 0) { b.set.mesh.setMatrixAt(b.idx, brickMatrix(b)); b.set.mesh.setColorAt(b.idx, b.color); b.set.mesh.instanceMatrix.needsUpdate = true; b.set.mesh.instanceColor.needsUpdate = true; }
+  if (b.twin && !b.twin.alive) { b.twin.alive = true; b.bld.alive++; }
+  return true;
+}
+// Turn a brick into steel (2 hits to break). A broken brick is put back as steel. Returns false when out of room.
+export const STEEL_COLOR = new THREE.Color(0xb8c0c8);
+export function plateBrick(b) {
+  if (!steelSet) steelSet = sets.get('steel');
+  if (!steelSet || b.steel >= 0 || b.set.thin) return false;
+  let idx = steelSet.free.pop();
+  if (idx === undefined) { if (steelSet.used >= steelSet.list.length + steelSet.spare) return false; idx = steelSet.used++; steelSet.mesh.count = steelSet.used; }
+  if (b.alive) { if (b.idx >= 0) { b.set.mesh.setMatrixAt(b.idx, ZERO); b.set.mesh.instanceMatrix.needsUpdate = true; } }
+  else { b.alive = true; b.bld.alive++; }
+  b.steel = idx; b.hp = 2;
+  b.color.copy(STEEL_COLOR).offsetHSL(0, 0, (Math.random() - 0.5) * 0.05);
+  const m = steelSet.mesh;
+  _q.identity(); _p.set((b.i + 0.5) * CS, (b.j + 0.5) * CS, (b.k + 0.5) * CS); _m.compose(_p, _q, _one);
+  m.setMatrixAt(idx, _m); m.setColorAt(idx, b.color);
+  m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
+  return true;
+}
+// A first hit on steel: it dents and darkens instead of breaking.
+export function dentBrick(b) {
+  b.hp = 1;
+  b.color.multiplyScalar(0.62).lerp(new THREE.Color(0x8a5a3a), 0.15);
+  recolorBlock(b);
 }
 
 // ---------- Static colliders (props: cars, lamps, trees, dumpsters...) ----------

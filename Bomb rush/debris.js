@@ -123,6 +123,7 @@ function updateChunks(dt, G) {
 
 // ---------- the colour a brick breaks into ----------
 export function shardColor(b, out) {
+  if (b.wasSteel) return out.set(0x9aa2aa);
   if (b.set.frag) return out.copy(b.set.frag);
   return out.copy(b.color).multiplyScalar(0.85);
 }

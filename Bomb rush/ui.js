@@ -1,5 +1,5 @@
 // Menus, settings and the workbench blueprint. Everything here is plain HTML styled in index.html.
-import { PARTS, PART_KEYS, BOMBS, BOMB_KEYS } from './recipes.js';
+import { PARTS, PART_KEYS, BOMBS, BOMB_KEYS, TIERS, TOOLS, TOOL_KEYS, needsText } from './recipes.js';
 import { GFX_PRESETS } from './settings.js';
 
 const $ = id => document.getElementById(id);
@@ -12,6 +12,11 @@ const PART_BODY = {
   wire: '<path d="M8 44 C8 30 18 30 18 38 C18 46 28 46 28 34 C28 24 38 24 38 34 C38 46 48 46 48 38 C48 30 58 30 58 44"/><path d="M58 44 Q60 54 52 56 M8 44 Q4 50 8 54"/>',
   powder: '<path d="M20 18 L20 50 Q32 55 44 50 L44 18"/><ellipse cx="32" cy="18" rx="12" ry="4"/><path d="M20 30 Q32 34 44 30 M20 40 Q32 44 44 40"/><path d="M32 14 Q34 6 41 5 M41 5 l3 -3 M41 5 l4 1 M41 5 l1 4"/>',
   battery: '<rect x="10" y="22" width="44" height="28" rx="3"/><rect x="16" y="15" width="8" height="7"/><rect x="40" y="15" width="8" height="7"/><path d="M17 36 h8 M21 32 v8 M39 36 h8"/>',
+  tnt: '<rect x="10" y="20" width="44" height="8" rx="3"/><rect x="10" y="30" width="44" height="8" rx="3"/><rect x="10" y="40" width="44" height="8" rx="3"/><path d="M24 18 v32 M40 18 v32 M54 24 q6 -2 6 -10"/>',
+  alu: '<path d="M8 46 L16 26 H48 L56 46 Z M16 26 L20 36 H52 M20 36 L8 46"/><path d="M26 30 l6 0 M36 30 l4 0"/>',
+  chem: '<rect x="16" y="20" width="32" height="34" rx="4"/><path d="M22 20 v-6 h12 v6 M40 20 v-4 h5 v4 M24 30 l16 16 M40 30 l-16 16"/>',
+  clock: '<circle cx="30" cy="34" r="13"/><circle cx="30" cy="34" r="4"/><path d="M30 15 v-5 M30 53 v5 M11 34 h-5 M49 34 h5 M17 21 l-4 -4 M43 47 l4 4 M43 21 l4 -4 M17 47 l-4 4"/><circle cx="52" cy="16" r="6"/>',
+  fuel: '<rect x="20" y="18" width="24" height="38" rx="6"/><path d="M26 18 v-6 h12 v6 M20 30 h24 M20 44 h24"/><path d="M50 32 C56 26 58 20 54 14 C53 20 48 22 48 26"/>',
 };
 export const partSketch = (k, cls = '') => sk('0 0 64 64', PART_BODY[k], cls);
 const FUSE = '<path d="M48 30 Q54 19 62 16"/><path d="M62 16 l4 -4 M62 16 l5 1 M62 16 l1 5 M62 16 l-4 -2"/>';
@@ -24,8 +29,35 @@ const BOMB_BODY = {
   drill: '<circle cx="36" cy="47" r="19"/><path d="M55 39 L76 47 L55 55 Z"/><path d="M60 41 L62 53 M66 43 L68 51"/><path d="M30 29 Q30 18 38 14"/>',
   fire: '<circle cx="40" cy="50" r="19"/><path d="M40 31 C28 22 35 12 40 4 C44 13 54 18 44 31"/><path d="M40 28 C36 23 38 18 40 14 C42 19 46 22 42 28"/>',
   smoke: '<rect x="30" y="32" width="20" height="36" rx="4"/><path d="M34 32 v-6 h12 v6 M30 44 h20 M30 56 h20"/><path d="M50 24 C54 14 66 16 64 24 C72 24 72 34 64 34 M26 24 C22 14 12 18 14 26 C6 28 8 36 16 36"/>',
+  bouncer: '<circle cx="40" cy="36" r="15"/><path d="M44 21 Q48 12 54 10"/><path d="M30 54 l20 4 -20 4 20 4 -20 4"/><path d="M6 72 Q14 50 22 72 M58 72 Q66 56 74 72"/>',
+  mine: '<ellipse cx="40" cy="54" rx="26" ry="9"/><path d="M14 54 v6 Q40 72 66 60 v-6"/><circle cx="40" cy="48" r="4"/><path d="M28 30 q12 -10 24 0 M22 22 q18 -16 36 0"/>',
+  frag: '<ellipse cx="40" cy="50" rx="16" ry="20"/><path d="M25 42 h30 M24 52 h32 M27 62 h26 M35 31 v38 M45 31 v38"/><path d="M36 28 h10 l8 -10"/>',
+  firecracker: '<path d="M6 62 Q40 30 74 50"/><rect x="10" y="50" width="6" height="14" rx="2"/><rect x="24" y="40" width="6" height="14" rx="2"/><rect x="38" y="36" width="6" height="14" rx="2"/><rect x="52" y="38" width="6" height="14" rx="2"/><rect x="64" y="44" width="6" height="14" rx="2"/><path d="M70 40 l4 -6 M70 40 l6 0"/>',
+  tnt: '<rect x="16" y="30" width="48" height="10" rx="4"/><rect x="16" y="42" width="48" height="10" rx="4"/><rect x="16" y="54" width="48" height="10" rx="4"/><path d="M30 28 v38 M50 28 v38"/><path d="M64 35 Q72 28 72 16 M72 16 l3 -4 M72 16 l4 2"/>',
+  demolition: '<rect x="10" y="26" width="60" height="9" rx="4"/><rect x="10" y="37" width="60" height="9" rx="4"/><rect x="10" y="48" width="60" height="9" rx="4"/><rect x="10" y="59" width="60" height="9" rx="4"/><path d="M26 24 v46 M54 24 v46"/><path d="M36 10 v8 M44 10 v8 M40 10 v8"/>',
+  breach: '<rect x="12" y="28" width="30" height="32" rx="3"/><path d="M18 36 h18 M18 44 h18"/><path d="M42 44 h28 M62 36 l8 8 -8 8"/><circle cx="36" cy="54" r="2"/>',
+  thermite: '<rect x="30" y="16" width="20" height="32" rx="3"/><path d="M34 16 v-5 h12 v5"/><path d="M32 48 l-5 10 M40 48 v14 M48 48 l5 10"/><path d="M22 70 Q40 78 58 70"/><path d="M16 30 l-6 -2 M64 30 l6 -2"/>',
+  flash: '<circle cx="40" cy="44" r="11"/><path d="M40 22 v-12 M40 66 v10 M18 44 h-12 M62 44 h12 M24 28 l-8 -8 M56 28 l8 -8 M24 60 l-8 8 M56 60 l8 8"/>',
+  razor: '<circle cx="40" cy="44" r="14"/><path d="M40 30 l-3 -10 6 0 z M54 44 l10 -3 0 6 z M40 58 l3 10 -6 0 z M26 44 l-10 3 0 -6 z M50 34 l7 -7 3 4 z M30 54 l-7 7 -3 -4 z M50 54 l7 7 -4 3 z M30 34 l-7 -7 4 -3 z"/>',
+  napalm: '<rect x="28" y="40" width="24" height="30" rx="4"/><path d="M40 38 C26 26 34 14 40 4 C46 16 58 24 44 38"/><path d="M22 40 C14 32 18 22 22 18 M58 40 C66 32 62 22 58 18"/><path d="M28 52 h24"/>',
+  acid: '<path d="M34 10 h12 M36 10 v16 L22 62 Q20 72 28 72 H52 Q60 72 58 62 L44 26 V10"/><path d="M25 54 h30"/><circle cx="36" cy="62" r="3"/><circle cx="46" cy="66" r="2"/>',
+  stink: '<path d="M18 50 C10 50 10 36 22 36 C22 24 40 22 44 32 C54 24 70 32 62 44 C72 48 66 60 56 58 H22 Z"/><path d="M28 64 q4 6 0 12 M40 62 q4 6 0 12 M52 64 q4 6 0 12"/>',
+  timebomb: '<circle cx="40" cy="48" r="20"/><circle cx="40" cy="48" r="11"/><path d="M40 48 v-7 M40 48 l5 3"/><circle cx="24" cy="26" r="5"/><circle cx="56" cy="26" r="5"/><path d="M36 28 h8"/>',
+  remote: '<circle cx="32" cy="50" r="17"/><path d="M32 33 v-14 M28 19 h8"/><rect x="54" y="40" width="16" height="26" rx="3"/><circle cx="62" cy="48" r="3"/><path d="M58 58 h8 M56 34 q6 -6 12 0"/>',
+  roller: '<circle cx="40" cy="40" r="15"/><circle cx="24" cy="62" r="7"/><circle cx="56" cy="62" r="7"/><path d="M24 62 h32 M44 26 Q48 18 54 16"/><path d="M4 54 h10 M2 62 h10"/>',
+  rocket: '<path d="M40 6 C52 16 52 42 48 56 H32 C28 42 28 16 40 6 Z"/><path d="M32 44 L22 60 L32 56 M48 44 L58 60 L48 56"/><circle cx="40" cy="28" r="5"/><path d="M36 60 q4 10 0 14 M44 60 q-4 10 0 14"/>',
+  homing: '<path d="M34 10 C44 18 44 40 41 52 H27 C24 40 24 18 34 10 Z"/><path d="M27 42 L19 56 L27 53 M41 42 L49 56 L41 53"/><circle cx="64" cy="20" r="9"/><circle cx="64" cy="20" r="3"/><path d="M64 6 v8 M64 26 v8 M50 20 h8 M70 20 h8"/>',
+  mirv: '<path d="M30 14 C40 22 40 44 37 56 H23 C20 44 20 22 30 14 Z"/><path d="M23 46 L15 60 L23 57 M37 46 L45 60 L37 57"/><circle cx="56" cy="20" r="5"/><circle cx="68" cy="32" r="5"/><circle cx="58" cy="42" r="5"/>',
+  megabomb: '<circle cx="40" cy="48" r="27"/><circle cx="30" cy="44" r="5"/><circle cx="50" cy="44" r="5"/><path d="M33 58 h14 M37 58 v5 M43 58 v5"/><path d="M50 22 Q58 10 66 8 M66 8 l4 -4 M66 8 l5 1"/>',
+  quake: '<path d="M4 58 H76"/><path d="M40 58 L34 66 L42 70 L36 78 M40 58 L48 64 L44 72"/><circle cx="40" cy="36" r="14"/><path d="M12 46 l-6 -4 M68 46 l6 -4 M16 36 l-8 -6 M64 36 l8 -6"/>',
+  vortex: '<path d="M40 44 a4 4 0 1 1 4 4 a8 8 0 1 1 -8 -8 a12 12 0 1 1 12 12 a16 16 0 1 1 -16 -16 a20 20 0 1 1 20 20"/>',
 };
 export const bombSketch = (k, cls = '') => sk('0 0 80 80', BOMB_BODY[k], cls);
+const TOOL_BODY = {
+  repair: '<rect x="12" y="34" width="56" height="30" rx="3"/><path d="M28 34 v-8 h24 v8 M12 46 h56"/><path d="M34 52 h12 M40 46 v12"/><path d="M56 10 l10 10 -6 6 -10 -10 z M50 16 l-14 14"/>',
+  steel: '<rect x="12" y="14" width="56" height="52" rx="2"/><path d="M12 40 h56 M40 14 v52"/><circle cx="18" cy="20" r="2.5"/><circle cx="62" cy="20" r="2.5"/><circle cx="18" cy="60" r="2.5"/><circle cx="62" cy="60" r="2.5"/><circle cx="34" cy="34" r="2"/><circle cx="46" cy="46" r="2"/>',
+};
+export const toolSketch = (k, cls = '') => sk('0 0 80 80', TOOL_BODY[k], cls);
 const SCRIBBLE = '<path d="M14 40 C20 22 44 18 46 30 C48 42 30 40 32 52 M31 60 L32 62" />';
 export const qSketch = (cls = '') => sk('0 0 64 64', SCRIBBLE, 'q ' + cls);
 export const partIcon = k => `<span class="pi" style="color:${PARTS[k].color}">${partSketch(k)}</span>`;
@@ -43,6 +75,7 @@ const ROWS = {
     { label: 'Field of view', type: 'range', min: 60, max: 100, step: 1, get: s => s.fov, set: (s, v) => { s.fov = +v; }, fmt: v => v + '°' },
     { label: 'Invert mouse Y', type: 'toggle', get: s => s.invert, set: (s, v) => { s.invert = v; } },
     { label: 'Camera', type: 'select', options: [['fp', 'First person'], ['tp', 'Third person']], get: s => s.view, set: (s, v) => { s.view = v; } },
+    { label: 'Music volume', type: 'range', min: 0, max: 1, step: 0.05, get: s => s.musicVol, set: (s, v) => { s.musicVol = +v; }, fmt: v => Math.round(v * 100) + '%' },
   ],
   gfx: [
     { label: 'Quality preset', type: 'select', preset: true, options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra'], ['custom', 'Custom']], get: s => s.gfx.preset, set: (s, v) => { if (GFX_PRESETS[v]) Object.assign(s.gfx, GFX_PRESETS[v]); s.gfx.preset = v; } },
@@ -63,8 +96,10 @@ const CONTROLS = [
   ['WASD', 'Move'], ['Mouse', 'Look'], ['Space', 'Jump'], ['Hold left click', 'Charge a throw, release to throw'],
   ['E', 'Pick up · open the blueprint at your workbench · take a bomb'], ['Hold E', 'Steal · enter the nuke code'],
   ['Q', 'Drop'], ['F / right click', 'Punch'], ['V', 'First / third person'], ['Esc', 'Pause'],
-  ['Blueprint: 1 2 3 4', 'Add pipe / wires / gunpowder / battery'], ['Backspace', 'Take the last part back out'],
+  ['G (or click with empty hands)', 'Set off your remote bombs'], ['Hold left click with a material', 'Throw it (lands in a house = straight into its storage)'],
+  ['Blueprint: 1 2 3 4', 'Add pipe / wires / gunpowder / battery'], ['5 6 7 8 9', 'Add TNT / aluminium / chemicals / clockwork / rocket fuel'], ['Backspace', 'Take the last part back out'],
   ['R', 'Same mix as last time'], ['Enter', 'Build'], ['E or right click', 'Close the blueprint'],
+  ['Advanced mode: E with a Repair Kit', 'Rebuild the broken bricks around you (inside your house)'], ['E with a Steel Plate', 'Plate the wall of your house you are looking at'],
 ];
 function rowHTML(r, i) {
   const v = r.get(O.settings);
@@ -96,14 +131,35 @@ export function refreshSettings() { renderSettings(); }
 function mountSettings(where) { const w = $('settingsWrap'), t = $(where); if (w && t && w.parentNode !== t) t.appendChild(w); renderSettings(); }
 
 // ---------- blueprint catalogue (main menu and workbench) ----------
-function catalogHTML(known, fresh) {
-  return BOMB_KEYS.map(k => {
-    const b = BOMBS[k];
-    if (!known.has(k)) return `<div class="card unknown">${qSketch()}<b>???</b><i>not built yet</i></div>`;
-    return `<div class="card ${fresh && fresh.has(k) ? 'fresh' : ''}">${bombSketch(k)}<b>${esc(b.name)}</b><i>${esc(b.hint)}</i></div>`;
-  }).join('');
+const TIER_NAME = Object.fromEntries(TIERS);
+const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+// compact: blueprint strip (icons only); otherwise the menu cards with names, grouped by tier
+function catalogHTML(known, fresh, compact = false, sel = null) {
+  const card = k => {
+    const b = BOMBS[k], act = compact ? `data-act="info:${k}"` : `data-bomb="${k}"`, on = sel === k ? 'sel' : '';
+    if (!known.has(k)) return `<div class="card unknown t-${b.tier} ${on}" ${act}>${qSketch()}${compact ? '' : `<b>???</b><i>${TIER_NAME[b.tier]}</i>`}</div>`;
+    return `<div class="card t-${b.tier} ${on} ${fresh && fresh.has(k) ? 'fresh' : ''}" ${act}>${bombSketch(k)}${compact ? '' : `<b>${esc(b.name)}</b>`}</div>`;
+  };
+  if (compact) return BOMB_KEYS.map(card).join('');
+  return TIERS.map(([t, name]) => `<h4 class="tierh t-${t}">${name} <span>${BOMB_KEYS.filter(k => BOMBS[k].tier === t && known.has(k)).length}/${BOMB_KEYS.filter(k => BOMBS[k].tier === t).length}</span></h4>
+    <div class="cat">${BOMB_KEYS.filter(k => BOMBS[k].tier === t).map(card).join('')}</div>`).join('');
 }
-export function refreshCatalog() { const c = $('menuCatalog'); if (c) c.innerHTML = catalogHTML(O.known, null); }
+// the details you get by clicking a bomb: damage, blast size, what it does and how to make it
+export function bombDetailHTML(k, known) {
+  const b = BOMBS[k], isKnown = known.has(k);
+  return `<div class="bdetail t-${b.tier}">
+    ${isKnown ? bombSketch(k, 'big') : qSketch('big')}
+    <div><b>${isKnown ? esc(b.name) : '???'}</b> <span class="tier">${TIER_NAME[b.tier]}</span>
+    <div class="dmg"><span title="Damage">${stars(b.dmg)}</span> ${b.R ? `<i>blast ${b.R} m</i>` : '<i>no blast</i>'}</div>
+    <p>${isKnown ? esc(b.desc) : 'You have not built this one yet. Try new mixes at your workbench.'}</p>
+    <p class="recipe">${isKnown ? 'Recipe: ' + esc(b.hint) : b.tier === 'common' ? 'Made from common junk.' : b.tier === 'rare' ? 'Needs a rare material.' : 'Needs rocket fuel or two rare materials.'}</p></div></div>`;
+}
+let menuSel = null;
+export function refreshCatalog() {
+  const c = $('menuCatalog'); if (!c) return;
+  c.innerHTML = catalogHTML(O.known, null, false, menuSel);
+  const d = $('menuBombInfo'); if (d) d.innerHTML = menuSel ? bombDetailHTML(menuSel, O.known) : '<p class="hintp">Click a bomb to see what it does.</p>';
+}
 
 // ---------- main menu, pause, end ----------
 let panel = null;
@@ -118,13 +174,20 @@ function renderPlay() {
   const s = O.settings;
   for (const b of document.querySelectorAll ? document.querySelectorAll('[data-bots]') : []) b.classList.toggle('on', +b.dataset.bots === s.bots);
   for (const b of document.querySelectorAll ? document.querySelectorAll('[data-min]') : []) b.classList.toggle('on', +b.dataset.min === s.minutes);
+  for (const b of document.querySelectorAll ? document.querySelectorAll('[data-mode]') : []) b.classList.toggle('on', b.dataset.mode === s.mode);
+  const md = $('modeDesc'); if (md) md.textContent = s.mode === 'advanced'
+    ? 'Advanced: build Repair Kits and Steel Plates on your blueprint to fix and armour your house. Bots do it too.'
+    : 'Classic: just bombs. Whatever gets blown up stays blown up.';
 }
 export function initUI(opts) {
   O = opts;
   onAll('[data-panel]', 'click', el => openPanel(el.dataset.panel));
   onAll('[data-bots]', 'click', el => { O.settings.bots = +el.dataset.bots; O.save(); renderPlay(); });
   onAll('[data-min]', 'click', el => { O.settings.minutes = +el.dataset.min; O.save(); renderPlay(); });
+  onAll('[data-mode]', 'click', el => { O.settings.mode = el.dataset.mode; O.save(); renderPlay(); });
   onAll('#setTabs [data-tab]', 'click', el => { setTab = el.dataset.tab; renderSettings(); });
+  const mc = $('menuCatalog');
+  if (mc && mc.addEventListener) mc.addEventListener('click', e => { const t = e.target && e.target.closest ? e.target.closest('[data-bomb]') : null; if (t) { menuSel = menuSel === t.dataset.bomb ? null : t.dataset.bomb; refreshCatalog(); } });
   const go = $('go'); if (go) go.onclick = () => O.onStart();
   const nm = $('newMap'); if (nm) nm.onclick = () => O.onNewMap(null);
   const us = $('useSeed'); if (us) us.onclick = () => { const v = parseInt($('seedIn').value, 10); if (v >= 0) O.onNewMap(v); };
@@ -182,13 +245,13 @@ export function bpMove(dx, dy) {
 export function bpClick() { updateHover(); return hoverEl && !hoverEl.classList.contains('off') ? hoverEl.dataset.act : null; }
 // st: { stock, slots, result, known, fresh, crafting (0..1 or -1), bombs, canRepeat, handsFull, msg }
 export function bpRender(st) {
-  const sig = JSON.stringify([st.stock, st.slots, st.result, [...st.known], [...st.fresh], st.crafting >= 0, st.bombs, st.canRepeat, st.handsFull, st.msg]);
+  const sig = JSON.stringify([st.stock, st.slots, st.result, [...st.known], [...st.fresh], st.crafting >= 0, st.bombs, st.canRepeat, st.handsFull, st.msg, st.info, st.advanced, st.tools, st.toolCan, st.craftTool]);
   if (sig !== bpSig) {
     bpSig = sig;
     const crafting = st.crafting >= 0, full = st.slots.length === 5;
     $('bpStock').innerHTML = PART_KEYS.map((k, i) => {
-      const n = st.stock[k], can = n > 0 && !full && !crafting;
-      return `<div class="part ${n > 0 ? 'have' : 'none'} ${can ? '' : 'off'}" data-act="add:${k}" style="--c:${PARTS[k].color}">
+      const n = st.stock[k], can = n > 0 && !full && !crafting, rare = PARTS[k].tier !== 'common';
+      return `<div class="part ${n > 0 ? 'have' : 'none'} ${rare ? 'rare' : ''} ${can ? '' : 'off'}" data-act="add:${k}" style="--c:${PARTS[k].color}">
         <span class="key">${i + 1}</span>${partSketch(k)}<span class="nm">${esc(PARTS[k].name)}</span>
         <span class="ct">${n > 0 ? '×' + n : ''}</span>${n > 0 ? '<span class="tick">✓</span>' : qSketch('miss')}</div>`;
     }).join('');
@@ -198,15 +261,29 @@ export function bpRender(st) {
         : `<div class="slot empty">${qSketch()}</div>`;
     }).join('');
     const known = st.result && st.known.has(st.result);
-    $('bpResult').innerHTML = !full ? `<div class="res wait"><span class="eq">=</span><i>${5 - st.slots.length} more part${st.slots.length === 4 ? '' : 's'}</i></div>`
+    $('bpResult').innerHTML = st.craftTool ? `<div class="res">${toolSketch(st.craftTool, 'draw')}<b>${esc(TOOLS[st.craftTool].name)}</b><i>${esc(TOOLS[st.craftTool].use)}</i></div>`
+      : st.info ? bombDetailHTML(st.info, st.known) : !full ? `<div class="res wait"><span class="eq">=</span><i>${5 - st.slots.length} more part${st.slots.length === 4 ? '' : 's'}</i></div>`
       : known ? `<div class="res">${bombSketch(st.result, 'draw')}<b>${esc(BOMBS[st.result].name)}</b><i>${esc(BOMBS[st.result].note)}</i></div>`
         : `<div class="res unknown">${qSketch('big')}<b>???</b><i>Never built this mix. Build it to find out.</i></div>`;
     $('bpBuild').className = `stamp ${full && !crafting ? '' : 'off'} ${crafting ? 'busy' : ''}`;
     $('bpBuild').textContent = crafting ? 'BUILDING…' : 'BUILD';
     $('bpRepeat').className = `chalkbtn ${st.canRepeat && !crafting ? '' : 'off'}`;
-    $('bpShelf').innerHTML = st.bombs.length ? st.bombs.map((k, i) => `<div class="shelfbomb ${st.handsFull ? 'off' : ''}" data-act="take:${i}" title="${esc(BOMBS[k].name)}">${bombSketch(k)}<i>${esc(BOMBS[k].name)}</i></div>`).join('')
+    const tools = st.tools || [];
+    $('bpShelf').innerHTML = st.bombs.length || tools.length
+      ? st.bombs.map((k, i) => `<div class="shelfbomb ${st.handsFull ? 'off' : ''}" data-act="take:${i}" title="${esc(BOMBS[k].name)}">${bombSketch(k)}<i>${esc(BOMBS[k].name)}</i></div>`).join('') +
+        tools.map((k, i) => `<div class="shelfbomb tool ${st.handsFull ? 'off' : ''}" data-act="takeTool:${i}" title="${esc(TOOLS[k].name)}">${toolSketch(k)}<i>${esc(TOOLS[k].name)}</i></div>`).join('')
       : '<p class="empty">Nothing built yet.</p>';
-    $('bpCat').innerHTML = catalogHTML(st.known, st.fresh);
+    // advanced mode: fixed tool recipes
+    const tb = $('bpTools');
+    if (tb) {
+      tb.style.display = st.advanced ? 'block' : 'none';
+      if (st.advanced) tb.innerHTML = '<h3>Tools</h3>' + TOOL_KEYS.map(k => {
+        const can = st.toolCan && st.toolCan[k] && !crafting, busy = st.craftTool === k;
+        return `<div class="toolrow ${can ? '' : 'off'} ${busy ? 'busy' : ''}" data-act="tool:${k}">${toolSketch(k)}<div><b>${esc(TOOLS[k].name)}</b><i>${esc(needsText(TOOLS[k].needs))}</i></div><span class="mini">${busy ? '…' : 'BUILD'}</span></div>`;
+      }).join('');
+    }
+    $('bpCat').innerHTML = catalogHTML(st.known, st.fresh, true, st.info);
+    $('bpCatCount').textContent = `${[...st.known].length} of ${BOMB_KEYS.length} · click one for details`;
     $('bpMsg').textContent = st.msg || '';
   }
   // the result sketch draws itself while building
