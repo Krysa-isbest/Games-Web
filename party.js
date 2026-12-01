@@ -339,6 +339,32 @@
     }
   }
 
+  /* ---------------- Playtime ----------------
+     Counts seconds per game while its frame is on screen, the tab is visible
+     and someone touched a key / mouse / pad in the last 5 minutes.
+     Saved in this browser only (localStorage 'hub_play' = { title: seconds }). */
+  const PT = { cur: null, last: Date.now(), input: Date.now() };
+  const ptGet = () => { try { return JSON.parse(store.get('hub_play', '{}')) || {}; } catch (e) { return {}; } };
+  const ptMark = () => { PT.input = Date.now(); };
+  ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'].forEach(ev => window.addEventListener(ev, ptMark, { capture: true, passive: true }));
+  function ptHook(win) {
+    try { ['keydown', 'pointerdown', 'pointermove', 'mousemove', 'wheel', 'touchstart'].forEach(ev => win.addEventListener(ev, ptMark, { capture: true, passive: true })); } catch (e) { }
+  }
+  setInterval(() => {
+    const now = Date.now(), dt = Math.min(now - PT.last, 10000) / 1000;
+    PT.last = now;
+    try { for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p && (p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > 0.3))) ptMark(); } catch (e) { }
+    if (!PT.cur || document.hidden || !document.body.classList.contains('pg-playing') || now - PT.input > 5 * 60000) return;
+    const t = ptGet();
+    t[PT.cur] = Math.round((t[PT.cur] || 0) + dt);
+    store.set('hub_play', JSON.stringify(t));
+    window.dispatchEvent(new CustomEvent('hubplaytime'));
+  }, 5000);
+  window.HubPlaytime = {
+    get: ptGet,
+    reset() { store.set('hub_play', '{}'); window.dispatchEvent(new CustomEvent('hubplaytime')); }
+  };
+
   /* ---------------- The game frame ---------------- */
   let session = 0;
   function openFrame(idx) {
@@ -352,7 +378,8 @@
         <button class="pg-show" id="pg-show" title="Show the bar">▼</button>
         <iframe id="pg-iframe" allow="microphone; camera; autoplay; fullscreen; gamepad; xr-spatial-tracking; clipboard-read; clipboard-write" allowfullscreen></iframe>`;
       document.body.appendChild(box);
-      $('pg-back').onclick = () => { document.body.classList.remove('pg-playing'); render(); };
+      // a party game keeps running behind the hub; a game opened just for you closes (there'd be no way back to it)
+      $('pg-back').onclick = () => { if (!P.game) return closeFrame(); document.body.classList.remove('pg-playing'); render(); };
       $('pg-quit').onclick = () => { if (confirm('Quit the game?')) closeFrame(); };
       const bar = on => { document.body.classList.toggle('pg-nobar', !on); store.set('pg_bar', on ? '1' : '0'); setTimeout(() => $('pg-iframe').focus(), 50); };
       $('pg-hide').onclick = () => bar(false);
@@ -360,6 +387,7 @@
       document.body.classList.toggle('pg-nobar', store.get('pg_bar', '1') === '0');
     }
     $('pg-title').textContent = g.title;
+    PT.cur = g.title; ptMark();
     const fr = $('pg-iframe');
     fr.src = 'about:blank';
     const my = session;
@@ -368,7 +396,7 @@
       fr.onload = () => {
         let href;
         try { href = fr.contentWindow.location.href; } catch (e) { href = 'blocked'; }
-        if (session === my && href !== 'about:blank') res();
+        if (session === my && href !== 'about:blank') { ptHook(fr.contentWindow); res(); }
       };
     });
     setTimeout(() => { if (session === my) fr.src = encodeURI(g.file); }, 30);
@@ -378,6 +406,7 @@
   }
   function closeFrame() {
     session++;
+    PT.cur = null;
     const fr = $('pg-iframe');
     if (fr) fr.src = 'about:blank';
     document.body.classList.remove('pg-playing');
@@ -821,9 +850,16 @@
   function hookCards() {
     document.getElementById('grid').addEventListener('click', e => {
       const a = e.target.closest('a.card');
-      if (!a || !P.role) return;
-      e.preventDefault();
+      if (!a) return;
       const idx = +a.closest('.item').dataset.idx;
+      if (!P.role) {
+        // solo: open inside the hub too, so playtime counts (Ctrl / Shift click still opens the plain page)
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) return;
+        e.preventDefault();
+        openFrame(idx);
+        return;
+      }
+      e.preventDefault();
       if (P.role === 'host') {
         if (P.game && !confirm('Switch everyone to ' + GAMES[idx].title + '?')) return;
         launch(idx);

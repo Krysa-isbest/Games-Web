@@ -90,6 +90,15 @@ h1 em{font-style:italic;color:var(--accent)}
 .logbtn:hover{color:var(--ink);border-color:var(--ink)}
 .logbtn .dot{width:6px;height:6px;border-radius:50%;background:var(--faint)}
 .logbtn.live .dot{background:var(--live)}
+.ptime{margin-left:auto;font-size:12.5px;color:var(--faint);white-space:nowrap}
+.prow{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 0;border-top:1px solid var(--line);font-size:14.5px}
+.prow b{font:600 16px var(--serif)}
+.prow span{color:var(--soft)}
+.prow i{grid-column:1/-1;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.prow i em{display:block;height:100%;background:var(--accent);border-radius:3px}
+.ptotal{font:600 30px var(--serif);margin:0 0 4px}
+.preset{margin-top:16px;font:500 13px var(--sans);color:var(--faint);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+.preset:hover{color:var(--accent)}
 
 footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--line);color:var(--faint);font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .rat{text-decoration:none;font-size:15px;opacity:.18;filter:grayscale(1);transition:opacity .2s,filter .2s}
@@ -142,6 +151,7 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
         <button class="chip" data-f="solo" aria-pressed="false">Single player</button>
       </div>
       <button class="sortbtn" id="sortNew" aria-pressed="false" title="Games with the newest changelog first">Recently updated</button>
+      <button class="sortbtn" id="ptBtn" title="How long you've played each game">⏱ Playtime</button>
     </div>
   </header>
 
@@ -156,6 +166,14 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
     <button class="x" id="logClose" aria-label="Close">×</button>
   </div>
   <div class="dbody" id="logBody"></div>
+</dialog>
+
+<dialog id="pt">
+  <div class="dhead">
+    <div><h3>Playtime</h3><div class="status"><i></i>Saved in this browser only</div></div>
+    <button class="x" id="ptClose" aria-label="Close">×</button>
+  </div>
+  <div class="dbody" id="ptBody"></div>
 </dialog>
 
 <script>
@@ -1153,7 +1171,7 @@ GAMES.forEach((g, i) => {
         </div>
       </div>
     </a>
-    <div class="below"><button class="logbtn${g.updating ? ' live' : ''}" data-i="${i}"><span class="dot"></span>Changelog</button><button class="fav" data-fav="${i}" aria-pressed="${favs.has(g.title)}" aria-label="Favourite" title="Favourite: keeps it at the top">★</button></div>`;
+    <div class="below"><button class="logbtn${g.updating ? ' live' : ''}" data-i="${i}"><span class="dot"></span>Changelog</button><span class="ptime" data-pt="${i}"></span><button class="fav" data-fav="${i}" aria-pressed="${favs.has(g.title)}" aria-label="Favourite" title="Favourite: keeps it at the top">★</button></div>`;
   grid.appendChild(item);
 });
 
@@ -1215,6 +1233,34 @@ grid.addEventListener('click', e => {
 });
 document.getElementById('logClose').onclick = () => dlg.close();
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+// playtime (party.js counts it while a game is open in the hub)
+const fmtTime = s => s < 60 ? '<1 min' : s < 3600 ? Math.floor(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+const ptData = () => (window.HubPlaytime ? HubPlaytime.get() : ls.get('hub_play', {})) || {};
+const ptDlg = document.getElementById('pt');
+function showPlaytime() {
+  const t = ptData();
+  document.querySelectorAll('.ptime').forEach(el => {
+    const s = t[GAMES[el.dataset.pt].title] || 0;
+    el.textContent = s >= 60 ? '⏱ ' + fmtTime(s) : '';
+  });
+  if (!ptDlg.open) return;
+  const rows = Object.entries(t).filter(([, s]) => s >= 1).sort((a, b) => b[1] - a[1]);
+  const total = rows.reduce((n, [, s]) => n + s, 0), top = rows.length ? rows[0][1] : 1;
+  document.getElementById('ptBody').innerHTML = rows.length
+    ? `<p class="ptotal">${fmtTime(total)}</p><p class="note">Counts while a game is open here on the page and you're not away for over 5 minutes.</p>`
+      + rows.map(([title, s]) => `<div class="prow"><b>${esc(title)}</b><span>${fmtTime(s)}</span><i><em style="width:${Math.max(2, s / top * 100)}%"></em></i></div>`).join('')
+      + '<button class="preset" id="ptReset">Reset playtime</button>'
+    : '<p class="empty">No playtime yet. Open a game from this page and it starts counting.</p>';
+}
+document.getElementById('ptBtn').onclick = () => { ptDlg.showModal(); showPlaytime(); };
+document.getElementById('ptClose').onclick = () => ptDlg.close();
+ptDlg.addEventListener('click', e => {
+  if (e.target === ptDlg) ptDlg.close();
+  if (e.target.id === 'ptReset' && confirm('Reset all playtime in this browser?')) { window.HubPlaytime ? HubPlaytime.reset() : ls.set('hub_play', {}); showPlaytime(); }
+});
+window.addEventListener('hubplaytime', showPlaytime);
+showPlaytime();
 </script>
 <!-- Party lobby: party.js runs the lobby, each game folder's party-adapter.js knows that game's menu -->
 <script src="Prison%20boss/party-adapter.js"></script>
