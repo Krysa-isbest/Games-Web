@@ -56,6 +56,15 @@ body{background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:10
 .score{font:400 56px var(--serif);margin:4px 0;color:var(--accent)}
 .end .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .empty{color:var(--soft)}
+.helpbtn{font:600 13px var(--sans);color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer}
+.helpbtn:hover{border-color:var(--soft)}
+dialog{border:0;border-radius:16px;padding:0;max-width:min(920px,calc(100vw - 24px));width:100%;background:var(--paper);color:var(--ink);box-shadow:0 30px 80px -20px rgba(40,25,10,.5)}
+dialog::backdrop{background:rgba(31,27,22,.35);backdrop-filter:blur(3px)}
+.dh{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px 8px 18px}
+.dh b{font:600 19px var(--serif)}
+.dh button{background:none;border:1px solid var(--line);border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--soft);font-size:17px}
+dialog img{display:block;width:100%;height:auto;background:#fff}
+dialog small{display:block;padding:8px 18px 12px;color:var(--faint);font-size:12px}
 </style>
 </head>
 <body>
@@ -63,6 +72,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:10
   <div class="top"><h1>🐀 <em>Škola</em></h1><a href="../index.html">← Hry</a></div>
   <div id="app"></div>
 </div>
+<dialog id="help"><div class="dh"><b id="helpTitle"></b><button id="helpClose" aria-label="Zavřít">×</button></div><img id="helpImg" alt=""><small id="helpCredit"></small></dialog>
 <script src="questions.js"></script>
 <script>
 const SETS = window.SCHOOL_SETS || [];
@@ -88,7 +98,7 @@ function start(set, list) {
 // turn a question into what is shown: generated numbers, shuffled options
 function prepare(q) {
   if (q.t === 'num') return { src: q, t: 'num', ...q.gen() };
-  if (q.t === 'mc') return { src: q, t: 'mc', q: q.q, opts: shuffle(q.a.map((text, k) => ({ text, ok: k === 0 }))), e: q.e };
+  if (q.t === 'mc') { const d = q.gen ? q.gen() : q; return { src: q, t: 'mc', q: d.q, opts: shuffle(d.a.map((text, k) => ({ text, ok: k === 0 }))), e: d.e }; }
   return { src: q, t: 'txt', q: q.q, a: q.a, e: q.e };
 }
 function ask() {
@@ -96,7 +106,7 @@ function ask() {
   const c = S.cur = prepare(S.list[S.i]);
   S.done = false;
   let h = `<div class="bar"><i style="width:${S.i / S.list.length * 100}%"></i></div>
-    <div class="meta"><span>${S.i + 1} / ${S.list.length}</span><span>✓ ${S.right}</span></div>
+    <div class="meta"><span>${S.i + 1} / ${S.list.length}</span>${S.set.help ? `<button class="helpbtn" id="helpBtn">${esc(S.set.help.label || '📋 Nápověda')}</button>` : ''}<span>✓ ${S.right}</span></div>
     <div class="card">${S.i === 0 && S.set.note ? `<p class="note">${esc(S.set.note)}</p>` : ''}<p class="q">${esc(c.q)}</p>`;
   if (c.t === 'mc') h += `<div class="opts">${c.opts.map((o, k) => `<button class="opt" data-k="${k}"><kbd>${k + 1}</kbd><span>${esc(o.text)}</span></button>`).join('')}</div>`;
   else h += `<div class="row"><input id="ans" autocomplete="off" spellcheck="false" ${c.t === 'num' ? 'inputmode="decimal"' : ''} placeholder="Tvoje odpověď">${c.unit ? `<span class="unit">${esc(c.unit)}</span>` : ''}<button class="btn" id="check">Zkontrolovat</button></div>`;
@@ -151,9 +161,22 @@ app.addEventListener('click', e => {
   else if (t.id === 'redo') start(S.set, S.wrong);
   else if (t.id === 'again') start(S.set, S.set.questions);
   else if (t.id === 'home') home();
+  else if (t.id === 'helpBtn') {
+    const h = S.set.help;
+    document.getElementById('helpTitle').textContent = h.title || '';
+    document.getElementById('helpImg').src = h.img;
+    document.getElementById('helpImg').alt = h.title || '';
+    document.getElementById('helpCredit').textContent = h.credit || '';
+    helpDlg.showModal();
+  }
 });
+const helpDlg = document.getElementById('help');
+document.getElementById('helpClose').onclick = () => helpDlg.close();
+helpDlg.addEventListener('click', e => { if (e.target === helpDlg) helpDlg.close(); });
+// after closing the table, typing goes back into the answer box
+helpDlg.addEventListener('close', () => { const a = document.getElementById('ans'); if (a && !a.disabled) a.focus(); });
 document.addEventListener('keydown', e => {
-  if (!S || S.i >= S.list.length) return;
+  if (!S || S.i >= S.list.length || helpDlg.open) return;
   if (e.key === 'Enter' && !S.done && S.cur.t !== 'mc' && e.target.id === 'ans') { e.preventDefault(); answer(); }
   else if (!S.done && S.cur.t === 'mc' && /^[1-9]$/.test(e.key) && +e.key <= S.cur.opts.length) answer(+e.key - 1);
 });

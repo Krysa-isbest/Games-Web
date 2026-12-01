@@ -75,6 +75,92 @@
         { t: 'mc', q: 'Pevná kladka se dvěma závažími (m₁ > m₂). Výsledná síla, která soustavu roztáčí, je:', a: ['Fg₁ − Fg₂', 'Fg₁ + Fg₂', 'Fg₁', 'm₁ · m₂ · g'], e: 'Fv je rozdíl tíhových sil obou závaží.' },
         { t: 'num', gen: () => { const m2 = r(1, 6), m1 = m2 + r(1, 4); return { q: `Na pevné kladce visí závaží ${m1} kg a ${m2} kg. Jaké je zrychlení soustavy?`, a: (m1 - m2) * g / (m1 + m2), unit: 'm/s²', e: `Fv = Fg₁ − Fg₂ = (${m1} − ${m2}) · 9,8 = ${cz((m1 - m2) * g)} N. Hmotnost obou: ${m1} + ${m2} = ${m1 + m2} kg. a = ${cz((m1 - m2) * g)} / ${m1 + m2} = ${cz((m1 - m2) * g / (m1 + m2))} m/s².` }; } }
       ]
+    },
+
+    {
+      id: 'chemie-vazba',
+      subject: 'Chemie',
+      title: 'Periodická soustava a chemická vazba',
+      note: 'Elektronegativity jsou vždy napsané v otázce, tabulku najdeš pod tlačítkem 📋 Tabulka. ΔX piš s čárkou nebo tečkou.',
+      help: { label: '📋 Tabulka', title: 'Elektronegativita prvků', img: 'img/elektronegativita.png', credit: 'Autor: Nicolas Eynaud – Vlastní dílo' },
+      questions: [
+        /* ---------- Periodická soustava prvků ---------- */
+        { t: 'mc', q: 'Kdo sestavil periodickou soustavu prvků?', a: ['Dmitrij Ivanovič Mendělejev', 'Bohuslav Brauner', 'Isaac Newton', 'Marie Curie-Skłodowská'], e: 'Ruský vědec D. I. Mendělejev (1869). Spolupracoval s českým chemikem Bohuslavem Braunerem.' },
+        { t: 'mc', q: 'S kterým českým chemikem Mendělejev spolupracoval?', a: ['Bohuslav Brauner', 'Jaroslav Heyrovský', 'Jan Evangelista Purkyně', 'Otto Wichterle'], e: 'Mendělejev spolupracoval s Bohuslavem Braunerem.' },
+        { t: 'mc', q: 'Kolik tehdy známých prvků Mendělejev uspořádal do systému?', a: ['63', '118', '92', '36'], e: 'Sestavil 63 tehdy známých prvků do systému.' },
+        { t: 'mc', q: 'Periodický zákon říká, že vlastnosti prvků se periodicky opakují v závislosti na…', a: ['vzrůstajícím protonovém čísle', 'hmotnosti prvku', 'barvě prvku', 'počtu neutronů'], e: 'Vlastnosti prvků periodicky závisí na protonových číslech jejich atomů.' },
+        { t: 'mc', q: 'S čím hlavně souvisí chemické vlastnosti prvků?', a: ['S uspořádáním elektronů ve valenční vrstvě', 'S počtem neutronů v jádře', 'S velikostí celého atomu', 'S teplotou tání'], e: 'Chemické vlastnosti souvisí zejména s uspořádáním elektronů ve valenční vrstvě atomu.' },
+        { t: 'txt', q: 'Jak se nazývá svislý sloupec v periodické tabulce?', a: ['skupina'], e: 'Skupina = svislý sloupec, perioda = vodorovný řádek.' },
+        { t: 'txt', q: 'Jak se nazývá vodorovný řádek v periodické tabulce?', a: ['perioda'], e: 'Perioda = vodorovný řádek, skupina = svislý sloupec.' },
+        { t: 'mc', q: 'Kolik je v periodické tabulce period?', a: ['7', '8', '18', '10'], e: 'Periody 1 až 7.' },
+        { t: 'mc', q: 'Co udává číslo periody?', a: ['Počet elektronových vrstev', 'Počet valenčních elektronů', 'Počet protonů', 'Počet neutronů'], e: 'Perioda značí počet elektronových vrstev atomu.' },
+        { t: 'mc', q: 'Skupiny A (I.A – VIII.A) jsou:', a: ['hlavní skupiny, nepřechodné prvky', 'vedlejší skupiny, přechodné prvky', 'vnitřně přechodné prvky', 'jen kovy'], e: 'A = hlavní (nepřechodné prvky), B = vedlejší (přechodné prvky).' },
+        { t: 'mc', q: 'Skupiny B (I.B – VIII.B) jsou:', a: ['vedlejší skupiny, přechodné prvky', 'hlavní skupiny, nepřechodné prvky', 'vzácné plyny', 'jen nekovy'], e: 'B = vedlejší skupiny = přechodné prvky.' },
+        { t: 'mc', q: 'Poslední 2 řádky pod tabulkou (lanthanoidy a aktinoidy) jsou prvky:', a: ['vnitřně přechodné', 'nepřechodné', 'vzácné plyny', 'halogeny'], e: 'Lanthanoidy a aktinoidy jsou vnitřně přechodné prvky.' },
+        { t: 'mc', q: 'Za které prvky jsou v dlouhé formě tabulky „posunuty“ dolní 2 řádky?', a: ['Za La a Ac (lanthan a aktinium)', 'Za H a He', 'Za Na a K', 'Za Fe a Cu'], e: 'Lanthanoidy patří za La, aktinoidy za Ac.' },
+        { t: 'txt', q: 'Jak se nazývají prvky skupiny I.A (kromě vodíku)?', a: ['alkalické kovy', 'alkalicke kovy'], e: 'I.A = alkalické kovy.' },
+        { t: 'txt', q: 'Jak se nazývají prvky skupiny II.A?', a: ['kovy alkalických zemin', 'kovy alkalickych zemin'], e: 'II.A = kovy alkalických zemin.' },
+        { t: 'mc', q: 'Halogeny jsou ve skupině:', a: ['VII.A', 'VI.A', 'VIII.A', 'I.A'], e: 'VI.A chalkogeny, VII.A halogeny, VIII.A vzácné plyny.' },
+        { t: 'mc', q: 'Chalkogeny jsou ve skupině:', a: ['VI.A', 'VII.A', 'II.A', 'VIII.A'], e: 'VI.A = chalkogeny.' },
+        { t: 'mc', q: 'Vzácné plyny jsou ve skupině:', a: ['VIII.A', 'VII.A', 'VIII.B', 'I.A'], e: 'VIII.A = vzácné plyny.' },
+        { t: 'mc', q: 'Jakou část prvků tvoří kovy?', a: ['Asi 2/3', 'Asi 1/3', 'Polovinu', 'Asi 1/10'], e: 'Kovy asi 2/3, nekovy asi 1/3, na hranici mezi nimi jsou polokovy.' },
+        { t: 'txt', q: 'Jak se nazývají prvky na hranici mezi kovy a nekovy?', a: ['polokovy'], e: 'Polokovy leží na „schodech“ mezi kovy a nekovy.' },
+        { t: 'mc', q: 'Na čem závisí počet valenčních elektronů prvku (v hlavních skupinách)?', a: ['Na čísle skupiny', 'Na čísle periody', 'Na hmotnosti prvku', 'Na počtu neutronů'], e: 'Například prvek ze skupiny VI.A má 6 valenčních elektronů.' },
+        { t: 'mc', q: 'Který prvek je výjimkou: je ve skupině VIII.A, ale nemá 8 valenčních elektronů?', a: ['Helium (má jen 2)', 'Neon (má jen 4)', 'Vodík (má 0)', 'Argon (má 10)'], e: 'Helium má pouze 2 elektrony, a proto nemůže mít 8 valenčních elektronů.' },
+        { t: 'num', gen: () => { const k = r(1, 7), el = { 1: 'sodík (Na)', 2: 'hořčík (Mg)', 3: 'hliník (Al)', 4: 'uhlík (C)', 5: 'dusík (N)', 6: 'kyslík (O)', 7: 'chlor (Cl)' }[k], gr = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][k - 1]; return { q: `Prvek ${el} je ve skupině ${gr}.A. Kolik má valenčních elektronů?`, a: k, unit: '', e: `V hlavních skupinách: číslo skupiny = počet valenčních elektronů → ${k}.` }; } },
+
+        /* ---------- Chemická vazba ---------- */
+        { t: 'mc', q: 'Co je chemická vazba?', a: ['Interakce, která k sobě navzájem poutá atomy prvků v molekule', 'Síla, kterou Země přitahuje tělesa', 'Spojení dvou molekul vody ledem', 'Pohyb elektronů v drátu'], e: 'Vazbu zprostředkovávají valenční elektrony.' },
+        { t: 'mc', q: 'Které elektrony zprostředkovávají chemickou vazbu?', a: ['Valenční', 'Elektrony nejblíže jádru', 'Volné elektrony ve vzduchu', 'Žádné, vazbu tvoří protony'], e: 'Valenční elektrony (z poslední vrstvy) určují charakter vazby.' },
+        { t: 'mc', q: 'Co se stane s energií při vzniku vazby?', a: ['Energie soustavy se sníží, uvolní se vazebná energie', 'Energie soustavy se zvýší', 'Energie se nezmění', 'Musí se dodat disociační energie'], e: 'Při vzniku vazby se uvolňuje vazebná energie; k rozštěpení je naopak třeba dodat disociační energii.' },
+        { t: 'txt', q: 'Jak se nazývá energie, kterou je nutné dodat k rozštěpení vazby?', a: ['disociační', 'disociační energie', 'disociacni energie'], e: 'Rozštěpení vazby = dodat disociační energii.' },
+        { t: 'mc', q: 'Co je předpokladem vzniku vazby?', a: ['Dostatečné přiblížení atomů a vhodný počet elektronů', 'Vysoká teplota a tlak', 'Atomy musí být stejného prvku', 'Atomy musí být kovy'], e: 'Předpoklady: dostatečné přiblížení atomů a vhodný počet (valenčních elektronů).' },
+        { t: 'mc', q: 'Jak vzniká molekula vodíku H₂?', a: ['Dva atomy vodíku sdílejí 1 elektronový pár (H–H)', 'Dva atomy vodíku sdílejí 2 elektronové páry', 'Jeden atom předá druhému elektron', 'Atomy se spojí jádry'], e: 'H–H: jednoduchá vazba = jeden sdílený elektronový pár.' },
+        { t: 'mc', q: 'Co je elektronový pár?', a: ['Dvojice elektronů ve stejném orbitalu s opačným spinem', 'Dvojice elektronů se stejným spinem v různých atomech', 'Elektron a proton', 'Dva atomy v molekule'], e: 'Elektronový pár = 2 elektrony ve stejném atomovém nebo molekulovém orbitalu, opačný spin.' },
+        { t: 'mc', q: 'Kolik elektronových párů sdílí jednoduchá vazba?', a: ['1', '2', '3', '0'], e: 'Jednoduchá 1, dvojná 2, trojná 3 páry.' },
+        { t: 'mc', q: 'Kolik elektronových párů sdílí trojná vazba?', a: ['3', '2', '6', '1'], e: 'Trojná vazba = 3 sdílené páry.' },
+        { t: 'mc', q: 'Co se děje s rostoucí násobností vazby?', a: ['Délka vazby klesá a pevnost roste', 'Délka roste a pevnost klesá', 'Délka i pevnost rostou', 'Nic se nemění'], e: 'Trojná vazba je kratší a pevnější než dvojná, ta než jednoduchá.' },
+        { t: 'mc', q: 'Co udává vaznost atomu?', a: ['Kolik vazebných elektronových párů sdílí atom s jinými atomy', 'Kolik má atom protonů', 'Kolik má atom elektronových vrstev', 'Jak těžký je atom'], e: 'Vaznost = počet sdílených vazebných elektronových párů.' },
+        { t: 'mc', q: 'Která z těchto NENÍ druh chemické vazby podle obecného dělení?', a: ['Gravitační vazba', 'Kovalentní vazba', 'Iontová vazba', 'Kovová vazba'], e: 'Dělení: kovalentní, koordinačně-kovalentní, iontová, kovová a slabé vazebné interakce.' },
+        { t: 'txt', q: 'Doplň příklad slabých vazebných interakcí: Van der …', a: ['Waalsovy síly', 'Waalsovy', 'waals', 'waalsovy sily'], e: 'Van der Waalsovy síly jsou slabé vazebné interakce.' },
+        { t: 'mc', q: 'Jak vzniká kovalentní vazba?', a: ['Sdílením jednoho nebo více elektronových párů mezi atomy', 'Přitahováním opačně nabitých iontů', 'Delokalizací elektronů v kovu', 'Jen přes Van der Waalsovy síly'], e: 'Kovalentní = sdílení elektronových párů.' },
+        { t: 'mc', q: 'V koordinačně-kovalentní vazbě donor…', a: ['poskytuje volný elektronový pár', 'přijímá elektronový pár', 'ztrácí proton', 'nemá žádné elektrony'], e: 'Donor dává volný elektronový pár, akceptor ho přijímá.' },
+        { t: 'txt', q: 'Jak se nazývá atom, který v koordinačně-kovalentní vazbě elektronový pár přijímá?', a: ['akceptor'], e: 'Donor poskytuje, akceptor přijímá.' },
+        { t: 'mc', q: 'Čím je zvláštní koordinačně-kovalentní vazba?', a: ['Oba vazebné elektrony pocházejí od jednoho atomu', 'Nemá žádné vazebné elektrony', 'Vzniká jen mezi kovy', 'Elektrony jsou delokalizované'], e: 'Celý pár dává donor.' },
+        { t: 'mc', q: 'Co je podstatou iontové vazby?', a: ['Elektrostatická přitažlivost opačně nabitých iontů', 'Sdílení elektronového páru', 'Delokalizované elektrony', 'Van der Waalsovy síly'], e: 'Iontová vazba = přitahování kationtu a aniontu.' },
+        { t: 'mc', q: 'Co platí pro kovovou vazbu?', a: ['Valenční elektrony jsou delokalizované, nepatří jedné dvojici atomů', 'Elektrony jsou pevně mezi dvěma atomy', 'Vzniká jen mezi nekovy', 'Je to slabá interakce'], e: 'Delokalizované elektrony vysvětlují i vlastnosti kovů.' },
+        { t: 'mc', q: 'Jaké vlastnosti mají kovy díky kovové vazbě?', a: ['Vedou elektrický proud a teplo, jsou kujné a tažné', 'Nevedou proud, jsou křehké', 'Jsou vždy plynné', 'Rozpouští se ve vodě'], e: 'Kovy dobře vedou proud a teplo, jsou kujné a tažné.' },
+
+        /* ---------- Elektronegativita ---------- */
+        { t: 'mc', q: 'Co vyjadřuje elektronegativita (X)?', a: ['Schopnost atomu přitahovat vazebný elektronový pár', 'Počet elektronů v atomu', 'Náboj jádra', 'Hmotnost atomu'], e: 'Je ovlivněna protonovým číslem a vzdáleností valenčních elektronů od jádra.' },
+        { t: 'mc', q: 'Čím je ovlivněna elektronegativita atomu?', a: ['Protonovým číslem a vzdáleností valenčních elektronů od jádra', 'Jen počtem neutronů', 'Teplotou', 'Barvou prvku'], e: 'Atomové (protonové) číslo + vzdálenost valenčních elektronů od jádra.' },
+        { t: 'mc', q: 'Jak se mění elektronegativita v periodě?', a: ['Obecně roste zleva doprava', 'Obecně klesá zleva doprava', 'Nemění se', 'Roste shora dolů'], e: 'V periodě roste zleva doprava, ve skupině klesá shora dolů.' },
+        { t: 'mc', q: 'Jak se mění elektronegativita ve skupině?', a: ['Obecně klesá shora dolů', 'Obecně roste shora dolů', 'Nemění se', 'Roste zleva doprava'], e: 'Ve skupině klesá shora dolů (valenční elektrony jsou dál od jádra).' },
+        { t: 'mc', q: 'Jak se počítá rozdíl elektronegativit?', a: ['ΔX = |X(A) − X(B)|', 'ΔX = X(A) + X(B)', 'ΔX = X(A) · X(B)', 'ΔX = X(A) / X(B)'], e: 'Absolutní hodnota rozdílu, výsledek je vždy kladný nebo 0.' },
+        { t: 'mc', q: 'Proč je důležitý rozdíl elektronegativit?', a: ['Podle něj rozlišujeme polaritu chemické vazby', 'Udává hmotnost molekuly', 'Udává počet vazeb', 'Udává teplotu tání'], e: 'Rozdíl má větší praktický význam než samotná hodnota: určuje polaritu vazby.' },
+        { t: 'mc', q: 'Nepolární vazba má rozdíl elektronegativit:', a: ['ΔX < 0,4', '0,4 < ΔX < 1,7', 'ΔX > 1,7', 'ΔX = 1,7 přesně'], e: 'Nepolární < 0,4 < polární < 1,7 < iontová.' },
+        { t: 'mc', q: 'Polární vazba má rozdíl elektronegativit:', a: ['0,4 < ΔX < 1,7', 'ΔX < 0,4', 'ΔX > 1,7', 'ΔX = 0'], e: 'Polární: mezi 0,4 a 1,7.' },
+        { t: 'mc', q: 'Iontová vazba má rozdíl elektronegativit:', a: ['ΔX > 1,7', 'ΔX < 0,4', '0,4 < ΔX < 1,7', 'ΔX = 0'], e: 'Iontová: větší než 1,7.' },
+        { t: 'num', gen: () => { const [A, B] = pair(false); const d = Math.abs(A[1] - B[1]); return { q: `Vypočítej rozdíl elektronegativit vazby ${A[0]}–${B[0]}. X(${A[0]}) = ${cz(A[1])}, X(${B[0]}) = ${cz(B[1])}.`, a: d, unit: '', e: `ΔX = |${cz(A[1])} − ${cz(B[1])}| = ${cz(d)}.` }; } },
+        { t: 'mc', gen: () => { const [A, B] = pair(true); const d = Math.abs(A[1] - B[1]), k = kind(d), all = ['Nepolární', 'Polární', 'Iontová']; return { q: `Jaký typ vazby je ${A[0]}–${B[0]}? X(${A[0]}) = ${cz(A[1])}, X(${B[0]}) = ${cz(B[1])}.`, a: [k, ...all.filter(x => x !== k)], e: `ΔX = |${cz(A[1])} − ${cz(B[1])}| = ${cz(d)} → ${k.toLowerCase()} vazba (nepolární < 0,4 < polární < 1,7 < iontová).` }; } },
+        { t: 'mc', gen: () => { const [A, B] = pair(true); const d = Math.abs(A[1] - B[1]), k = kind(d), all = ['Nepolární', 'Polární', 'Iontová']; return { q: `Jaký typ vazby je ${A[0]}–${B[0]}? X(${A[0]}) = ${cz(A[1])}, X(${B[0]}) = ${cz(B[1])}.`, a: [k, ...all.filter(x => x !== k)], e: `ΔX = |${cz(A[1])} − ${cz(B[1])}| = ${cz(d)} → ${k.toLowerCase()} vazba.` }; } },
+        { t: 'mc', q: 'Vazba Cl–Cl (dva stejné atomy) je:', a: ['Nepolární, ΔX = 0', 'Polární', 'Iontová', 'Kovová'], e: 'Stejné atomy mají stejnou elektronegativitu → ΔX = 0 → nepolární.' },
+        { t: 'mc', q: 'Vazba v NaCl (X(Na) = 0,94, X(Cl) = 3,16) je:', a: ['Iontová, ΔX = 2,22', 'Polární, ΔX = 2,22', 'Nepolární, ΔX = 0,22', 'Iontová, ΔX = 4,1'], e: '|0,94 − 3,16| = 2,22 > 1,7 → iontová.' }
+      ]
     }
   ];
+
+  // elektronegativity podle tabulky (img/elektronegativita.png); v sešitě je Na 0,94, v tabulce 0,93
+  const EN = [['H', 2.2], ['Li', 0.98], ['C', 2.55], ['N', 3.04], ['O', 3.44], ['F', 3.98], ['Na', 0.93], ['Mg', 1.31], ['Al', 1.61], ['S', 2.58], ['Cl', 3.16], ['K', 0.82], ['Ca', 1.0], ['Br', 2.96], ['I', 2.66]];
+  const kind = d => d < 0.4 ? 'Nepolární' : d < 1.7 ? 'Polární' : 'Iontová';
+  // a random pair of atoms; never right on a boundary (0,4 / 1,7), where the answer would be unclear
+  function pair(allowSame) {
+    for (;;) {
+      const A = EN[r(0, EN.length - 1)], B = allowSame && Math.random() < 0.12 ? A : EN[r(0, EN.length - 1)];
+      if (A === B && !allowSame) continue;
+      const d = Math.abs(A[1] - B[1]);
+      if (Math.abs(d - 0.4) < 0.04 || Math.abs(d - 1.7) < 0.04) continue;
+      return [A, B];
+    }
+  }
 })();
