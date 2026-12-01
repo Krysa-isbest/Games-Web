@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rat Simulator</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<!-- in-game HUD -->
+<div id="hud" class="hidden">
+  <div id="hud-tl">
+    <div id="bank">$0</div>
+    <div id="room"></div>
+    <div id="quest-mini"></div>
+  </div>
+  <div id="hud-tr"><canvas id="mini" width="210" height="120"></canvas><div id="mini-hint">M · big map</div></div>
+  <div id="banner" style="display:none"></div>
+  <div id="prompt" style="display:none"></div>
+  <div id="noise" style="display:none"></div>
+  <div id="hud-bot">
+    <div id="bagbox"><div id="bag-n"></div><div id="bag-list"></div></div>
+    <div id="hotbar"></div>
+    <div id="stam"><i></i></div>
+  </div>
+</div>
+<div id="toasts"></div>
+
+<!-- main menu -->
+<section id="s-menu" class="screen show">
+  <div class="menu-card">
+    <div class="logo">
+      <div class="rat-logo">🐀</div>
+      <h1>Rat Simulator</h1>
+      <p class="sub">Catch rats. Sell them to Mags. Mind the trains.</p>
+    </div>
+    <label class="field">Your name <input id="player-name" maxlength="16" autocomplete="off"></label>
+    <div class="btns col">
+      <button id="btn-solo" class="pri">Play solo</button>
+      <button id="btn-host">Host co-op</button>
+      <button id="btn-join">Join co-op</button>
+    </div>
+    <div id="join-box" class="hidden">
+      <label class="field">Room code <input id="join-code" maxlength="5" placeholder="ABCDE" autocomplete="off"></label>
+      <div class="btns"><button id="btn-join-go" class="pri">Join</button><button id="btn-join-cancel">Cancel</button></div>
+    </div>
+    <div id="menu-msg"></div>
+    <div id="save-info"></div>
+    <div class="btns small"><button id="btn-help">How to play</button><button id="btn-settings">Settings</button><button id="btn-new">New game</button></div>
+    <div class="ver">v<span id="ver"></span> · co-op for up to 4</div>
+  </div>
+</section>
+
+<!-- map select (host / solo) -->
+<section id="s-maps" class="screen">
+  <div class="maps-wrap">
+    <h2>Choose a map</h2>
+    <div id="room-maps"></div>
+    <div id="map-list"></div>
+    <div class="btns"><button id="btn-maps-back">Back to the menu</button></div>
+  </div>
+</section>
+
+<!-- friend waiting for the host -->
+<section id="s-wait" class="screen">
+  <div class="menu-card">
+    <h2>Waiting for the host…</h2>
+    <p id="wait-text">The host is choosing a map.</p>
+    <div class="btns"><button id="btn-wait-leave">Leave</button></div>
+  </div>
+</section>
+
+<!-- cutscenes -->
+<div id="cutscene">
+  <canvas id="cs-cv"></canvas>
+  <div id="cs-text"></div>
+  <button id="cs-skip">Skip ▸▸</button>
+  <div id="cs-hint">Click or Space: next · Esc: skip</div>
+</div>
+
+<!-- one panel for everything: Mags, storage, vehicles, pause, settings, help, map, story -->
+<div id="panel" class="hidden">
+  <div class="panel-card">
+    <div class="panel-head"><h2 id="panel-title"></h2><button class="x" id="panel-x" aria-label="Close">×</button></div>
+    <div id="panel-tabs"></div>
+    <div id="panel-body"></div>
+  </div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/map.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/net.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/render.js"></script>
+<script src="js/player.js"></script>
+<script src="js/cutscene.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

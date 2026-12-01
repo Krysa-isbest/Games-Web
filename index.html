@@ -164,6 +164,20 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
    or use a title instead of a version: { title: 'New feature', date: '...', notes: [...] } — newest first */
 const GAMES = [
   {
+    file: 'Rat simulator/index.html', party: 'rats', title: 'Rat Simulator', subtitle: 'Mind the trains', art: 'rats',
+    desc: 'A top-down co-op game about catching rats in the abandoned Old Line subway and selling them to Mags, who lives in the old Signal Room. Net them, trap them, lure them with squeaky lures and sneak up on the sleeping ones. Mutated rats are worth much more: Small, Big and Huge ones, metal coats from Rusty to Gold, Diamond and Rainbow, and Glowing or Ghost rats. Dodge the trains, wade through flooding tunnels, do Mags\' jobs to hear her story, fill her bestiary, and spend the party\'s money on nets, traps, vehicles, storage and skills.',
+    mp: 'Online co-op · up to 4', lang: 'English', genre: 'Co-op catching · Top-down',
+    updating: true, changelog: [
+      { version: '0.1', date: '2026-12-01', notes: [
+        'First playable version: map 1, the Subway, with an opening cutscene. Solo or online co-op for up to 4 with a 5-letter room code, and it works with the party on this page.',
+        'Three kinds of rats (Runners, Sleepers, Thieves) and mutations that stack: sizes, metal coats up to Diamond and Rainbow, and Glowing or Ghost rats. A Huge Gold rat is worth a lot.',
+        'Nets, three kinds of cages with bait, and Sound Lures. Trains on two lines, floods that wash in fresh rats, and Thieves that open your storage when nobody is home.',
+        'Mags buys every rat for the shared party bank, gives 12 jobs with special rewards and her own story, and keeps a bestiary with rewards for every full page.',
+        'Push Cart, Handcar and Railcar on the rails, storage upgrades and 9 skills.'
+      ] }
+    ]
+  },
+  {
     file: 'Cooking Frenzy/index.html', party: 'cooking', title: 'Cooking Frenzy', subtitle: 'Chop. Flip. Serve.', art: 'cooking',
     desc: 'A first-person physics cooking game for up to 4 chefs. Chop, fry, bake and plate burgers, salads, steaks, soup and pizza, serve the guests before they walk out, and try not to burn the kitchen down. Everyone cooks and serves, a tutorial and daily goals show you what to do, and rush events like food critics, rat raids and blackouts keep it hectic.',
     mp: 'Online co-op · up to 4', lang: 'English', genre: 'Co-op cooking',
@@ -880,6 +894,24 @@ const GAMES = [
 
 /* Atmospheric card art: gradient sky + layered silhouettes */
 const ART = {
+  rats: `
+    <defs><radialGradient id="grs" cx=".5" cy=".55" r=".75"><stop offset="0" stop-color="#2b2f38"/><stop offset="1" stop-color="#07080b"/></radialGradient>
+    <radialGradient id="grsg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd650" stop-opacity=".75"/><stop offset="1" stop-color="#ffd650" stop-opacity="0"/></radialGradient>
+    <radialGradient id="grsl" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0" stop-opacity=".9"/><stop offset="1" stop-color="#fffbe0" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#grs)"/>
+    <path d="M40 200Q40 40 200 34Q360 40 360 200z" fill="#14161b"/>
+    <g fill="#3a2a1e"><rect x="150" y="128" width="100" height="5"/><rect x="128" y="146" width="144" height="6"/><rect x="100" y="168" width="200" height="7"/><rect x="66" y="192" width="268" height="8"/></g>
+    <path d="M186 110L120 200M214 110L280 200" stroke="#8d939a" stroke-width="4"/>
+    <circle cx="200" cy="104" r="36" fill="url(#grsl)"/><circle cx="190" cy="104" r="4" fill="#fff"/><circle cx="210" cy="104" r="4" fill="#fff"/>
+    <g fill="#ff3b2f" opacity=".85"><circle cx="72" cy="150" r="2.5"/><circle cx="80" cy="150" r="2.5"/><circle cx="318" cy="128" r="2.5"/><circle cx="326" cy="128" r="2.5"/><circle cx="96" cy="112" r="2"/><circle cx="103" cy="112" r="2"/><circle cx="300" cy="170" r="2.5"/><circle cx="308" cy="170" r="2.5"/></g>
+    <circle cx="70" cy="70" r="5" fill="#ff2a20"/><circle cx="330" cy="70" r="5" fill="#ff2a20"/>
+    <ellipse cx="236" cy="170" rx="70" ry="34" fill="url(#grsg)"/>
+    <g transform="translate(236 168)"><path d="M-30 0q-26 4-44 -10" stroke="#d99a9a" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <ellipse cx="0" cy="0" rx="34" ry="19" fill="#e3b22a"/><ellipse cx="-6" cy="0" rx="20" ry="12" fill="#c49618"/>
+      <path d="M22 -14q42 14 0 28z" fill="#e3b22a"/><circle cx="54" cy="0" r="3.5" fill="#e8a0a8"/>
+      <circle cx="22" cy="-15" r="8" fill="#c49618"/><circle cx="22" cy="15" r="8" fill="#c49618"/><circle cx="22" cy="-15" r="4.5" fill="#e8a0a8"/><circle cx="22" cy="15" r="4.5" fill="#e8a0a8"/>
+      <circle cx="37" cy="-7" r="2.5" fill="#111"/><circle cx="37" cy="7" r="2.5" fill="#111"/>
+      <path d="M-4 -8h3M-2.5 -9.5v3M10 4h3M11.5 2.5v3" stroke="#fff" stroke-width="1.2"/></g>`,
   cooking: `
     <defs><linearGradient id="gcf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ec4b6"/><stop offset="1" stop-color="#1d6f78"/></linearGradient>
     <radialGradient id="gcff" cx=".5" cy=".7" r=".5"><stop offset="0" stop-color="#ffd166" stop-opacity=".95"/><stop offset="1" stop-color="#ff6b5b" stop-opacity="0"/></radialGradient></defs>
@@ -1169,6 +1201,7 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 <script src="Ship%20madness/party-adapter.js"></script>
 <script src="Bonk%20derby/party-adapter.js"></script>
 <script src="Cooking%20Frenzy/party-adapter.js"></script>
+<script src="Rat%20simulator/party-adapter.js"></script>
 <script src="party.js"></script>
 <!-- File share (left panel): sends files over the party connection, see files.js -->
 <script src="files.js"></script>
