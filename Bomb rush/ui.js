@@ -1,6 +1,7 @@
 // Menus, settings and the workbench blueprint. Everything here is plain HTML styled in index.html.
 import { PARTS, PART_KEYS, BOMBS, BOMB_KEYS, TIERS, TOOLS, TOOL_KEYS, needsText } from './recipes.js';
 import { GFX_PRESETS } from './settings.js';
+import { levelOf, MAX_LEVEL, TITLES, HATS, HAT_KEYS, PERKS, PERK_KEYS, perkSlots, SECOND_SLOT, fixProfile } from './profile.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -76,6 +77,8 @@ const ROWS = {
     { label: 'Invert mouse Y', type: 'toggle', get: s => s.invert, set: (s, v) => { s.invert = v; } },
     { label: 'Camera', type: 'select', options: [['fp', 'First person'], ['tp', 'Third person']], get: s => s.view, set: (s, v) => { s.view = v; } },
     { label: 'Music volume', type: 'range', min: 0, max: 1, step: 0.05, get: s => s.musicVol, set: (s, v) => { s.musicVol = +v; }, fmt: v => Math.round(v * 100) + '%' },
+    { label: 'Sound volume', type: 'range', min: 0, max: 1, step: 0.05, get: s => s.sfxVol, set: (s, v) => { s.sfxVol = +v; }, fmt: v => Math.round(v * 100) + '%' },
+    { label: 'Slow motion when a house falls', type: 'toggle', get: s => s.slowmo, set: (s, v) => { s.slowmo = v; } },
   ],
   gfx: [
     { label: 'Quality preset', type: 'select', preset: true, options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra'], ['custom', 'Custom']], get: s => s.gfx.preset, set: (s, v) => { if (GFX_PRESETS[v]) Object.assign(s.gfx, GFX_PRESETS[v]); s.gfx.preset = v; } },
@@ -94,8 +97,8 @@ const ROWS = {
 };
 const CONTROLS = [
   ['WASD', 'Move'], ['Mouse', 'Look'], ['Space', 'Jump'], ['Hold left click', 'Charge a throw, release to throw'],
-  ['E', 'Pick up · open the blueprint at your workbench · take a bomb'], ['Hold E', 'Steal · enter the nuke code'],
-  ['Q', 'Drop'], ['F / right click', 'Punch'], ['V', 'First / third person'], ['Esc', 'Pause'],
+  ['E', 'Pick up · open the blueprint at your workbench · take a bomb · push or let go of a cart'], ['Hold E', 'Steal · enter the nuke code · dig through a dumpster'],
+  ['Q', 'Drop (at a cart: put your part in, or let go)'], ['F / right click', 'Punch'], ['V', 'First / third person'], ['Esc', 'Pause'],
   ['G (or click with empty hands)', 'Set off your remote bombs'], ['Hold left click with a material', 'Throw it (lands in a house = straight into its storage)'],
   ['Blueprint: 1 2 3 4', 'Add pipe / wires / gunpowder / battery'], ['5 6 7 8 9', 'Add TNT / aluminium / chemicals / clockwork / rocket fuel'], ['Backspace', 'Take the last part back out'],
   ['R', 'Same mix as last time'], ['Enter', 'Build'], ['E or right click', 'Close the blueprint'],
@@ -175,16 +178,58 @@ function renderPlay() {
   for (const b of document.querySelectorAll ? document.querySelectorAll('[data-bots]') : []) b.classList.toggle('on', +b.dataset.bots === s.bots);
   for (const b of document.querySelectorAll ? document.querySelectorAll('[data-min]') : []) b.classList.toggle('on', +b.dataset.min === s.minutes);
   for (const b of document.querySelectorAll ? document.querySelectorAll('[data-mode]') : []) b.classList.toggle('on', b.dataset.mode === s.mode);
+  for (const b of document.querySelectorAll ? document.querySelectorAll('[data-teams]') : []) b.classList.toggle('on', b.dataset.teams === s.teams);
+  for (const b of document.querySelectorAll ? document.querySelectorAll('[data-team]') : []) b.classList.toggle('on', +b.dataset.team === s.team);
+  const tr = $('teamRow'); if (tr) tr.style.display = s.teams === '2v2' ? '' : 'none';
+  const td = $('teamsDesc'); if (td) td.textContent = s.teams === '2v2'
+    ? 'Two houses against two. Your teammate lives closest to you. Bots fill the empty spots; the team with the most points wins.'
+    : 'Everyone for themselves.';
   const md = $('modeDesc'); if (md) md.textContent = s.mode === 'advanced'
     ? 'Advanced: build Repair Kits and Steel Plates on your blueprint to fix and armour your house. Bots do it too.'
     : 'Classic: just bombs. Whatever gets blown up stays blown up.';
 }
+// ---------- Part 9: the demolition licence (level, XP, title, hat, perks) ----------
+function renderProfile() {
+  const box = $('profile'), p = O.profile; if (!box || !p) return;
+  const L = levelOf(p.xp), lvl = L.level, slots = perkSlots(lvl);
+  const chip = (attr, key, label, on, lockLvl) => lockLvl > lvl
+    ? `<button disabled title="Unlocks at level ${lockLvl}">🔒 ${esc(label)} <small>Lv ${lockLvl}</small></button>`
+    : `<button ${attr}="${esc(key)}" class="${on ? 'on' : ''}">${esc(label)}</button>`;
+  const perkDesc = p.perks.length ? p.perks.map(k => `<b>${esc(PERKS[k].name)}:</b> ${esc(PERKS[k].desc)}`).join('<br>') : 'No perk picked.';
+  box.innerHTML = `<div class="licence">
+    <div class="lic-top"><b class="lvl">LV ${lvl}</b><span class="ttl">${esc(p.title)}</span><span class="stamp">BOMB RUSH · LICENSED</span></div>
+    <div class="xpbar"><i style="width:${lvl >= MAX_LEVEL ? 100 : Math.round(L.into / L.need * 100)}%"></i></div>
+    <div class="xptxt">${lvl >= MAX_LEVEL ? `Max level. ${p.xp} XP in total.` : `${L.into} / ${L.need} XP to level ${lvl + 1}. Every brick you knock out is 1 XP.`}</div>
+    <div class="lic-row"><span>Title</span><div class="chips">${TITLES.filter(t => t[0] <= lvl).map(t => chip('data-ptitle', t[1], t[1], p.title === t[1], 0)).join('')}</div></div>
+    <div class="lic-row"><span>Hat</span><div class="chips">${HAT_KEYS.map(k => chip('data-phat', k, HATS[k].name, p.hat === k, HATS[k].lvl)).join('')}</div></div>
+    <div class="lic-row"><span>Perk (${slots} slot${slots > 1 ? 's' : ''}${slots < 2 ? `, a 2nd at level ${SECOND_SLOT}` : ''})</span><div class="chips">${PERK_KEYS.map(k => chip('data-pperk', k, PERKS[k].name, p.perks.includes(k), PERKS[k].lvl)).join('')}</div>
+      <p class="perkdesc">${perkDesc}</p></div>
+  </div>`;
+}
+function profileClick(e) {
+  const t = e.target && e.target.closest ? e.target.closest('button') : null, p = O.profile;
+  if (!t || t.disabled || !p) return;
+  if (t.dataset.ptitle) p.title = t.dataset.ptitle;
+  else if (t.dataset.phat) p.hat = t.dataset.phat;
+  else if (t.dataset.pperk) {
+    const k = t.dataset.pperk;
+    if (p.perks.includes(k)) p.perks = p.perks.filter(x => x !== k);
+    else { p.perks.push(k); while (p.perks.length > perkSlots(levelOf(p.xp).level)) p.perks.shift(); }   // full: the oldest pick goes
+  } else return;
+  fixProfile(p);
+  if (O.onProfile) O.onProfile();
+  renderProfile();
+}
 export function initUI(opts) {
   O = opts;
+  const pr = $('profile'); if (pr && pr.addEventListener) pr.addEventListener('click', profileClick);
+  renderProfile();
   onAll('[data-panel]', 'click', el => openPanel(el.dataset.panel));
   onAll('[data-bots]', 'click', el => { O.settings.bots = +el.dataset.bots; O.save(); renderPlay(); });
   onAll('[data-min]', 'click', el => { O.settings.minutes = +el.dataset.min; O.save(); renderPlay(); });
-  onAll('[data-mode]', 'click', el => { O.settings.mode = el.dataset.mode; O.save(); renderPlay(); });
+  onAll('[data-mode]', 'click', el => { O.settings.mode = el.dataset.mode; O.save(); renderPlay(); if (O.onTeams) O.onTeams(); });
+  onAll('[data-teams]', 'click', el => { O.settings.teams = el.dataset.teams; O.save(); renderPlay(); if (O.onTeams) O.onTeams(); });
+  onAll('[data-team]', 'click', el => { O.settings.team = +el.dataset.team; O.save(); renderPlay(); if (O.onTeams) O.onTeams(); });
   onAll('#setTabs [data-tab]', 'click', el => { setTab = el.dataset.tab; renderSettings(); });
   const mc = $('menuCatalog');
   if (mc && mc.addEventListener) mc.addEventListener('click', e => { const t = e.target && e.target.closest ? e.target.closest('[data-bomb]') : null; if (t) { menuSel = menuSel === t.dataset.bomb ? null : t.dataset.bomb; refreshCatalog(); } });
@@ -208,9 +253,10 @@ export function showPause(on) {
   $('pause').style.display = on ? 'flex' : 'none';
   if (!on) $('pauseSettings').classList.remove('open');
 }
-export function showEnd(title, rows) {
+export function showEnd(title, rows, xpHtml = '') {
   $('endTitle').textContent = title;
-  $('endTable').innerHTML = rows.map(r => `<tr><td>${esc(r.name)}</td><td><b>${r.score}</b></td><td>${r.win ? '🏆' : ''}</td></tr>`).join('');
+  $('endTable').innerHTML = rows.map(r => `<tr><td>${esc(r.name)}${r.rank ? ` <span class="rank">${esc(r.rank)}</span>` : ''}</td><td><b>${r.score}</b></td><td>${r.win ? '🏆' : ''}</td></tr>`).join('');
+  const x = $('endXp'); if (x) x.innerHTML = xpHtml;   // (built by game.js from numbers and fixed names only)
   $('end').style.display = 'flex';
 }
 export function setFps(on, n) { const f = $('fps'); f.style.display = on ? 'block' : 'none'; if (on) f.textContent = n + ' fps'; }

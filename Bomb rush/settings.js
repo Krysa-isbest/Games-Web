@@ -9,11 +9,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const num = (v, d) => (Number.isFinite(+v) ? +v : d);
 
 export function loadSettings() {
-  const s = { sens: 1, fov: 80, invert: false, view: 'fp', bots: 3, minutes: 5, mode: 'classic', musicVol: 0.7, gfx: { preset: 'high', ...GFX_PRESETS.high, brightness: 1, fps: false } };
+  const s = { sens: 1, fov: 80, invert: false, view: 'fp', bots: 3, minutes: 5, mode: 'classic', teams: 'ffa', team: 0, musicVol: 0.7, sfxVol: 0.8, slowmo: true, gfx: { preset: 'high', ...GFX_PRESETS.high, brightness: 1, fps: false } };
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem('bombrush.settings') || 'null'); } catch (e) { /* storage blocked */ }
   if (raw && typeof raw === 'object') {
-    for (const k of ['sens', 'fov', 'invert', 'view', 'bots', 'minutes', 'mode', 'musicVol']) if (k in raw) s[k] = raw[k];
+    for (const k of ['sens', 'fov', 'invert', 'view', 'bots', 'minutes', 'mode', 'teams', 'team', 'musicVol', 'sfxVol', 'slowmo']) if (k in raw) s[k] = raw[k];
     if (raw.gfx && typeof raw.gfx === 'object') for (const k in s.gfx) if (k in raw.gfx) s.gfx[k] = raw.gfx[k];
   }
   s.sens = clamp(num(s.sens, 1), 0.2, 3);
@@ -23,7 +23,11 @@ export function loadSettings() {
   s.bots = clamp(Math.round(num(s.bots, 3)), 0, 3);
   s.minutes = [3, 5, 8].includes(+s.minutes) ? +s.minutes : 5;
   if (s.mode !== 'advanced') s.mode = 'classic';
+  if (s.teams !== '2v2') s.teams = 'ffa';
+  s.team = s.team === 1 ? 1 : 0;   // 0 blue, 1 red
   s.musicVol = clamp(num(s.musicVol, 0.7), 0, 1);
+  s.sfxVol = clamp(num(s.sfxVol, 0.8), 0, 1);
+  s.slowmo = s.slowmo !== false;
   const g = s.gfx;
   if (!['low', 'medium', 'high', 'ultra', 'custom'].includes(g.preset)) g.preset = 'high';
   g.scale = clamp(num(g.scale, 1), 0.5, 1.5);

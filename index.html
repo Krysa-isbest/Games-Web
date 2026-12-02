@@ -183,9 +183,46 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
 const GAMES = [
   {
     file: 'Bomb rush/index.html', title: 'Bomb Rush', subtitle: 'Flatten the block', art: 'bombrush',
-    desc: 'A first-person demolition game on one city block. Grab junk off the street (pipes, wires, gunpowder and batteries), blow open stores to spill their stock, and build bombs on the blueprint at your workbench. The mix of 5 materials decides which of 30 bombs you get, from a plain Junk Bomb to rockets, thermite and an earthquake, and the rare ones need rare materials hidden at hazard crates. Every brick of another house you knock out is a point. Walls break brick by brick, roofs cave in, and somewhere a nuke and its code are hidden.',
-    mp: null, mpNote: 'Online with up to 4 players: one hosts a room and friends join with its 5-letter code. Bots fill the empty houses.', lang: 'English', genre: 'Demolition · First person',
+    desc: 'A first-person demolition game on one city block. Grab junk off the street (pipes, wires, gunpowder and batteries), blow open stores to spill their stock, and build bombs on the blueprint at your workbench. The mix of 5 materials decides which of 30 bombs you get, from a plain Junk Bomb to rockets, thermite and an earthquake, and the rare ones need rare materials hidden at hazard crates. Every brick of another house you knock out is a point. Walls break brick by brick, roofs cave in, cars and a mail truck roll down the street, and somewhere a nuke and its code are hidden.',
+    mp: null, mpNote: 'Online with up to 4 players, free for all or 2 vs 2: one hosts a room and friends join with its 5-letter code. Bots fill the empty houses.', lang: 'English', genre: 'Demolition · First person',
     updating: true, changelog: [
+      { version: '0.13', date: '2026-12-02', notes: [
+        'No more freeze after a bomb: blasts, flashes, fires and thermite now share a few lights that never leave the scene. Adding a new light made every material rebuild its shader, offline too.',
+        'Friends no longer get kicked and replaced by a bot after a big blast. Brick changes are now packed into small messages; one message per brick was too big after a collapse, and the error that caused counted as leaving.',
+        'Online updates skip a friend whose connection is clogged instead of piling up behind each other.',
+        'If your connection drops mid-match, the game tries to get you back in for about a minute. Reloading and joining again with the same code also works. You get your house back from the bot, where it left you, with every broken brick in place.'
+      ] },
+      { version: '0.12', date: '2026-12-02', notes: [
+        'Levels: every brick you knock out is 1 XP. 30 levels, about one every match or two at the start.',
+        'Your demolition licence on the Play clipboard shows your level and XP, and is where you pick your title, hat and perk.',
+        '12 titles from Junk Collector to Nuke Whisperer, and 11 hats from a beanie and a hard hat to a viking helmet and a crown.',
+        'Perks (pick 1, a 2nd slot at level 20): Quick hands builds 15% faster, Strong arm throws 10% further, Sticky fingers steals in 0.8 s.',
+        'Online, everyone sees each other\'s hats, levels and titles (lobby, scoreboard, end screen). The end screen shows the XP you got and what you unlocked.'
+      ] },
+      { version: '0.11', date: '2026-12-02', notes: [
+        'Sounds! Explosions (bigger bombs boom deeper and longer), breaking bricks and glass, buildings rumbling down, throws, punches, footsteps, car horns, crashes, dumpsters, parcels, ticking time bombs, beeping mines, fire, the overtime siren and a jingle when the match ends. Far-away sounds are quieter and duller, and you hear which side they come from.',
+        'Sound volume slider in Settings. You can swap in your own sound files (see sounds/README.txt).',
+        'Slow motion: when a house comes down, the game slows to a quarter for a second and the sound goes muffled (offline; online only the sound dulls). It can be turned off in Settings.',
+        'Ragdolls: anyone blown away by a bomb or hit by a car or a cart tips over the way they fly, lies flat while dazed, then gets back up. In first person your view tips over and drops to the ground.'
+      ] },
+      { version: '0.10', date: '2026-12-02', notes: [
+        'Shopping carts: one stands outside every other store. Press E to push it (you can still hold one thing).',
+        'Roll a cart over junk on the street and it scoops it up, 4 parts at most. Q puts the part in your hands into the basket, and a material thrown into the basket lands in it.',
+        'Push the cart into your house and it unloads into your storage by itself.',
+        'Run someone over with a cart and they fall and drop what they hold. Neighbours fall over too.',
+        'A bomb or a car tips the cart over and all its parts spill onto the street. A punch knocks you off the cart, so anyone can take it.',
+        'Bots use carts too: they fill one up with nearby junk and push it home.',
+        'The overtime music plays once (58 seconds) instead of looping.'
+      ] },
+      { version: '0.9', date: '2026-12-02', notes: [
+        'The living street: cars drive the loop road in both directions. They slow down for people but knock you flat if you step out in front, and a bomb flips them into smoking wrecks that get cleared away later.',
+        'The mail truck stops about once a minute and drops a parcel. Press E on it or blow it up and it bursts into parts, sometimes a rare one.',
+        'Six neighbours walk the sidewalks, panic at blasts and fall over. Some carry a part you can punch out of their hands.',
+        'Dumpsters: hold E to dig through one for a part (sometimes rare, sometimes nothing). They slowly fill up again.',
+        '2 vs 2: pick Free for all or 2 vs 2 on the Play clipboard, then Blue or Red. Your teammate gets the house nearest yours, and houses and shirts take the team colours. Teammates walk through each other\'s doors, can\'t punch or rob each other, and win together. The online lobby shows who picked which team.',
+        'Smarter bots: they go after the leader and weak houses, dodge bombs about to land, chase people robbing their house, throw big bombs from a safe distance, aim flashbangs and stink bombs at people, and go for parcels, dumpsters and the launch code.',
+        'The empty first-person hand no longer has a twisted wrist.'
+      ] },
       { version: '0.8', date: '2026-12-01', notes: [
         'Online play: host a room on the Play clipboard and friends join with the 5-letter code (up to 4 players). Bots fill the empty houses.',
         'The host runs the match. Everyone sees the same map, bricks, bombs, items and scores. An online match does not pause.',

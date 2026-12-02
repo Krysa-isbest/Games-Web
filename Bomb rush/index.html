@@ -84,6 +84,28 @@
   .smallbtn{font-family:var(--marker);font-size:16px;background:var(--tape);border:0;padding:4px 12px;color:var(--ink)}
   .smallbtn:disabled,.bigbtn:disabled{opacity:.55;cursor:default}
   #netStatus{margin:6px 0 2px;font-size:18px;min-height:1em}
+  .tchip.tblue.on{background:#3b82f6;color:#fff}.tchip.tred.on{background:#ef4444;color:#fff}
+  /* Part 9: the demolition licence (your level card) */
+  .licence{position:relative;background:#f4e7b8;border:2px solid #6b5a2a;border-radius:6px;padding:10px 12px 10px;transform:rotate(-0.6deg);box-shadow:2px 3px 0 rgba(0,0,0,.25)}
+  .licence::before{content:"";position:absolute;top:-9px;left:24px;width:64px;height:18px;background:var(--tape);opacity:.85;transform:rotate(-4deg)}
+  .licence .lic-top{display:flex;align-items:baseline;gap:10px;font-family:var(--marker)}
+  .licence .lvl{font-size:30px;color:#b8331f;border:3px solid #b8331f;border-radius:50%;padding:0 8px;transform:rotate(-8deg)}
+  .licence .ttl{font-size:22px}
+  .licence .stamp{margin-left:auto;font-size:14px;letter-spacing:2px;color:#6b5a2a}
+  .licence .xpbar{height:12px;border:2px solid #6b5a2a;margin:8px 0 2px;background:repeating-linear-gradient(45deg,#e8d898 0 6px,#efe2a8 6px 12px)}
+  .licence .xpbar i{display:block;height:100%;background:repeating-linear-gradient(45deg,#e0a020 0 6px,#2a2a2a 6px 12px)}
+  .licence .xptxt{font-size:17px;opacity:.8}
+  .licence .lic-row{margin-top:8px}
+  .licence .lic-row>span{display:block;font-family:var(--marker);font-size:15px;margin-bottom:4px}
+  .licence .chips button{font-size:15px;padding:2px 9px}
+  .licence .chips button:disabled{opacity:.4;border-style:dashed;cursor:default}
+  .licence .perkdesc{margin:4px 0 0;font-size:17px}
+  #scores small{opacity:.7;font-size:.75em;margin-left:4px}
+  #endTable .rank{font-size:.8em;opacity:.75}
+  #endXp{margin:10px 0 0 30px;font-family:var(--marker);font-size:20px}
+  #endXp .up{color:#b8331f}
+  #scores .team{font-family:var(--marker);border-top:2px solid currentColor;margin-top:4px;padding-top:2px}
+  #scores .mate{padding-left:12px;opacity:.9}
   #netPlayers{display:flex;gap:12px;flex-wrap:wrap;font-family:var(--marker);font-size:17px}
   .bigbtn{display:block;margin:22px auto 4px;font-family:var(--stencil);font-size:30px;letter-spacing:2px;background:var(--red);color:#fff;border:0;padding:12px 30px;transform:rotate(-1.5deg);box-shadow:5px 5px 0 var(--ink)}
   .bigbtn:hover{transform:rotate(-1.5deg) scale(1.04)}
@@ -273,8 +295,12 @@
   <div class="mright">
     <div class="clip" data-name="play">
       <h2>Match setup</h2>
+      <div class="field"><span>Your demolition licence</span><div id="profile"></div></div>
       <div class="field"><span>Bots</span><div class="chips"><button data-bots="0">none</button><button data-bots="1">1</button><button data-bots="2">2</button><button data-bots="3">3</button></div></div>
       <div class="field"><span>Match length</span><div class="chips"><button data-min="3">3 min</button><button data-min="5">5 min</button><button data-min="8">8 min</button></div></div>
+      <div class="field"><span>Teams</span><div class="chips"><button data-teams="ffa">Free for all</button><button data-teams="2v2">2 vs 2</button></div>
+        <div class="chips" id="teamRow" style="margin-top:6px"><button data-team="0" class="tchip tblue">Blue team</button><button data-team="1" class="tchip tred">Red team</button></div>
+        <p id="teamsDesc" style="margin:6px 0 0;font-size:19px"></p></div>
       <div class="field"><span>Mode</span><div class="chips"><button data-mode="classic">Classic</button><button data-mode="advanced">Advanced</button></div><p id="modeDesc" style="margin:6px 0 0;font-size:19px"></p></div>
       <div class="field"><span>Map</span>
         <div class="seedrow">#<b id="seed"></b> <button class="smallbtn" id="newMap">new map</button> <input id="seedIn" placeholder="map number" inputmode="numeric"> <button class="smallbtn" id="useSeed">use</button></div>
@@ -333,6 +359,7 @@
 <div class="overlay" id="end"><div class="clip">
   <h2 id="endTitle"></h2>
   <table id="endTable"></table>
+  <div id="endXp"></div>
   <div class="pbtns"><button class="tape zig" id="endMenu" style="--r:-1deg">BACK TO MENU</button></div>
 </div></div>
 

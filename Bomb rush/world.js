@@ -80,7 +80,7 @@ export function solidAt(i, j, k, c) {
   if (j < 0) return false;
   const b = grid.get(ck(i, j, k));
   if (!b || !b.alive) return false;
-  if (b.isDoor && c && c.house === b.bld) return false; // owners walk through their own door
+  if (b.isDoor && c && (c.house === b.bld || (c.team !== undefined && b.bld.owner && b.bld.owner.team === c.team))) return false; // owners (and teammates) walk through the door
   return true;
 }
 export function solidW(x, y, z, c) { return solidAt(cell(x), cell(y), cell(z), c); }

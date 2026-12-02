@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { grid, ck, cell, CS, solidAt, solidW, brickCenter, hideBlock, recolorBlock, eachCollider, colliderTop, addCollider, restoreBrick as restoreBrick0, plateBrick as plateBrick0, dentBrick as dentBrick0, bricks } from './world.js';
 import { labelTex } from './textures.js';
-import { net, hostRoom, joinRoom, send as netSend, broadcast, sendTo } from './net.js';
+import { net, hostRoom, joinRoom, send as netSend, broadcast, broadcastLossy, sendTo, pushLobby, MAX_MSG } from './net.js';
+import { initStreet } from './street.js';
+import { initCarts } from './carts.js';
+import { initSound } from './sound.js';
+import { loadProfile, saveProfile, publicOf, cleanPublic, levelOf, unlocksBetween, hatMesh, HAT_KEYS } from './profile.js';
 import { buildMap, MAPX, MAPZ, clearLine, findPath } from './map.js';
 import { initDebris, updateDebris, shatter, launchChunk, spawnDust, dropMesh, setDebrisLevel, debrisCfg } from './debris.js';
 import { loadSettings, saveSettings as storeSettings } from './settings.js';
-import { PARTS, PART_KEYS, COMMON_PARTS, BOMBS, ROCKETS, TOOLS, TOOL_KEYS, canBuild, needsText, skyBomb, bombFor, mixOf, emptyParts, chooseMix, randomPart, loadKnown, saveKnown } from './recipes.js';
+import { PARTS, PART_KEYS, COMMON_PARTS, RARE_PARTS, BOMBS, ROCKETS, TOOLS, TOOL_KEYS, canBuild, needsText, skyBomb, bombFor, mixOf, emptyParts, chooseMix, randomPart, loadKnown, saveKnown } from './recipes.js';
 import { initUI, showMenu, showPause, showEnd, setFps, bpOpen, bpClose, bpMove, bpClick, bpRender, partIcon, refreshCatalog, refreshSettings } from './ui.js';
 
-const VERSION = 'v0.8 · Online: play with friends';
+const VERSION = 'v0.13 · Online fixes';
 
 // ---------- Online play: who runs what ----------
 // The host's browser runs the whole match; joined friends move themselves and mirror everything else.
@@ -27,9 +31,15 @@ const EYE = 1.45, HEIGHT = 1.75, RAD = 0.42, REACH = 2.6, JUMP_V = 7.2;
 const STEP = 0.55;   // you walk up anything this high without jumping (sidewalks, half-brick rubble)
 const SPAN = 10;     // a brick can hang on its neighbours this many bricks (5 m) sideways before it falls
 const CHARGE_TIME = 0.9, THROW_V_MIN = 8, THROW_V_MAX = 21, MOUSE_K = 0.0022, TP_DIST = 3.4;
-const BENCH_REACH = 2.1;
+const BENCH_REACH = 2.1, DUMP_TIME = 1.1;
 const COLORS = [0x3b82f6, 0xef4444, 0x22c55e, 0xeab308];
 const NAMES = ['You', 'Rusty', 'Boomer', 'Fuse'];
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+// 2 vs 2: each team has two shades of its colour
+const TEAM_COLORS = [[0x3b82f6, 0x38bdf8], [0xef4444, 0xf97316]], TEAM_NAMES = ['Blue', 'Red'];
+let teamOf = null;   // null = free for all; else the team (0 blue, 1 red) of each house slot
+const isMate = (a, b) => !!a && !!b && a !== b && a.team === b.team;
+const friendlyHouse = (c, h) => !!h.owner && h.owner.team === c.team;   // your own house or your teammate's
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let MATCH_TIME = 300;
 
@@ -42,6 +52,44 @@ if (!(seed >= 0)) seed = Math.floor(Math.random() * 1e6);
 const settings = loadSettings();
 const saveSettings = () => storeSettings(settings);
 const known = loadKnown();
+
+// ---------- Part 8: sounds (sound.js makes them all; the first click or key press switches sound on) ----------
+const S = initSound(() => settings.sfxVol);
+const sfx = (name, pos = null, opts) => S.play(name, pos, opts);
+addEventListener('pointerdown', () => S.unlock());
+addEventListener('keydown', () => S.unlock());
+let fallN = 0, lastStep = 0, slowT = 0;
+const fallAt = { x: 0, y: 0, z: 0 };
+// slow motion for a moment when a house comes down (offline only: online, time can't slow for one player)
+function slowMo() { if (settings.slowmo) slowT = 1.9; }
+
+// ---------- Part 9: your level, title, hat and perks (profile.js) ----------
+const profile = loadProfile();
+let xpGiven = false;
+const hasPerk = (c, k) => !!(c && c.prof && c.prof.perks.includes(k));
+const craftTime = c => CRAFT_TIME * (hasPerk(c, 'quick') ? 0.85 : 1);    // Quick hands
+const stealTime = c => STEAL_TIME * (hasPerk(c, 'sticky') ? 0.8 : 1);    // Sticky fingers
+const rankOf = c => (!c.prof ? '' : c.prof.lvl ? `Lv ${c.prof.lvl} ${c.prof.title}` : 'Bot');
+// a bot wears one of the first few hats, picked by its house
+const botProf = i => ({ lvl: 0, title: 'Bot', hat: HAT_KEYS[(i * 2 + seed) % 6], perks: [] });
+function setProf(c, prof) { c.prof = prof; attachHat(c); }
+function attachHat(c) {
+  if (c.hatMesh && c.hatMesh.parent) c.hatMesh.parent.remove(c.hatMesh);
+  c.hatMesh = c.prof ? hatMesh(c.prof.hat) : null;
+  if (!c.hatMesh) return;
+  const head = c.model ? c.model.getObjectByName('Head') : null;
+  if (head) { c.hatMesh.position.set(0, 0.3, 0.01); head.add(c.hatMesh); }   // the head bone sits ~0.35 below the top of the hair
+  else { c.hatMesh.position.set(0, 1.62, 0); c.g.add(c.hatMesh); }          // the simple bean body
+  c.hatMesh.visible = !c.ghost;
+}
+// you changed hat, title or perk on your licence: save it, and tell your room (before the start)
+function profileChanged() {
+  saveProfile(profile);
+  net.prof = publicOf(profile);
+  if (net.role === 'host' && !net.started && net.players[0]) { net.players[0].prof = net.prof; pushLobby(); lobbyPlayers(net.players); }
+  else if (net.role === 'client' && !net.started) netSend({ t: 'prof', prof: net.prof });
+}
+net.prof = publicOf(profile);
 
 // ---------- Renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: settings.gfx.aa });
@@ -147,7 +195,7 @@ function compactGroup(key, build) {
     compactCache.set(key, proto);
   }
   const out = new THREE.Group();
-  for (const p of proto) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = true; if (p.mat === MAT.glow) m.name = 'light'; out.add(m); }
+  for (const p of proto) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = p.mat.depthWrite !== false; if (p.mat === MAT.glow) m.name = 'light'; out.add(m); }   // (see-through beams cast no shadow)
   return out;
 }
 // Junk parts: each has its own shape and colour so you can tell them apart from far away.
@@ -317,8 +365,19 @@ function nukeMesh() {
     return g;
   });
 }
+// the mail truck's parcel: a taped cardboard box with a light beam so everyone can see where it fell
+const beamMat = new THREE.MeshBasicMaterial({ color: 0xffd23a, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+function parcelMesh() {
+  return compactGroup('parcel', () => {
+    const g = new THREE.Group(), card = new THREE.MeshLambertMaterial({ color: 0xb08850 }), tape = new THREE.MeshLambertMaterial({ color: 0xd8c090 });
+    g.add(box(0.62, 0.44, 0.5, card), box(0.64, 0.02, 0.12, tape, 0, 0.225, 0), box(0.12, 0.02, 0.52, tape, 0, 0.226, 0), box(0.64, 0.12, 0.02, MAT.red, 0, 0, 0.251));
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 9, 10, 1, true), beamMat); beam.position.y = 4.5; beam.castShadow = false; g.add(beam);
+    return g;
+  });
+}
 function itemMesh(type, kind) {
   if (type === 'part') return partMesh(kind);
+  if (type === 'parcel') return parcelMesh();
   if (type === 'bomb') return bombMesh(kind);
   if (type === 'tool') return toolMesh(kind);
   if (type === 'nuke') return nukeMesh();
@@ -327,7 +386,7 @@ function itemMesh(type, kind) {
 const itemOff = (type, kind) => offOf(type, kind);
 const bombOff = kind => offOf('bomb', kind);
 const PART_OFF = new Proxy({}, { get: (t, k) => offOf('part', k) });
-const itemName = (type, kind) => (type === 'part' ? PARTS[kind].name : type === 'bomb' ? BOMBS[kind].name : type === 'tool' ? TOOLS[kind].name : type === 'nuke' ? 'armed nuke' : 'strange code');
+const itemName = (type, kind) => (type === 'part' ? PARTS[kind].name : type === 'bomb' ? BOMBS[kind].name : type === 'tool' ? TOOLS[kind].name : type === 'nuke' ? 'armed nuke' : type === 'parcel' ? 'mail parcel' : 'strange code');
 
 // ---------- The city block ----------
 const MAPD = buildMap(seed, scene, { colors: COLORS, names: NAMES });
@@ -363,6 +422,26 @@ function spawnItem(type, x, z, vel, y = 0.3, kind = null) {
   items.push(it); return it;
 }
 function removeItem(it) { scene.remove(it.m); const k = items.indexOf(it); if (k >= 0) items.splice(k, 1); }
+// picking something up off the ground (a parcel rips open instead)
+function takeItem(c, it) {
+  if (it === lookedItem) setLooked(null);
+  if (it.type === 'parcel') { openParcel(it, c); return; }
+  give(c, it.type, it.kind); removeItem(it);
+  if (it.type === 'code') tell(c, 'You found a strange code… somewhere there must be a nuke.');
+}
+// the mail truck's parcel bursts and its parts fly out for anyone to grab
+function openParcel(it, c) {
+  const kinds = String(it.kind || '').split('.').filter(k => PARTS[k]), p = it.pos.clone();
+  sfx('rip', p);
+  if (it === lookedItem) setLooked(null);
+  removeItem(it);
+  kinds.forEach((k, n) => {
+    const a = n / kinds.length * Math.PI * 2 + Math.random();
+    spawnItem('part', p.x, p.z, new THREE.Vector3(Math.cos(a) * 2.6, 5 + Math.random() * 2, Math.sin(a) * 2.6), p.y + 0.4, k);
+  });
+  spawnDust(p.x, p.y + 0.3, p.z, 0.4, 1.4, smokeCol.set(0xc8b090), 0.8, 0, 1, 0, 0.6);
+  if (c) say(`${c.name} ripped open the parcel!`);
+}
 // what you have stored at home, laid out on the floor: parts on the left, bombs on the right
 function refreshPile(h) {
   if (h.pile) scene.remove(h.pile);
@@ -407,7 +486,7 @@ function makeChar(i, isBot) {
   g.position.copy(h.doorIn); scene.add(g);
   const c = {
     i, name: NAMES[i], g, body, mat, pos: g.position, vel: new THREE.Vector3(), vy: 0, onGround: true, moving: false, landed: 0,
-    isBot, house: h, held: null, heldKind: null, heldMesh: null, ghost: false, score: 0, face: 0, stealT: 0, nukeT: 0, punchCD: 0, stun: 0, bob: 0, charge: -1,
+    isBot, house: h, team: teamOf ? teamOf[i] : i, held: null, heldKind: null, heldMesh: null, ghost: false, score: 0, face: 0, stealT: 0, nukeT: 0, punchCD: 0, stun: 0, bob: 0, charge: -1,
     ai: { target: null, ap: null, apT: 0, wander: null, wanderT: 0, last: g.position.clone(), stuckT: 0, side: 0, sideDir: 1, throwCD: 0,
       path: null, pathTo: null, repath: 0, wp: null, routeT: 0, lastDest: null, item: null, itemT: 0, skip: new Map() },
   };
@@ -415,6 +494,7 @@ function makeChar(i, isBot) {
   h.owner = c;
   chars.push(c);
   attachModel(c);   // the Blender model, if it has loaded already
+  if (isBot) setProf(c, botProf(i));
   return c;
 }
 function give(c, type, kind = null) {
@@ -423,6 +503,7 @@ function give(c, type, kind = null) {
   if (type === 'nuke') c.heldMesh.scale.setScalar(0.6);
   placeHeld(c);
   oneShot(c, 'PickUp', 0.3);
+  if (c === chars[0]) sfx('pickup');
 }
 // in the right hand when the character model is loaded, otherwise in front of the simple body
 function placeHeld(c) {
@@ -442,8 +523,12 @@ async function loadCharacter() {
     skel = SU;
     new GLTFLoader().loadAsync('fparms.glb').then(g => { fpModel = g; fitFPArm(vm.hand); fitFPArm(vm.lhand); })
       .catch(e => console.warn('Bomb Rush: first-person arms not loaded, using box arms.', e));
+    // traffic and dumpsters from the Blender chat (box stand-ins until they arrive)
+    new GLTFLoader().loadAsync('cars.glb').then(g => street.setCarModel(g)).catch(e => console.warn('Bomb Rush: cars.glb not loaded, using box cars.', e));
+    new GLTFLoader().loadAsync('props.glb').then(g => street.setProps(g)).catch(e => console.warn('Bomb Rush: props.glb not loaded, using box dumpsters.', e));
     charModel = await new GLTFLoader().loadAsync('character.glb');
     for (const c of chars) attachModel(c);
+    street.charModelReady();
   } catch (e) { console.warn('Bomb Rush: character model not loaded, using simple bodies.', e); }
 }
 const LOOPED = new Set(['Idle', 'Walk', 'Run', 'CarryIdle', 'CarryRun', 'Fall', 'Stunned', 'Ghost', 'Interact', 'ThrowCharge', 'Cheer']);
@@ -455,7 +540,7 @@ function attachModel(c) {
     if (!o.isMesh) return;
     o.castShadow = true; o.frustumCulled = false;
     o.material = o.material.clone(); o.material.transparent = true;
-    if (o.material.name === 'Body') o.material.color.set(COLORS[c.i]);   // the shirt is your colour
+    if (o.material.name === 'Body') o.material.color.set(c.shirt ?? COLORS[c.i]);   // the shirt is your colour (neighbours wear their own)
     o.material.userData.base = o.material.color.clone();
     c.mats.push(o.material);
   });
@@ -474,6 +559,7 @@ function attachModel(c) {
   c.g.add(root);
   c.anim = null; c.cur = null;
   placeHeld(c);
+  if (c.prof) attachHat(c);   // the hat moves onto the model's head
   if (c.ghost) ghostLook(c);
 }
 function setOpacity(c, o) {
@@ -481,6 +567,7 @@ function setOpacity(c, o) {
   else { c.mat.opacity = o; c.mat.depthWrite = o > 0.99; }
 }
 function ghostLook(c) {
+  if (c.hatMesh) c.hatMesh.visible = false;
   if (c.mats) for (const m of c.mats) { m.color.set(0xdde4ff); m.opacity = 0.3; m.depthWrite = false; }
   else { c.mat.opacity = 0.3; c.mat.color.set(0xdde4ff); c.mat.depthWrite = false; }
 }
@@ -494,28 +581,87 @@ function playAnim(c, name) {
   c.cur = next; c.anim = name;
 }
 function animChar(c, dt) {
-  if (!c.mixer) return;
+  if (!c.mixer) { if (c.ragT !== undefined) updateRag(c, dt); return; }
   let want = null;
   if (c.oneShotT > 0) { c.oneShotT -= dt; want = c.oneShot; }
   if (!want) {
     if (c.cheer) want = 'Cheer';
     else if (c.ghost) want = 'Ghost';
+    else if (c.ragT > 0) want = 'Fall';   // knocked down: limbs flailing
     else if (c.stun > 0.25) want = 'Stunned';
     else if (c.charge >= 0) want = 'ThrowCharge';
     else if (!c.onGround && c.vy > 0.5) want = 'Jump';
     else if (!c.onGround && c.vy < -2.5) want = 'Fall';
     else if (c === chars[0] && bp.open) want = 'Interact';
-    else if (c.moving) want = c.held ? 'CarryRun' : 'Run';
+    else if (c.moving) want = c.held ? 'CarryRun' : c.walking ? 'Walk' : 'Run';
     else want = c.held ? 'CarryIdle' : 'Idle';
   }
   playAnim(c, want);
   if (c.cur && (want === 'Run' || want === 'CarryRun')) c.cur.timeScale = c.held ? 0.85 : 1;
   c.model.position.y = c.ghost ? 0.35 + Math.sin(c.bob) * 0.1 : 0;   // ghosts float
+  if (c.ragT !== undefined) updateRag(c, dt);
   c.mixer.update(dt);
 }
 loadCharacter();
+
+// ---------- Part 5: the living street (traffic, the mail truck, neighbours, dumpsters; see street.js) ----------
+function tell(c, t) { if (c === chars[0]) showToast(t); else if (c && c.remote) sendTo(c.i, { t: 'm', text: t }); }
+const street = initStreet({
+  scene, chars, items, MAPX, MAPZ, dumpsters: MAPD.dumpsters,
+  spawnItem, give, clearHeld, collide, animChar, attachModel, say, tell, sfx,
+  randomPart, commonPart: () => COMMON_PARTS[Math.floor(Math.random() * COMMON_PARTS.length)], rarePart: () => RARE_PARTS[Math.floor(Math.random() * RARE_PARTS.length)],
+  partName: k => PARTS[k].name, isClient: () => CL(), clock: () => clock,
+  dust: (x, y, z, s0, s1, col, life) => spawnDust(x, y, z, s0, s1, smokeCol.set(col), life, 0, 0.8, 0, 0.7),
+  shake: (a, p) => { const me = chars[0]; shake = Math.min(2, shake + a * Math.max(0.1, 1 - (me ? me.pos.distanceTo(p) : 0) / 40)); },
+  knock: knockChar,
+});
+// hit by a car or a cart: drop everything, fly, see stars
+function knockChar(c, vx, vz, vy, stun, msg) {
+  dropHeld(c, true); c.charge = -1;
+  c.vel.x += vx; c.vel.z += vz; c.vy = Math.max(c.vy, vy); c.stun = Math.max(c.stun, stun);
+  oneShot(c, 'Hit', 0.45); startRag(c, vx, vz, stun + 0.35); sfx('oof', c.pos); sfx('thud', c.pos);
+  if (c === chars[0]) { hurt(0.9); toast(msg); } else tell(c, msg);
+}
+// ---------- Part 8: knock-down ragdolls ----------
+// Whoever gets blown away or run over tips over the way they fly, lies there while stunned, then gets up.
+function startRag(c, dx, dz, t) {
+  if (c.ghost) return;
+  const l = Math.hypot(dx, dz);
+  if (l < 1e-3) { dx = -Math.sin(c.face); dz = -Math.cos(c.face); } else { dx /= l; dz /= l; }
+  const cs = Math.cos(c.face), sn = Math.sin(c.face);   // the fall direction in the character's own frame
+  c.ragLx = dx * cs - dz * sn; c.ragLz = dx * sn + dz * cs;
+  c.ragT = Math.max(c.ragT || 0, t);
+}
+function updateRag(c, dt) {
+  if (c.ragT > 0) c.ragT -= dt;
+  const want = c.ragT > 0 && !c.ghost, lie = c.ragLie || 0;
+  if (!want && !lie) return;
+  c.ragLie = want ? Math.min(1, lie + dt * (c.onGround ? 7 : 3.5)) : Math.max(0, lie - dt * 4);
+  const a = c.ragLie * Math.PI / 2, o = c.model || c.body;
+  if (!o) return;
+  o.rotation.x = a * c.ragLz; o.rotation.z = -a * c.ragLx;
+  if (c.model) c.model.position.y += c.ragLie * 0.16;
+  else c.body.position.y = 0.8 - c.ragLie * 0.4;
+}
+// ---------- Part 7: shopping carts (see carts.js) ----------
+let cartLock = 0;   // online: when you let go, the host's updates may still say you push it for a moment
+const carts = initCarts({
+  scene, chars, items, stores, RAD, spawnItem, removeItem, clearHeld, refreshPile, inside, tell, say, isMate, sfx,
+  partMesh, partOff: k => offOf('part', k), isClient: () => CL(), clock: () => clock,
+  collide, collideCart, floorAt: (x, y, z) => surfaceBelow(x, y + 0.3, z), reachable: (c, it) => itemReachable(c, it),
+  knock: knockChar, vehicles: () => street.vehicles, npcs: () => street.npcs, knockNpc: (n, vx, vz, t) => street.knockNpc(n, vx, vz, t),
+});
+function grabCart(c, cart) {
+  if (CL()) netSend({ t: 'a', a: 'cart', i: cart.i });
+  else if (carts.grab(c, cart) && c === chars[0] && !settings.cartTip) { settings.cartTip = 1; toast('🛒 Roll over junk to scoop it up (4 parts). Push the cart into your house to unload it.'); }
+}
+function releaseCart(c) {
+  if (CL()) { netSend({ t: 'a', a: 'cartoff' }); carts.release(c); cartLock = clock + 0.6; }
+  else carts.release(c, 1.5);
+}
 // force: even the armed nuke (only when its carrier becomes a ghost)
 function dropHeld(c, fling, force = false) {
+  if (fling && c.cart && !CL()) carts.release(c, 2);   // knocked off the cart too
   if (!c.held) return;
   if (c.held === 'nuke' && !force) return;   // no going back: the armed nuke can't be dropped or knocked loose
   const t = c.held, k = c.heldKind; clearHeld(c);
@@ -551,14 +697,28 @@ function floorAt(c) {
 function headBump(c) {
   return solidW(c.pos.x, c.pos.y + HEIGHT, c.pos.z, c);
 }
-function pushOut(c, x0, x1, z0, z1) {
+function pushOut(c, x0, x1, z0, z1, R = RAD) {
   const nx = clamp(c.pos.x, x0, x1), nz = clamp(c.pos.z, z0, z1);
   const dx = c.pos.x - nx, dz = c.pos.z - nz, d = Math.hypot(dx, dz);
-  if (d >= RAD) return;
+  if (d >= R) return;
   if (d < 1e-4) {   // centre inside the box: leave by the nearest side
     const l = c.pos.x - x0, r = x1 - c.pos.x, b = c.pos.z - z0, t = z1 - c.pos.z, m = Math.min(l, r, b, t);
-    if (m === l) c.pos.x = x0 - RAD; else if (m === r) c.pos.x = x1 + RAD; else if (m === b) c.pos.z = z0 - RAD; else c.pos.z = z1 + RAD;
-  } else { c.pos.x += dx / d * (RAD - d); c.pos.z += dz / d * (RAD - d); }
+    if (m === l) c.pos.x = x0 - R; else if (m === r) c.pos.x = x1 + R; else if (m === b) c.pos.z = z0 - R; else c.pos.z = z1 + R;
+  } else { c.pos.x += dx / d * (R - d); c.pos.z += dz / d * (R - d); }
+}
+// a cart: walls, props and cars push it out like a person, but it is wider and only a metre tall
+function collideCart(c, R) {
+  const feet = c.pos.y, j0 = Math.max(0, cell(feet + STEP)), j1 = Math.min(60, cell(feet + 1.0));
+  const i0 = cell(c.pos.x - R), i1 = cell(c.pos.x + R), k0 = cell(c.pos.z - R), k1 = cell(c.pos.z + R);
+  for (let i = i0; i <= i1; i++)
+    for (let k = k0; k <= k1; k++) {
+      let blocked = false;
+      for (let j = j0; j <= j1 && !blocked; j++) blocked = (j + 1) * CS > feet + STEP && solidAt(i, j, k, c);
+      if (blocked) pushOut(c, i * CS, (i + 1) * CS, k * CS, (k + 1) * CS, R);
+    }
+  eachCollider(c.pos.x - R, c.pos.x + R, c.pos.z - R, c.pos.z + R, col => { if (col.h > feet + STEP) pushOut(c, col.x0, col.x1, col.z0, col.z1, R); });
+  street.pushChar(c);
+  c.pos.x = clamp(c.pos.x, -MAPX + 0.8, MAPX - 0.8); c.pos.z = clamp(c.pos.z, -MAPZ + 0.8, MAPZ - 0.8);
 }
 function collide(c) {
   if (!c.ghost) {
@@ -598,10 +758,13 @@ function destroyBlock(b, origin, attacker, power, falling = false) {
   b.alive = false;
   if (H()) netBr.push(b.id, falling ? 1 : 0, origin ? r2(origin.x) : 0, origin ? r2(origin.y) : 0, origin ? r2(origin.z) : 0, r2(power || 0));
   const bld = b.bld; bld.alive--;
-  if (attacker && bld.kind === 'house') attacker.score += attacker.house === bld ? -1 : 1;
+  if (attacker && bld.kind === 'house') attacker.score += bld.owner && bld.owner.team === attacker.team ? -1 : 1;   // your own (or your teammate's) house costs you
   hideBlock(b);
   if (b.twin && b.twin.alive) { b.twin.alive = false; bld.alive--; }   // thin panels break as one
   brickCenter(b, _bc);
+  if (b.set.glass) sfx('glass', _bc);
+  else if (!falling) sfx('crack', _bc);
+  else { fallN++; fallAt.x = _bc.x; fallAt.y = _bc.y; fallAt.z = _bc.z; }   // falling bricks rumble together (see tick)
   if (b.set.thin) { if (b.rot) _bc.x = b.x; else _bc.z = b.z; }
   if (falling) {
     if (b.wasSteel || !launchChunk(b, _bc, _bv.set((Math.random() - 0.5) * 0.6, -0.5 - Math.random(), (Math.random() - 0.5) * 0.6), 3)) shatter(b, _bc, 0, 0, 0, 0.3);
@@ -675,14 +838,18 @@ function checkHouse(h) {
   if (o) makeGhost(o);
   say(`${NAMES[h.i]}'s house is destroyed!`);
   shake = Math.min(2, shake + 1);
+  sfx('rumble', { x: h.cx, y: 2, z: h.cz }, { size: 3 }); slowMo();
   const standing = houses.filter(x => !x.destroyed && chars.some(c => c.house === x));
-  if (standing.length <= 1 && chars.length > 1) setTimeout(() => endMatch(null), 2500);
+  const teamsLeft = new Set(standing.map(x => x.owner.team));
+  if (teamsLeft.size <= 1 && chars.length > 1 && (!teamOf || new Set(chars.map(c => c.team)).size > 1))
+    setTimeout(() => endMatch(null, null, teamOf && standing.length ? standing[0].owner.team : null), 2500);   // 2 vs 2: the team still standing wins
 }
 function makeGhost(c) {
   dropHeld(c, true, true);   // a ghost can't hold anything, not even an armed nuke (someone else can grab it)
   c.charge = -1;
   c.ghost = true; ghostLook(c);
   if (c === chars[0] && bp.open) closeBlueprint();
+  if (c === chars[0]) sfx('ghost');
   if (c === chars[0]) toast('You are a ghost. Punch (F / right click) carriers to knock items out of their hands.');
 }
 
@@ -696,14 +863,31 @@ const craters = [];
 const sphereGeo = new THREE.SphereGeometry(1, 16, 12);
 const craterGeo = new THREE.CircleGeometry(1, 20);
 const craterMat = new THREE.MeshBasicMaterial({ color: 0x1e1e1e, transparent: true, opacity: 0.55, depthWrite: false });
+const ringGeo = new THREE.RingGeometry(0.8, 1, 32);
+// A few lights that never leave the scene. Adding or removing a light makes three.js rebuild the shader of
+// every material, which froze the game for a moment after every bomb (offline too). Now blasts, flashes,
+// fires and thermite borrow one of these and give it back; when all are busy the oldest one is taken.
+const lightPool = [];
+let lightN = 0;
+for (let n = 0; n < 3; n++) { const l = new THREE.PointLight(0xffffff, 0, 10); l.userData.owner = null; l.userData.n = 0; scene.add(l); lightPool.push(l); }
+function takeLight(color, intensity, dist, owner) {
+  const l = lightPool.find(q => !q.userData.owner) || lightPool.reduce((a, b) => (a.userData.n < b.userData.n ? a : b));
+  l.userData.owner = owner; l.userData.n = ++lightN;
+  l.color.setHex(color); l.intensity = intensity; l.distance = dist;
+  return l;
+}
+const ownsLight = (l, owner) => !!l && l.userData.owner === owner;
+function dropLight(l, owner) { if (ownsLight(l, owner)) { l.userData.owner = null; l.intensity = 0; } }
 function boom(p, R, shock = false) {
   if (H()) netFx.push(['b', r2(p.x), r2(p.y), r2(p.z), R, shock ? 1 : 0]);
+  sfx('boom', p, { size: shock ? 0.6 : R / 2.8 }); if (shock) sfx('zap', p);
   const ball = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: shock ? 0x9fd0ff : 0xffdd77, transparent: true }));
-  ball.position.copy(p); scene.add(ball); fx.push({ m: ball, t: 0, life: 0.45, type: 'ball', R, shock });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: shock ? 0x8fc8ff : 0xffffff, transparent: true, side: THREE.DoubleSide }));
-  ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.16, p.z); scene.add(ring); fx.push({ m: ring, t: 0, life: 0.5, type: 'ring', R: shock ? 4.5 : R });
-  const light = new THREE.PointLight(shock ? 0x66aaff : 0xffaa33, 60, R * 9); light.position.copy(p).setY(p.y + 1.5); scene.add(light);
-  fx.push({ m: light, t: 0, life: 0.4, type: 'light' });
+  ball.position.copy(p); scene.add(ball); fx.push({ m: ball, t: 0, life: 0.45, type: 'ball', R, shock, own: 1 });
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: shock ? 0x8fc8ff : 0xffffff, transparent: true, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.16, p.z); scene.add(ring); fx.push({ m: ring, t: 0, life: 0.5, type: 'ring', R: shock ? 4.5 : R, own: 1 });
+  const fl = { t: 0, life: 0.4, type: 'light' };
+  fl.m = takeLight(shock ? 0x66aaff : 0xffaa33, 60, R * 9, fl); fl.m.position.copy(p).setY(p.y + 1.5);
+  fx.push(fl);
   for (let k = 0; k < 14 + R * 4; k++) {
     const s = new THREE.Mesh(debrisGeo, shock ? zapMat : Math.random() < 0.5 ? fireMat : fire2Mat);
     s.position.copy(p);
@@ -737,10 +921,13 @@ function boom(p, R, shock = false) {
 // flashbang: a huge white light, sparks, no smoke
 function flashBurst(p) {
   if (H()) netFx.push(['f', r2(p.x), r2(p.y), r2(p.z)]);
+  sfx('flash', p);
+  if (chars[0] && chars[0].pos.distanceTo(p) < 12) sfx('ring');   // ears ringing
   const ball = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
-  ball.position.copy(p); scene.add(ball); fx.push({ m: ball, t: 0, life: 0.3, type: 'ball', R: 2.5, shock: true });
-  const light = new THREE.PointLight(0xffffff, 400, 40); light.position.copy(p).setY(p.y + 1); scene.add(light);
-  fx.push({ m: light, t: 0, life: 0.35, type: 'light', I: 400 });
+  ball.position.copy(p); scene.add(ball); fx.push({ m: ball, t: 0, life: 0.3, type: 'ball', R: 2.5, shock: true, own: 1 });
+  const fl = { t: 0, life: 0.35, type: 'light', I: 400 };
+  fl.m = takeLight(0xffffff, 400, 40, fl); fl.m.position.copy(p).setY(p.y + 1);
+  fx.push(fl);
   for (let k = 0; k < 24; k++) {
     const s = new THREE.Mesh(debrisGeo, zapMat); s.position.copy(p); s.scale.setScalar(0.5); scene.add(s);
     fx.push({ m: s, v: new THREE.Vector3(Math.random() - 0.5, Math.random(), Math.random() - 0.5).normalize().multiplyScalar(8 + Math.random() * 8), t: 0, life: 0.5, type: 'spark' });
@@ -750,17 +937,19 @@ function flashBurst(p) {
 const boltMat = new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true });
 function bolt(a, b) {
   if (H()) netFx.push(['z', r2(a.x), r2(a.y), r2(a.z), r2(b.x), r2(b.y), r2(b.z)]);
+  sfx('zap', b);
   const pts = [], n = 8;
   for (let i = 0; i <= n; i++) {
     const t = i / n, j = i === 0 || i === n ? 0 : 0.5;
     pts.push(new THREE.Vector3(a.x + (b.x - a.x) * t + (Math.random() - 0.5) * j, a.y + (b.y - a.y) * t + (Math.random() - 0.5) * j, a.z + (b.z - a.z) * t + (Math.random() - 0.5) * j));
   }
   const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), boltMat.clone());
-  scene.add(l); fx.push({ m: l, t: 0, life: 0.3, type: 'bolt' });
+  scene.add(l); fx.push({ m: l, t: 0, life: 0.3, type: 'bolt', own: 2 });
 }
 // opts: shock (stun 7 m), frag (throw people 6 m), razor (windows within 9 m), flash (no damage, blinds), noBlocks
 function explode(p, owner, R = BOMB_R, opts = {}) {
   if (opts.flash) flashBurst(p); else boom(p, R, opts.shock);
+  if (!opts.flash && !CL()) { street.onBlast(p, R); carts.onBlast(p, R); }   // cars flip, neighbours fall over, carts tip
   const hit = new Set(), scorched = [];
   const RG = opts.razor ? 9 : R * 1.3, RS = R + 1.4;   // glass shatters a bit further out; soot reaches further still
   const RR = opts.noBlocks || opts.flash ? 0 : Math.max(RS, RG);
@@ -784,6 +973,10 @@ function explode(p, owner, R = BOMB_R, opts = {}) {
     b.color.multiplyScalar(f); recolorBlock(b);
   }
   for (const bld of hit) collapse(bld, owner);
+  for (let n = items.length - 1; n >= 0; n--) {   // a blast tears any parcel open
+    const it = items[n];
+    if (it.type === 'parcel' && it.pos.distanceTo(p) < R * 1.6 + 0.8 && !opts.flash) openParcel(it, null);
+  }
   for (const it of items) {
     const d = it.pos.distanceTo(p);
     if (d < R * 2.2) { const dir = it.pos.clone().sub(p).setY(0).normalize(); it.vel.add(dir.multiplyScalar(12 / (d + 1) + 2)); it.vel.y = 6; }
@@ -794,12 +987,12 @@ function explode(p, owner, R = BOMB_R, opts = {}) {
     if (d < R * 1.6 && !opts.flash) {
       dropHeld(c, true); c.charge = -1;
       c.vel.add(c.pos.clone().sub(p).setY(0).normalize().multiplyScalar(14)); c.vy = Math.max(c.vy, 5); c.stun = 0.6;
-      oneShot(c, 'Hit', 0.45);
+      oneShot(c, 'Hit', 0.45); startRag(c, c.pos.x - p.x, c.pos.z - p.z, 0.95); sfx('oof', c.pos);
       if (c === chars[0]) hurt(1);
     }
     if (opts.frag && d < 6) {   // frag: everyone around is thrown back hard
       dropHeld(c, true); c.charge = -1; c.stun = Math.max(c.stun, 0.8);
-      c.vel.add(c.pos.clone().sub(p).setY(0).normalize().multiplyScalar(18 * (1 - d / 7))); c.vy = Math.max(c.vy, 6);
+      c.vel.add(c.pos.clone().sub(p).setY(0).normalize().multiplyScalar(18 * (1 - d / 7))); c.vy = Math.max(c.vy, 6); startRag(c, c.pos.x - p.x, c.pos.z - p.z, 1.15);
       if (c === chars[0]) hurt(0.8);
     }
     if (opts.razor && d < 5) { dropHeld(c, true); c.stun = Math.max(c.stun, 0.6); if (c === chars[0]) hurt(0.6); }
@@ -826,6 +1019,7 @@ function bombHits(p, owner) {
   if (p.y <= 0.35) return true;
   if (Math.abs(p.x) > MAPX || Math.abs(p.z) > MAPZ) return p.y < 4.2;   // boundary wall
   if (solidW(p.x, p.y, p.z, owner)) return true;                        // own bombs pass your own door
+  if (p.y < 2.8 && street.solidAt(p)) return true;                       // cars and the mail truck
   return colliderTop(p.x, p.z) > p.y;
 }
 function charHit(p, owner) {
@@ -838,7 +1032,7 @@ function charHit(p, owner) {
 }
 const ROCKET_V = 26;
 function launchBomb(c, P, v, kind) {
-  clearHeld(c); oneShot(c, 'Throw', 0.4);
+  clearHeld(c); oneShot(c, 'Throw', 0.4); sfx('whoosh', P);
   const m = kind === 'nuke' ? nukeMesh() : bombMesh(kind); m.position.copy(P); scene.add(m);
   const b = { m, v: v.clone(), owner: c, life: 0, t: 0, kind, state: 'fly', bounces: 0, prev: P.clone() };
   if (ROCKETS.has(kind)) {   // rockets fly dead straight at a fixed speed
@@ -875,7 +1069,7 @@ function bounce(b, p) {
   p.copy(b.prev);
   const sx = Math.sign(b.v.x) * 0.4, sz = Math.sign(b.v.z) * 0.4;
   const below = p.y <= 0.5 || solidW(p.x, p.y - 0.35, p.z, b.owner) || colliderTop(p.x, p.z) > p.y - 0.45;
-  if (below && b.v.y < 0) { b.v.y = Math.abs(b.v.y) * 0.62; b.v.x *= 0.85; b.v.z *= 0.85; }
+  if (below && b.v.y < 0) { if (b.v.y < -3) sfx('thud', p, { vol: 0.5 }); b.v.y = Math.abs(b.v.y) * 0.62; b.v.x *= 0.85; b.v.z *= 0.85; }
   else {
     const hx = solidW(p.x + sx, p.y, p.z, b.owner) || colliderTop(p.x + sx, p.z) > p.y;
     const hz = solidW(p.x, p.y, p.z + sz, b.owner) || colliderTop(p.x, p.z + sz) > p.y;
@@ -919,6 +1113,7 @@ function quake(P, owner) {
 // set off all of someone's remote bombs
 function detonateRemotes(owner) {
   let n = 0;
+  if (flying.some(b => b.kind === 'remote' && b.owner === owner && b.state === 'stuck')) sfx('beep', owner.pos);
   for (let k = flying.length - 1; k >= 0; k--) {
     const b = flying[k];
     if (b.kind !== 'remote' || b.owner !== owner || b.state !== 'stuck') continue;
@@ -998,7 +1193,7 @@ function impact(b, p, what, ch) {
       if (ch) { ch.stun = Math.max(ch.stun, 1); dropHeld(ch, true); }
       b.state = 'thermite'; b.dir = dirH; b.fuse = 3.2; b.burnT = 0; b.hitB = new Set();
       p.addScaledVector(b.v.clone().normalize(), -0.15);
-      b.light = new THREE.PointLight(0xffe0a0, 25, 8); scene.add(b.light);
+      b.light = takeLight(0xffe0a0, 25, 8, b);
       return false;
     case 'quake': quake(P, o); return true;
     case 'vortex': settle(b, p); b.state = 'vortex'; b.fuse = 3.2; b.vortex = true; return false;
@@ -1084,7 +1279,7 @@ function updateBombs(dt) {
       // white-hot: creeps through the wall, melting every brick around it, no boom
       b.fuse -= dt; b.burnT -= dt;
       p.addScaledVector(b.dir, 0.95 * dt);
-      b.light.position.copy(p); b.light.intensity = 18 + Math.random() * 16;
+      if (ownsLight(b.light, b)) { b.light.position.copy(p); b.light.intensity = 18 + Math.random() * 16; }
       if (b.burnT <= 0) {
         b.burnT = 0.08;
         const r = 0.85;
@@ -1095,7 +1290,7 @@ function updateBombs(dt) {
         spawnDust(p.x, p.y + 0.2, p.z, 0.3, 1.0, smokeCol.set(Math.random() < 0.5 ? 0xffe8a0 : 0xffffff), 0.5, (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2, 0.9);
       }
       if (b.fuse <= 0) {
-        scene.remove(b.light);
+        dropLight(b.light, b);
         for (const bld of b.hitB) { collapse(bld, b.owner); if (bld.kind === 'house') checkHouse(bld); }
         done = true;
       }
@@ -1160,9 +1355,10 @@ const ACID = [0x7aff5a, 0x5ad83a, 0xb0ff7a, 0x3aa82a];
 function startFire(p, owner, o = {}) {
   if (H()) netFx.push(['fi', r2(p.x), r2(p.y), r2(p.z), o.acid ? 1 : 0, o.life || 7, o.spread || 2.6]);
   const acid = !!o.acid, y = Math.max(0.2, p.y - 0.5);
-  const light = new THREE.PointLight(acid ? 0x6aff5a : 0xff7a22, 30, 10); light.position.set(p.x, y + 1, p.z); scene.add(light);
-  fires.push({ x: p.x, y, z: p.z, t: 0, life: o.life || 7, owner, tick: 0, emit: 0, light, burned: new Set(), hurtT: 0,
-    acid, eat: o.eat || 2, rIn: o.rIn ?? 1.5, grow: o.grow ?? 0.25, spread: o.spread || 2.6 });
+  const f = { x: p.x, y, z: p.z, t: 0, life: o.life || 7, owner, tick: 0, emit: 0, light: null, burned: new Set(), hurtT: 0,
+    acid, eat: o.eat || 2, rIn: o.rIn ?? 1.5, grow: o.grow ?? 0.25, spread: o.spread || 2.6 };
+  f.light = takeLight(acid ? 0x6aff5a : 0xff7a22, 30, 10, f); f.light.position.set(p.x, y + 1, p.z);
+  fires.push(f);
 }
 function updateFires(dt) {
   for (let k = fires.length - 1; k >= 0; k--) {
@@ -1175,7 +1371,7 @@ function updateFires(dt) {
         smokeCol.set(cols[Math.floor(Math.random() * cols.length)]), f.acid ? 0.8 : 0.55 + Math.random() * 0.4, 0, f.acid ? 0.8 : 2.5 + Math.random() * 2, 0, 0.9 * fade);
       if (!f.acid && Math.random() < 0.15) spawnDust(f.x + (Math.random() - 0.5) * 2, f.y + 1.5, f.z + (Math.random() - 0.5) * 2, 0.8, 2.6, smokeCol.set(0x3a3633), 2.5, 0, 1.6, 0, 0.5 * fade);
     }
-    f.light.intensity = (22 + Math.random() * 18) * fade;
+    if (ownsLight(f.light, f)) f.light.intensity = (22 + Math.random() * 18) * fade;
     if (f.tick <= 0 && !CL()) {   // online friends only see the flames; the host's fire does the eating
       f.tick = 0.3;
       // eats bricks around the edge of its hole, creeping further out as it burns (acid: the low ones first)
@@ -1197,7 +1393,7 @@ function updateFires(dt) {
       }
     }
     if (f.t >= f.life) {
-      scene.remove(f.light);
+      dropLight(f.light, f);
       for (const bld of f.burned) { collapse(bld, f.owner); if (bld.kind === 'house') checkHouse(bld); }
       fires.splice(k, 1);
     }
@@ -1215,6 +1411,7 @@ function punch(c, t) {
   if (CL() && c === chars[0]) {   // online: swing here, the host decides what it hits
     if (c.punchCD > 0) return;
     c.punchCD = c.ghost ? 3 : 0.8; vm.punchT = 0.28; vm.lpunch = !!c.held; oneShot(c, 'Punch', 0.35);
+    sfx(t ? 'punch' : 'swish', c.pos);
     netSend({ t: 'a', a: 'punch', v: t ? t.i : -1 });
     return;
   }
@@ -1223,8 +1420,10 @@ function punch(c, t) {
   if (c === chars[0]) { vm.punchT = 0.28; vm.lpunch = !!c.held; }
   if (c.mixer) oneShot(c, 'Punch', 0.35);
   else { c.g.scale.set(1.25, 0.85, 1.25); setTimeout(() => c.g.scale.set(1, 1, 1), 120); }
-  if (t === undefined) t = nearestChar(c, o => !o.ghost, 1.9);
-  if (!t) return;
+  if (t === undefined) t = nearestChar(c, o => !o.ghost && !isMate(c, o), 1.9);
+  if (t && isMate(c, t)) t = null;   // no punching your teammate
+  if (!t) { sfx(!c.ghost && street.punchNpc(c) ? 'punch' : 'swish', c.pos); return; }   // a neighbour, maybe
+  sfx('punch', t.pos);
   // a ghost's punch is weak: half the time it fails to knock anything loose, and it barely pushes
   const loose = !c.ghost || Math.random() < 0.5;
   if (loose && t.held === 'code') say(`${c.name} knocked the code loose!`);
@@ -1299,15 +1498,15 @@ function updateBlueprint(me, dt) {
   if (bp.freshT > 0 && (bp.freshT -= dt) <= 0) bp.fresh = new Set();   // the new sketch draws itself once
   if (bp.craftT >= 0) {
     bp.craftT += dt;
-    if (bp.craftT >= CRAFT_TIME && bp.craftTool) {
+    if (bp.craftT >= craftTime(me) && bp.craftTool) {
       if (!CL()) h.tools.push(bp.craftTool);   // online, the host puts it in your storage
-      toast(`Built a ${TOOLS[bp.craftTool].name}.`);
+      toast(`Built a ${TOOLS[bp.craftTool].name}.`); sfx('ding');
       bp.craftTool = null; bp.craftT = -1; refreshPile(h);
-    } else if (bp.craftT >= CRAFT_TIME) {
+    } else if (bp.craftT >= craftTime(me)) {
       const kind = bp.craftKind;
       if (!CL()) h.bombs.push(kind);
       bp.lastMix = bp.craftMix; bp.slots = []; bp.craftT = -1;
-      refreshPile(h);
+      refreshPile(h); sfx('ding');
       if (!known.has(kind)) { known.add(kind); saveKnown(known); bp.fresh = new Set([kind]); bp.freshT = 2.5; toast(`New blueprint drawn: ${BOMBS[kind].name}!`); refreshCatalog(); }
       else toast(`Built a ${BOMBS[kind].name}.`);
     }
@@ -1316,7 +1515,7 @@ function updateBlueprint(me, dt) {
   bpRender({
     stock, slots: bp.craftT >= 0 && !toolBusy ? bp.craftMix : bp.slots,
     result: !toolBusy && (full || bp.craftT >= 0) ? bombFor(mixOf(bp.craftT >= 0 ? bp.craftMix : bp.slots)) : null,
-    known, fresh: bp.fresh, crafting: bp.craftT >= 0 ? bp.craftT / CRAFT_TIME : -1, bombs: h.bombs, canRepeat: !!bp.lastMix, handsFull: !!me.held, msg: bp.msg, info: bp.info || null,
+    known, fresh: bp.fresh, crafting: bp.craftT >= 0 ? bp.craftT / craftTime(me) : -1, bombs: h.bombs, canRepeat: !!bp.lastMix, handsFull: !!me.held, msg: bp.msg, info: bp.info || null,
     advanced: advanced(), tools: h.tools, craftTool: toolBusy ? bp.craftTool : null,
     toolCan: Object.fromEntries(TOOL_KEYS.map(k => [k, canBuild(stock, TOOLS[k].needs)])),
   });
@@ -1427,12 +1626,13 @@ function setLooked(it) {
 }
 function stealTarget(c, eye, dir) {
   if (c.held || c.ghost) return null;
-  const v = coneChar(c, eye, dir, o => o.held && o.held !== 'nuke' && !o.ghost, 2.3);
+  const v = coneChar(c, eye, dir, o => o.held && o.held !== 'nuke' && !o.ghost && !isMate(c, o), 2.3);
   if (v) return { kind: 'char', v };
-  for (const h of houses) if (h !== c.house && inside(h, c.pos) && (h.bombs.length > 0 || h.tools.length > 0 || PART_KEYS.some(k => h.parts[k] > 0))) return { kind: 'house', h };
+  for (const h of houses) if (h !== c.house && !friendlyHouse(c, h) && inside(h, c.pos) && (h.bombs.length > 0 || h.tools.length > 0 || PART_KEYS.some(k => h.parts[k] > 0))) return { kind: 'house', h };
   return null;
 }
 function doSteal(c, st) {
+  sfx('swish', c.pos);
   if (st.kind === 'char') {
     const t = st.v.held, k = st.v.heldKind; clearHeld(st.v); st.v.charge = -1; give(c, t, k);
     // stealing from inside a smoke cloud is anonymous
@@ -1472,7 +1672,7 @@ function drawArc(P, V, owner, kind, straight = false) {
 function hideArc() { arcDots.visible = false; landRing.visible = false; }
 // Throw a material: it lands as a normal item, and goes straight into storage if it lands inside a house.
 function throwPart(c, P, V) {
-  const k = c.heldKind; clearHeld(c); oneShot(c, 'Throw', 0.4);
+  const k = c.heldKind; clearHeld(c); oneShot(c, 'Throw', 0.4); sfx('whoosh', P, { vol: 0.6 });
   const it = spawnItem('part', P.x, P.z, V.clone(), P.y, k);
   it.thrown = c;
 }
@@ -1485,7 +1685,7 @@ function throwOrigin(c, out) {
 function throwVel(charge, out) {
   const p = Math.min(1.45, look.pitch + 0.2);   // a level look gives a gentle lob
   const cp = Math.cos(p);
-  return out.set(Math.sin(look.yaw) * cp, Math.sin(p), Math.cos(look.yaw) * cp).multiplyScalar(THROW_V_MIN + (THROW_V_MAX - THROW_V_MIN) * charge);
+  return out.set(Math.sin(look.yaw) * cp, Math.sin(p), Math.cos(look.yaw) * cp).multiplyScalar((THROW_V_MIN + (THROW_V_MAX - THROW_V_MIN) * charge) * (hasPerk(chars[0], 'strong') ? 1.1 : 1));   // Strong arm
 }
 // Would a bot's lob hit the target house?
 function lobHits(P, V, owner, target, ap) {
@@ -1505,11 +1705,13 @@ function move(c, mx, mz, dt) {
   if (c.stun > 0) { c.stun -= dt; mx = mz = 0; }
   const len = Math.hypot(mx, mz);
   if (len > 0) { mx /= len; mz /= len; }
-  const sp = (c.ghost ? 5.2 : (c.held ? 5.5 : 7)) * (c.ghost || c.onGround ? 1 : 0.85);   // ghosts drift slower than the living
+  const sp = (c.ghost ? 5.2 : c.cart ? (c.held ? 5.2 : 6) : (c.held ? 5.5 : 7)) * (c.ghost || c.onGround ? 1 : 0.85);   // ghosts drift slower than the living; a cart slows you a bit
   c.pos.x += (mx * sp + c.vel.x) * dt; c.pos.z += (mz * sp + c.vel.z) * dt;
   c.vel.multiplyScalar(Math.max(0, 1 - 6 * dt));
   if (len > 0 && c.isBot) c.face = Math.atan2(mx, mz);
   collide(c);
+  street.pushChar(c);   // parked or waiting cars are solid
+  carts.pushChar(c);    // and so are shopping carts (a free one gets shoved along)
   c.landed = 0;
   if (c.ghost) { c.pos.y = 0; c.vy = 0; c.onGround = true; }
   else {
@@ -1547,6 +1749,8 @@ function updatePlayer(c, dt) {
   const near = !c.ghost && !c.held ? coneItem(_eye, fwd) : null;
   setLooked(near);
   const st = stealTarget(c, _eye, fwd);
+  const dumpI = !c.ghost && !c.held && !near ? street.dumpNear(c) : -1;
+  const cartL = !c.ghost && !c.cart && c.held !== 'nuke' ? carts.lookCart(c, _eye, fwd, REACH) : null;   // a cart you could grab
   const atNuke = c.held === 'code' && Math.hypot(c.pos.x - nukePos.x, c.pos.z - nukePos.z) < 3;
   const atBench = !c.ghost && !h.destroyed && inside(h, c.pos) && Math.hypot(c.pos.x - h.bench.x, c.pos.z - h.bench.z) < BENCH_REACH;
   const canTakeNow = () => !c.ghost && !c.held && inside(h, c.pos) && h.bombs.length > 0;
@@ -1558,12 +1762,11 @@ function updatePlayer(c, dt) {
       if (CL()) netSend({ t: 'a', a: 'use', d: [r2(fwd.x), r2(fwd.y), r2(fwd.z)] }); else useTool(c, fwd);
     } else if (near && !c.held) {
       if (CL()) { netSend({ t: 'a', a: 'pick', id: near.id }); c.lockT = 0; }
-      else {
-        give(c, near.type, near.kind); removeItem(near); setLooked(null); tookItem = true;
-        if (near.type === 'code') toast('You found a strange code… somewhere there must be a nuke.');
-      }
-    } else if (atBench) openBlueprint();
+      else { takeItem(c, near); setLooked(null); tookItem = true; }
+    } else if (atBench) { if (c.cart) releaseCart(c); openBlueprint(); }
     else if (canTakeNow()) { if (CL()) netSend({ t: 'a', a: 'takeHome' }); else { give(c, 'bomb', h.bombs.pop()); refreshPile(h); } }
+    else if (c.cart) releaseCart(c);
+    else if (cartL) grabCart(c, cartL);
   }
   if (bp.open) return;
   const canTake = canTakeNow();   // checked again: E may just have changed what you hold
@@ -1571,19 +1774,26 @@ function updatePlayer(c, dt) {
   if (keys.KeyE && atNuke) {
     c.nukeT += dt; progVal = c.nukeT / NUKE_TIME; hintText = 'Entering launch code…';
     if (c.nukeT >= NUKE_TIME) { if (CL()) netSend({ t: 'a', a: 'arm' }); else armNuke(c); c.nukeT = 0; }
+  } else if (keys.KeyE && dumpI >= 0 && !st) {   // digging through a dumpster
+    c.dumpT = (c.dumpT || 0) + dt; progVal = c.dumpT / DUMP_TIME; hintText = 'Digging through the dumpster…';
+    if (c.dumpT >= DUMP_TIME) { c.dumpT = 0; if (CL()) netSend({ t: 'a', a: 'dump', i: dumpI }); else street.search(dumpI, c); }
   } else if (keys.KeyE && st && !near) {
-    c.stealT += dt; progVal = c.stealT / STEAL_TIME; hintText = 'Stealing…';
-    if (c.stealT >= STEAL_TIME) {
+    c.stealT += dt; progVal = c.stealT / stealTime(c); hintText = 'Stealing…';
+    if (c.stealT >= stealTime(c)) {
       if (CL()) netSend({ t: 'a', a: 'steal', v: st.kind === 'char' ? st.v.i : -1, h: st.kind === 'house' ? st.h.i : -1 }); else doSteal(c, st);
       c.stealT = 0;
     }
-  } else { c.stealT = 0; c.nukeT = 0; }
+  } else { c.stealT = 0; c.nukeT = 0; c.dumpT = 0; }
   if (!hintText) {
     if (atNuke) hintText = 'Hold E to enter the launch code';
-    else if (near) hintText = `E  pick up ${itemName(near.type, near.kind)}`;
+    else if (near) hintText = near.type === 'parcel' ? 'E  rip open the parcel' : `E  pick up ${itemName(near.type, near.kind)}`;
     else if (atBench) hintText = 'E  open the blueprint';
     else if (canTake) hintText = `E  take the ${BOMBS[h.bombs[h.bombs.length - 1]].name}`;
+    else if (dumpI >= 0 && !st) hintText = 'Hold E  dig through the dumpster';
     else if (st) hintText = st.kind === 'char' ? `Hold E  steal from ${st.v.name}` : 'Hold E  steal from storage';
+    else if (c.cart && (!c.held || c.held === 'part')) hintText = `🛒 ${c.cart.parts.length}/${carts.CART_CAP} · roll over junk · push it home to unload · ` +
+      (c.held === 'part' ? (c.cart.parts.length < carts.CART_CAP ? 'Q  put your part in' : 'the cart is full') : 'Q or E  let go');
+    else if (cartL) hintText = `E  push the cart${cartL.parts.length ? ` (${cartL.parts.length} part${cartL.parts.length > 1 ? 's' : ''} in it)` : ''}`;
     else if (c.held === 'bomb') hintText = c.charge >= 0 ? 'Release to throw' : `${BOMBS[c.heldKind].name}: ${ROCKETS.has(c.heldKind) ? 'click to fire where you look' : 'hold click to charge, release to throw'}`;
     else if (c.held === 'part') hintText = c.charge >= 0 ? 'Release to throw' : `${PARTS[c.heldKind].name}: carry it home, or throw it in (hold click)`;
     else if (c.held === 'nuke') hintText = c.charge >= 0 ? 'Release: wherever it lands, you win' : '☢ Armed nuke: you can\'t put it down. Hold click to throw it!';
@@ -1605,7 +1815,7 @@ function updatePlayer(c, dt) {
       if (!mouseL) {
         if (CL()) {   // online: the host throws it for you; it leaves your hands right away
           netSend({ t: 'a', a: 'throw', P: [r2(_o.x), r2(_o.y), r2(_o.z)], V: [r2(_tv.x), r2(_tv.y), r2(_tv.z)] });
-          clearHeld(c); c.lockT = 0.5; oneShot(c, 'Throw', 0.4);
+          clearHeld(c); c.lockT = 0.5; oneShot(c, 'Throw', 0.4); sfx('whoosh', _o);
         } else if (c.held === 'bomb') launchBomb(c, _o, _tv, c.heldKind);
         else if (c.held === 'nuke') launchBomb(c, _o, _tv, 'nuke');
         else throwPart(c, _o, _tv);
@@ -1615,9 +1825,14 @@ function updatePlayer(c, dt) {
   } else { c.charge = -1; hideArc(); }
   if (wantDetonate || emptyClick) { if (CL()) { if (flying.some(b => b.kind === 'remote' && b.owner === c)) netSend({ t: 'a', a: 'det' }); } else if (detonateRemotes(c)) toast('Boom.'); }
   if (!hintText && flying.some(b => b.kind === 'remote' && b.owner === c && b.state === 'stuck')) hintText = 'G  set off your remote bombs';
-  if (wantDrop) { if (c.held === 'nuke') toast('You can\'t put it down. Throw it!'); else { if (CL()) { if (c.held) { netSend({ t: 'a', a: 'drop' }); clearHeld(c); c.lockT = 0.5; } } else dropHeld(c, false); c.charge = -1; } }
-  if (wantPunch) punch(c, coneChar(c, _eye, fwd, o => !o.ghost, 2.2));
-  hot = !!(near || st || atNuke || atBench || toolHere);
+  if (wantDrop && c.cart && (!c.held || c.held === 'part')) {   // Q at a cart: the part goes in the basket, or you let go
+    if (!c.held) releaseCart(c);
+    else if (c.cart.parts.length >= carts.CART_CAP) toast('The cart is full. Push it home.');
+    else if (CL()) { netSend({ t: 'a', a: 'cartput' }); c.cart.parts.push(c.heldKind); clearHeld(c); c.lockT = 0.5; }
+    else carts.putIn(c);
+  } else if (wantDrop) { if (c.held === 'nuke') toast('You can\'t put it down. Throw it!'); else { if (CL()) { if (c.held) { netSend({ t: 'a', a: 'drop' }); clearHeld(c); c.lockT = 0.5; } } else dropHeld(c, false); c.charge = -1; } }
+  if (wantPunch) punch(c, coneChar(c, _eye, fwd, o => !o.ghost && !isMate(c, o), 2.2));
+  hot = !!(near || st || atNuke || atBench || toolHere || dumpI >= 0 || cartL);
   if (lookedItem) lookedItem.m.scale.setScalar(1.2 + Math.sin(clock * 8) * 0.08);
 }
 
@@ -1627,7 +1842,7 @@ let musicCur = null, musicFade = 0;
 function initMusic() {
   if (typeof Audio === 'undefined') return;
   for (const [k, f] of [['game', 'music/gameplay.mp3'], ['over', 'music/overtime.mp3']]) {
-    const a = new Audio(); a.loop = true; a.preload = 'auto';
+    const a = new Audio(); a.loop = k === 'game'; a.preload = 'auto';   // the overtime track plays once (58 s)
     a.addEventListener('error', () => { if (music[k] === a) music[k] = null; });
     a.src = f; music[k] = a;
   }
@@ -1648,7 +1863,7 @@ const OVERTIME = 60;
 let overtime = false, dropT = 0;
 function startOvertime() {
   overtime = true; dropT = 1.0;
-  playMusic('over');
+  playMusic('over'); sfx('siren');
   const b = $('overtime'); b.classList.add('show'); setTimeout(() => b.classList.remove('show'), 2600);
   $('timer').classList.add('ot');
   toast('OVERTIME! Bombs are falling from the sky. Grab them!');
@@ -1714,7 +1929,7 @@ function armNuke(c) {
   if (MAPD.nukeObj) scene.remove(MAPD.nukeObj);
   if (MAPD.nukeCol) MAPD.nukeCol.h = 0;
   clearHeld(c); give(c, 'nuke', 'nuke');
-  shake = Math.min(2, shake + 0.6);
+  shake = Math.min(2, shake + 0.6); sfx('siren');
   if (c === chars[0]) toast('☢ The nuke is armed and in your hands. You can\'t put it down. THROW IT!'); else say(`☢ ${c.name} armed the nuke!`);
 }
 function nukeBlast(p, owner) {
@@ -1728,15 +1943,17 @@ function nukeBlast(p, owner) {
     const d = c.pos.distanceTo(p); if (d > 60) continue;
     const f = 1 - d / 60;
     c.vel.add(c.pos.clone().sub(p).setY(0).normalize().multiplyScalar(34 * f)); c.vy = Math.max(c.vy, 7 * f); c.stun = Math.max(c.stun, 1.5 * f);
+    if (f > 0.2) startRag(c, c.pos.x - p.x, c.pos.z - p.z, 1.5 * f + 0.4);
   }
   for (const it of items) { const d = it.pos.distanceTo(p); if (d < 50) { it.vel.add(it.pos.clone().sub(p).setY(0).normalize().multiplyScalar(30 * (1 - d / 50))); it.vel.y = 8; } }
   nukeFx(p);
   // then every other house goes up
-  houses.forEach((h, k) => { if (h !== owner.house && !h.destroyed) later(0.5 + k * 0.3, () => { explode(new THREE.Vector3(h.cx, 2, h.cz), owner, 7); checkHouse(h); }); });
+  houses.forEach((h, k) => { if (h !== owner.house && !friendlyHouse(owner, h) && !h.destroyed) later(0.5 + k * 0.3, () => { explode(new THREE.Vector3(h.cx, 2, h.cz), owner, 7); checkHouse(h); }); });
   setTimeout(() => endMatch(owner), 3500);
 }
 function nukeFx(p) {
   flashA = 1; shake = 3.5;
+  sfx('nuke', p); sfx('ring');
   // a racing dust ring, a column and a mushroom cap
   for (let n = 0; n < 36; n++) { const a = n / 36 * Math.PI * 2; spawnDust(p.x + Math.cos(a) * 3, 0.6, p.z + Math.sin(a) * 3, 2, 6, smokeCol.set(0xc8b89a), 4, Math.cos(a) * 22, 0.4, Math.sin(a) * 22, 0.7); }
   for (let n = 0; n < 30; n++) spawnDust(p.x + (Math.random() - 0.5) * 2, p.y + n * 0.45, p.z + (Math.random() - 0.5) * 2, 2, 5, smokeCol.set(n < 6 ? 0xffa040 : 0x4a4038), 6, (Math.random() - 0.5), 6 + Math.random() * 4, (Math.random() - 0.5), 0.85);
@@ -1849,7 +2066,7 @@ function botToolTask(c) {
       const p = h.L(clamp(q.u, -(h.hs - 1.2), h.hs - 1.2), clamp(q.v, -(h.hd - 1.4), h.hd - 1.2));
       ai.toolSpot = new THREE.Vector3(p.x, 0, p.z); ai.toolDir = null;
     } else {   // the wall that faces the nearest enemy house
-      const e = houses.filter(o => o !== h && !o.destroyed).sort((a, b) => Math.hypot(a.cx - h.cx, a.cz - h.cz) - Math.hypot(b.cx - h.cx, b.cz - h.cz))[0];
+      const e = houses.filter(o => o !== h && !o.destroyed && !friendlyHouse(c, o)).sort((a, b) => Math.hypot(a.cx - h.cx, a.cz - h.cz) - Math.hypot(b.cx - h.cx, b.cz - h.cz))[0];
       const dx = e ? e.cx - h.cx : h.f.x, dz = e ? e.cz - h.cz : h.f.z;
       const df = dx * h.f.x + dz * h.f.z, dsd = dx * h.s.x + dz * h.s.z;
       let p, d;
@@ -1915,6 +2132,39 @@ function nearestItem(c, f) {
   for (const it of items) { if (!f(it)) continue; const d = it.pos.distanceTo(c.pos); if (d < bd) { bd = d; best = it; } }
   return best;
 }
+// Which enemy house to bomb: the leader's, a weak one, one full of bombs, and not too far away.
+function pickTarget(c) {
+  let best = null, bs = -Infinity, lead = -Infinity;
+  for (const o of chars) if (o !== c && !isMate(c, o)) lead = Math.max(lead, o.score);
+  for (const h of houses) {
+    if (h === c.house || h.destroyed || friendlyHouse(c, h)) continue;
+    const d = Math.hypot(h.cx - c.pos.x, h.cz - c.pos.z);
+    let s = -d * 0.06 + (1 - h.alive / h.total) * 3 + Math.min(3, h.bombs.length) * 0.6 + Math.random() * 1.2;
+    if (h.owner) { if (h.owner.score >= lead && lead > c.score - 4) s += 1.6; if (!h.owner.isBot) s += 0.4; }   // keep the leader (and real players) in check
+    else s -= 2;   // an empty house is worth less
+    if (s > bs) { bs = s; best = h; }
+  }
+  return best;
+}
+// A bomb about to land next to it, or a stuck or ticking one close by: which way to run (or null).
+function threatAway(c) {
+  for (const b of flying) {
+    const p = b.m.position;
+    let x = p.x, z = p.z, r;
+    if (b.state === 'fly') {
+      if (b.owner === c) continue;
+      const vy = b.v.y, t = (vy + Math.sqrt(vy * vy + 2 * G * Math.max(0, p.y))) / G;
+      if (t > 1.5) continue;   // not landing yet
+      x += b.v.x * t; z += b.v.z * t;
+      r = (BOMBS[b.kind] && BOMBS[b.kind].R ? BOMBS[b.kind].R : b.kind === 'nuke' ? 9 : 2.5) + 1.6;
+    } else if (b.state === 'stuck' || b.state === 'roll') r = 4.6;
+    else if (b.state === 'timer') r = 6.8;
+    else continue;
+    const dx = c.pos.x - x, dz = c.pos.z - z, d = Math.hypot(dx, dz);
+    if (d < r) return d > 0.1 ? { x: dx / d, z: dz / d } : { x: 1, z: 0 };
+  }
+  return null;
+}
 function updateBot(c, dt) {
   const ai = c.ai; ai.throwCD -= dt; ai.repath -= dt;
   let dest = null;
@@ -1924,56 +2174,116 @@ function updateBot(c, dt) {
     return ai.wander;
   };
   if (c.ghost) {
-    const t = nearestChar(c, o => o.held && !o.ghost, 50);
+    const t = nearestChar(c, o => o.held && !o.ghost && !isMate(c, o), 50);
     let gx = 0, gz = 0;
-    if (t) { gx = t.pos.x - c.pos.x; gz = t.pos.z - c.pos.z; if (c.pos.distanceTo(t.pos) < 1.6) punch(c); }
+    if (t) { gx = t.pos.x - c.pos.x; gz = t.pos.z - c.pos.z; if (c.pos.distanceTo(t.pos) < 1.6) punch(c, t); }
     else { const w = wander(); gx = w.x - c.pos.x; gz = w.z - c.pos.z; }
     if (Math.hypot(gx, gz) < 0.3) gx = gz = 0;
     move(c, gx, gz, dt);   // ghosts float straight through everything
     return;
   }
-  if (c.held === 'bomb') {
-    if (!ai.target || ai.target.destroyed) {
-      const opts = houses.filter(h => h !== c.house && !h.destroyed);
-      ai.target = opts[Math.floor(Math.random() * opts.length)] || null; ai.apT = 0;
+  // get out of the way first
+  ai.dodgeT = (ai.dodgeT || 0) - dt;
+  if (ai.dodgeT <= 0) { const a = threatAway(c); if (a) { ai.dodge = a; ai.dodgeT = 0.55; } }
+  if (ai.dodgeT > 0) { c.nukeT = 0; move(c, ai.dodge.x, ai.dodge.z, dt); return; }
+  const h = c.house;
+  const intruder = !c.held && !h.destroyed ? chars.find(o => o !== c && !o.ghost && !isMate(c, o) && inside(h, o.pos, 0.3)) : null;
+  if (c.cart && (intruder || (c.held && c.held !== 'part'))) carts.release(c);   // a bomb to throw or a thief to chase: let go of the cart
+  if (c.held === 'bomb' || c.held === 'nuke') {
+    const kind = c.held === 'nuke' ? 'nuke' : c.heldKind;
+    // flashbangs and stink bombs go at people, not walls
+    const foe = kind === 'flash' || kind === 'stink' ? nearestChar(c, o => !o.ghost && !isMate(c, o) && !inSmoke(o.pos), 18) : null;
+    if (foe) {
+      dest = foe.pos;
+      if (ai.throwCD <= 0 && c.pos.distanceTo(foe.pos) < 13) {
+        const P = c.pos.clone().setY(c.pos.y + 1.8), T = foe.pos.clone().setY(foe.pos.y + 0.4);
+        c.face = Math.atan2(T.x - c.pos.x, T.z - c.pos.z);
+        launchBomb(c, P, lobVel(P, T), kind); ai.throwCD = 1;
+      }
+    } else {
+      if (!ai.target || ai.target.destroyed || friendlyHouse(c, ai.target)) { ai.target = pickTarget(c); ai.apT = 0; }
+      if (!ai.target) dest = kind === 'nuke' ? nukePos : wander();
+      else {
+        ai.apT -= dt;
+        if (ai.apT <= 0 || !ai.ap) { ai.ap = wallPointToward(ai.target, c.pos); ai.apT = 1; }
+        const ap = ai.ap, d = Math.hypot(ap.x - c.pos.x, ap.z - c.pos.z);
+        const rocket = ROCKETS.has(kind), R = kind === 'nuke' ? 0 : (BOMBS[kind] && BOMBS[kind].R) || 0;
+        const minD = rocket ? 0 : Math.min(8, R + 1.2);   // big blasts are thrown from further away
+        if (inside(h, c.pos, 1.1) || d > (kind === 'nuke' ? 18 : 15)) dest = ai.target.gate;
+        else if (d < minD) { if (!ai.back || ai.backT < clock) { ai.back = new THREE.Vector3(c.pos.x + (c.pos.x - ap.x) / Math.max(0.3, d) * 4, 0, c.pos.z + (c.pos.z - ap.z) / Math.max(0.3, d) * 4); ai.backT = clock + 1; } dest = ai.back; }
+        else if (ai.throwCD <= 0) {
+          const P = c.pos.clone().setY(c.pos.y + 1.8);
+          const V = rocket ? ap.clone().sub(P).setLength(ROCKET_V) : lobVel(P, ap);
+          if (d < 5 || rocket || lobHits(P, V, c, ai.target, ap)) {
+            c.face = Math.atan2(ap.x - c.pos.x, ap.z - c.pos.z);
+            launchBomb(c, P, V, kind); ai.target = null; ai.throwCD = 1;
+          } else { dest = ai.target.gate; ai.throwCD = 0.3; }
+        } else dest = ai.target.gate;
+      }
     }
-    if (!ai.target) dest = wander();
-    else {
-      ai.apT -= dt;
-      if (ai.apT <= 0 || !ai.ap) { ai.ap = wallPointToward(ai.target, c.pos); ai.apT = 1; }
-      const ap = ai.ap, d = Math.hypot(ap.x - c.pos.x, ap.z - c.pos.z);
-      if (inside(c.house, c.pos, 1.1) || d > 15) dest = ai.target.gate;   // walk to the front of the target house
-      else if (ai.throwCD <= 0) {
-        const rocket = ROCKETS.has(c.heldKind), P = c.pos.clone().setY(c.pos.y + 1.8);
-        const V = rocket ? ap.clone().sub(P).setLength(ROCKET_V) : lobVel(P, ap);
-        if (d < 5 || rocket || lobHits(P, V, c, ai.target, ap)) {
-          c.face = Math.atan2(ap.x - c.pos.x, ap.z - c.pos.z);
-          launchBomb(c, P, V, c.heldKind); ai.target = null; ai.throwCD = 1;
-        } else { dest = ai.target.gate; ai.throwCD = 0.3; }
-      } else dest = ai.target.gate;
-    }
+  } else if (c.held === 'code') {   // found the launch code: off to the nuke
+    if (nukeArmed) dropHeld(c, false);
+    else if (Math.hypot(c.pos.x - nukePos.x, c.pos.z - nukePos.z) < 2.5) { c.nukeT += dt; if (c.nukeT >= NUKE_TIME) { armNuke(c); c.nukeT = 0; } }
+    else { c.nukeT = 0; dest = nukePos; }
   } else if (c.held === 'part') {
-    dest = c.house.center;
+    dest = h.center;
   } else if (c.held) {
     dropHeld(c, false);
-  } else if (advanced() && !c.house.destroyed && (dest = botToolTask(c))) {
+  } else if (intruder && Math.hypot(intruder.pos.x - c.pos.x, intruder.pos.z - c.pos.z) < 24) {   // someone is robbing its house
+    dest = intruder.pos;
+    if (c.pos.distanceTo(intruder.pos) < 1.8) { c.face = Math.atan2(intruder.pos.x - c.pos.x, intruder.pos.z - c.pos.z); punch(c, intruder); }
+  } else if (advanced() && !h.destroyed && (dest = botToolTask(c))) {
     // walking to the spot for a repair or a steel plate (botToolTask uses the tool once there)
-  } else if (c.house.bombs.length > 0) {
-    if (inside(c.house, c.pos)) { give(c, 'bomb', c.house.bombs.pop()); refreshPile(c.house); }
-    else dest = c.house.center;
+  } else if (h.bombs.length > 0) {
+    if (inside(h, c.pos)) { give(c, 'bomb', h.bombs.pop()); refreshPile(h); }
+    else dest = h.center;
+  } else if (c.cart && (dest = carts.botDrive(c, dt))) {
+    // pushing a cart: over the loose junk, then home to unload
+  } else if (!c.cart && (dest = carts.botWant(c))) {
+    // walking to a free cart with junk around it
   } else {
-    const v = nearestChar(c, o => o.held && o.held !== 'nuke' && !o.ghost && !inSmoke(o.pos), 1.8);   // can't punch what it can't see
-    if (v && Math.random() < 0.03) punch(c);
-    // overtime: a bomb from the sky beats any part
-    const sky = overtime ? nearestItem(c, i => i.type === 'bomb' && !i.chute && itemReachable(c, i)) : null;
-    const it = sky && sky.pos.distanceTo(c.pos) < 30 ? sky : nearestItem(c, i => i.type === 'part' && itemReachable(c, i));
-    if (it !== ai.item) { ai.item = it; ai.itemT = 0; }
-    ai.itemT += dt;
-    if (it && ai.itemT > 14) { ai.skip.set(it, clock + 25); ai.item = null; }   // can't get to it: forget it for a while
-    if (it) {
-      if (Math.hypot(c.pos.x - it.pos.x, c.pos.z - it.pos.z) < 1.2 && it.pos.y - c.pos.y < 1) { if (lookedItem === it) setLooked(null); give(c, it.type, it.kind); removeItem(it); ai.item = null; }
-      else dest = it.pos;
-    } else dest = wander();
+    const v = nearestChar(c, o => o.held && o.held !== 'nuke' && !o.ghost && !isMate(c, o) && !inSmoke(o.pos), 1.8);   // can't punch what it can't see
+    if (v && Math.random() < 0.04) punch(c, v);
+    // the best thing to go for: a loose bomb, a parcel, the launch code, else the nearest part
+    let best = null, bs = Infinity;
+    for (const it of items) {
+      if (it.chute || !itemReachable(c, it)) continue;
+      const d = Math.hypot(it.pos.x - c.pos.x, it.pos.z - c.pos.z);
+      let s;
+      if (it.type === 'part') s = d;
+      else if (it.type === 'bomb') { if (d > 30) continue; s = d - 14; }
+      else if (it.type === 'parcel') { if (d > 40) continue; s = d - 16; }
+      else if (it.type === 'code') { if (d > 22 || nukeArmed) continue; s = d - 8; }
+      else continue;
+      if (s < bs) { bs = s; best = it; }
+    }
+    const npc = street.nearestNpcWithPart(c, 12);
+    const npcD = npc ? Math.hypot(npc.pos.x - c.pos.x, npc.pos.z - c.pos.z) : Infinity;
+    let dump = null;
+    if (!best || bs > 14) for (const d of street.dumps) {
+      if (d.stock <= 0 || (ai.skip.get(d) || 0) > clock) continue;
+      const dd = Math.hypot(d.x - c.pos.x, d.z - c.pos.z);
+      if (dd < 18 && (!dump || dd < Math.hypot(dump.x - c.pos.x, dump.z - c.pos.z))) dump = d;
+    }
+    if (npc && npcD - 3 < bs) {   // punch the junk out of a neighbour's hands
+      dest = npc.pos;
+      if (npcD < 1.5) { c.face = Math.atan2(npc.pos.x - c.pos.x, npc.pos.z - c.pos.z); punch(c, null); }
+    } else if (dump) {   // dig through a dumpster
+      if (ai.dump !== dump) { ai.dump = dump; ai.dumpT = 0; ai.digT = 0; ai.dumpPos = new THREE.Vector3(dump.x, 0, dump.z); }
+      ai.dumpT += dt;
+      if (ai.dumpT > 12) { ai.skip.set(dump, clock + 30); ai.dump = null; }
+      if (Math.hypot(c.pos.x - dump.x, c.pos.z - dump.z) < 1.7) { ai.digT += dt; if (ai.digT >= DUMP_TIME) { ai.digT = 0; ai.dump = null; street.search(street.dumps.indexOf(dump), c); } }
+      else dest = ai.dumpPos;
+    } else {
+      const it = best;
+      if (it !== ai.item) { ai.item = it; ai.itemT = 0; }
+      ai.itemT += dt;
+      if (it && ai.itemT > 14) { ai.skip.set(it, clock + 25); ai.item = null; }   // can't get to it: forget it for a while
+      if (it) {
+        if (Math.hypot(c.pos.x - it.pos.x, c.pos.z - it.pos.z) < 1.2 && it.pos.y - c.pos.y < 1) { takeItem(c, it); ai.item = null; }
+        else dest = it.pos;
+      } else dest = wander();
+    }
   }
   let mx = 0, mz = 0;
   if (dest) {
@@ -2022,7 +2332,7 @@ function updateHouses(dt, t) {
         }
       } else if (h.craftT >= 0) {
         h.craftT += dt;
-        if (h.craftT >= CRAFT_TIME) { if (h.craftTool) h.tools.push(h.craftTool); else h.bombs.push(h.craftKind); h.craftTool = null; h.craftT = -1; refreshPile(h); }
+        if (h.craftT >= craftTime(o)) { if (h.craftTool) h.tools.push(h.craftTool); else h.bombs.push(h.craftKind); h.craftTool = null; h.craftT = -1; refreshPile(h); }
       }
       if (h.craftT >= 0) glow = 0.6 + Math.sin(t * 20) * 0.4;
     } else if (o && o === chars[0]) {
@@ -2132,6 +2442,13 @@ function fitFPArm(g) {
   });
   for (const ch of [...g.children]) if (ch !== vm.item) g.remove(ch);   // drop the boxes, keep what you hold
   g.add(root);
+  // the idle open hand came twisted about 55 degrees round the forearm: give it the same wrist as the holding pose
+  if (!fpModel.wristFixed) {
+    const wrist = name => { const c = fpModel.animations.find(a => a.name === name); return c && c.tracks.find(t => /(^|\.)Hand\.quaternion$/.test(t.name)); };
+    const open = wrist('Open'), hold = wrist('Hold');
+    if (open && hold) for (let i = 0; i + 3 < open.values.length; i += 4) open.values.set(hold.values.subarray(0, 4), i);
+    fpModel.wristFixed = true;
+  }
   const mixer = new THREE.AnimationMixer(root), acts = {};
   for (const clip of fpModel.animations) acts[clip.name] = mixer.clipAction(clip);
   g.userData.fp = { mixer, acts, pose: null };
@@ -2213,8 +2530,9 @@ function updateCamera(me, dt) {
   camForward(fwd); camRight(right);
   camera.rotation.set(look.pitch, look.yaw + Math.PI, 0);
   if (isFP()) {
-    const bob = me.moving && me.onGround ? Math.abs(Math.sin(me.bob)) * 0.045 : 0;
-    camera.position.set(me.pos.x, me.pos.y + EYE + (me.ghost ? 0.4 : 0) + bob - landKick, me.pos.z);
+    const bob = me.moving && me.onGround ? Math.abs(Math.sin(me.bob)) * 0.045 : 0, lie = me.ragLie || 0;
+    camera.position.set(me.pos.x, me.pos.y + (EYE + (me.ghost ? 0.4 : 0) + bob - landKick) * (1 - lie * 0.72), me.pos.z);
+    if (lie) { camera.rotation.z += lie * 0.55 * (me.ragLx >= 0 ? 1 : -1); camera.rotation.x += lie * 0.25; }   // knocked flat: the world tips over
     me.g.visible = false;
   } else {
     // over the right shoulder, pulled in when a wall is behind you
@@ -2296,45 +2614,134 @@ function updateHud(dt) {
   $('ghost').style.display = me.ghost ? 'block' : 'none';
   const t = Math.max(0, timeLeft);
   $('timer').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-  $('scores').innerHTML = [...chars].sort((a, b) => b.score - a.score).map(c =>
-    `<div><i style="background:#${COLORS[c.i].toString(16).padStart(6, '0')}"></i><span>${c.name}${c.ghost ? ' 👻' : ''}</span><b>${c.score}</b></div>`).join('');
+  const row = (c, cls = '') => `<div class="${cls}"><i style="background:${hex(COLORS[c.i])}"></i><span>${escHtml(c.name)}${c.prof && c.prof.lvl ? `<small>Lv ${c.prof.lvl}</small>` : ''}${c.ghost ? ' 👻' : ''}</span><b>${c.score}</b></div>`;
+  if (teamOf) {   // 2 vs 2: each team's total with its players underneath
+    $('scores').innerHTML = teamTotals().map(t => `<div class="team" style="color:${hex(TEAM_COLORS[t.team][0])}"><i style="background:currentColor"></i><span>${TEAM_NAMES[t.team].toUpperCase()}</span><b>${t.score}</b></div>` +
+      [...t.members].sort((a, b) => b.score - a.score).map(c => row(c, 'mate')).join('')).join('');
+  } else $('scores').innerHTML = [...chars].sort((a, b) => b.score - a.score).map(c => row(c)).join('');
   const meHtml = me.ghost ? '<b>👻 Ghost</b><br>Punch (F / right click) carriers: sometimes they drop what they hold.' :
     `<div class="parts">${PART_KEYS.filter(k => COMMON_PARTS.includes(k) || h.parts[k] > 0).map(k => `<span class="${h.parts[k] ? '' : 'zero'}">${partIcon(k)}${h.parts[k]}</span>`).join('')}</div>` +
     `Bombs at home: <b>${h.bombs.length}</b>${bp.craftT >= 0 ? ' (building…)' : ''}` +
     (advanced() ? `<br>Tools: <b>${h.tools.filter(k => k === 'repair').length}</b> repair · <b>${h.tools.filter(k => k === 'steel').length}</b> steel` : '') +
-    `<br>House: <b>${Math.round(h.alive / h.total * 100)}%</b><br>Holding: <b>${me.held ? itemName(me.held, me.heldKind) : 'nothing'}</b>`;
+    `<br>House: <b>${Math.round(h.alive / h.total * 100)}%</b><br>Holding: <b>${me.held ? itemName(me.held, me.heldKind) : 'nothing'}</b>` +
+    (teamOf ? `<br>Team: <b style="color:${hex(TEAM_COLORS[me.team][0])}">${TEAM_NAMES[me.team]}</b>` : '');
   if (meHtml !== lastMe) { lastMe = meHtml; $('me').innerHTML = meHtml; }
 }
 
 // ---------- Match flow ----------
 let running = false, over = false, timeLeft = MATCH_TIME;
-function endMatch(nuker, given = null) {
+// 2 vs 2: [{ team, score, members }], best first
+function teamTotals() {
+  return [0, 1].map(team => { const members = chars.filter(c => c.team === team); return { team, members, score: members.reduce((a, c) => a + c.score, 0) }; })
+    .filter(t => t.members.length).sort((a, b) => b.score - a.score);
+}
+function endMatch(nuker, given = null, winTeam = null) {
   if (running === false && over && $('end').style.display === 'flex') return;
   over = true; running = false;
   hideArc(); showPause(false); closeBlueprint(); stopMusic();
   $('timer').classList.remove('ot');
   if (document.exitPointerLock) document.exitPointerLock();
   const ranked = [...chars].sort((a, b) => b.score - a.score);
-  const winner = nuker || ranked[0];
-  winner.cheer = true;
-  const res = given || { title: nuker ? `☢ ${winner.name} nuked everyone!` : (winner.isBot || net.started ? `${winner.name} wins!` : 'You win!'),
-    rows: ranked.map(c => ({ name: c.name, score: c.score, win: c === winner })) };
-  if (H()) broadcast({ t: 'end', title: res.title, rows: res.rows });
-  showEnd(res.title, res.rows);
+  let res = given;
+  if (!res && teamOf) {   // the team with the most points (or the nuker's, or the one still standing) wins
+    const team = nuker ? nuker.team : winTeam !== null ? winTeam : teamTotals()[0].team;
+    for (const c of chars) if (c.team === team) c.cheer = true;
+    res = { title: nuker ? `☢ ${nuker.name} nuked everyone! ${TEAM_NAMES[team]} team wins!` : `${TEAM_NAMES[team]} team wins!`,
+      rows: ranked.map(c => ({ name: `${c.name} (${TEAM_NAMES[c.team]})`, score: c.score, win: c.team === team, rank: rankOf(c) })) };
+  } else if (!res) {
+    const winner = nuker || ranked[0];
+    winner.cheer = true;
+    res = { title: nuker ? `☢ ${winner.name} nuked everyone!` : (winner.isBot || net.started ? `${winner.name} wins!` : 'You win!'),
+      rows: ranked.map(c => ({ name: c.name, score: c.score, win: c === winner, rank: rankOf(c) })) };
+  }
+  if (H()) { lastEnd = { t: 'end', title: res.title, rows: res.rows }; broadcast(lastEnd); }
+  const me = chars[0], mine = me && res.rows.find(r => r.name === me.name || r.name.startsWith(me.name + ' ('));
+  sfx(mine && mine.win ? 'win' : 'lose');
+  showEnd(res.title, res.rows, me ? giveXp(me.score) : '');
+}
+// Part 9: every brick you knocked out is 1 XP (once per match). Returns the line for the end screen.
+function giveXp(score) {
+  if (xpGiven) return '';
+  xpGiven = true;
+  const gain = Math.max(0, Math.floor(score || 0)), before = levelOf(profile.xp).level;
+  profile.xp += gain; saveProfile(profile);
+  const L = levelOf(profile.xp), news = unlocksBetween(before, L.level);
+  let html = `+${gain} XP`;
+  if (L.level > before) html += ` · <span class="up">LEVEL ${L.level}!</span>`;
+  else if (L.need) html += ` · ${L.need - L.into} XP to level ${L.level + 1}`;
+  if (news.length) html += `<br>Unlocked: ${news.join(', ')}. Pick them on your licence in the Play menu.`;
+  return html;
+}
+// 2 vs 2: house slot 0 and the house nearest to it make one team; the other two houses the other
+function teamPairs() {
+  const near = [1, 2, 3].sort((a, b) => Math.hypot(houses[a].cx - houses[0].cx, houses[a].cz - houses[0].cz) - Math.hypot(houses[b].cx - houses[0].cx, houses[b].cz - houses[0].cz))[0];
+  return { a: [0, near], b: [1, 2, 3].filter(s => s !== near) };
+}
+// colours every house, shirt and name tag by team (t = the team of each slot, or null for free for all)
+function applyTeams(t) {
+  teamOf = t;
+  if (!t) return;
+  const used = [0, 0], hsl = { h: 0, s: 0, l: 0 }, old = { h: 0, s: 0, l: 0 }, tc = new THREE.Color();
+  for (let i = 0; i < 4; i++) {
+    const col = TEAM_COLORS[t[i]][used[t[i]]++ % 2];
+    new THREE.Color(COLORS[i]).getHSL(old); tc.setHex(col).getHSL(hsl);
+    COLORS[i] = col;
+    // repaint the house: every brick tinted with the old colour takes the new one (glass, doors, trim and the chimney stay)
+    for (const b of houses[i].blocks) {
+      if (b.set.glass || b.isDoor || b.color0.getHex() === 0x8e4a3a) continue;
+      const c = b.color0, chroma = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+      if (chroma < 0.08) continue;
+      const bh = { h: 0, s: 0, l: 0 }; c.getHSL(bh);
+      const dh = Math.abs(bh.h - old.h); if (Math.min(dh, 1 - dh) > 0.09) continue;
+      c.setHSL(hsl.h, Math.min(1, bh.s * (hsl.s / Math.max(0.05, old.s))), bh.l);
+      b.color.copy(c); recolorBlock(b);
+    }
+  }
+}
+// name tags over the houses: YOUR HOUSE, the other players' names, or nothing for an empty house
+function relabel(mySlot) {
+  for (const h of houses) {
+    if (!h.label) continue;
+    if (!h.owner) { h.label.visible = false; continue; }
+    const txt = h.i === mySlot ? 'YOUR HOUSE' : (teamOf && isMate(chars[0], h.owner) ? `${h.owner.name} (TEAM)` : h.owner.name).toUpperCase();
+    h.label.material.map = labelTex(txt, hex(COLORS[h.i])); h.label.material.needsUpdate = true; h.label.visible = true;
+  }
+  sleeveMat.color.setHex(COLORS[mySlot]); if (fpMats.Body) fpMats.Body.color.setHex(COLORS[mySlot]);
 }
 function startMatch() {
   if (running || over) return;
   if (net.role === 'client') { lobbyStatus('Waiting for the host to light the fuse…'); return; }
   if (net.role === 'host') {   // everyone starts together; bots fill the free houses
-    const free = [1, 2, 3].filter(s => !net.players.some(p => p.slot === s));
-    const d = { t: 'start', players: net.players, bots: free.slice(0, settings.bots), minutes: settings.minutes, mode: settings.mode };
+    const d = { t: 'start', minutes: settings.minutes, mode: settings.mode, teams: null, remap: null };
+    if (settings.teams === '2v2') {
+      // the host's team gets slot 0 and its nearest house; friends go to the houses of the team they picked
+      const P = teamPairs(), mine = settings.team, slots = { [mine]: [P.a[1]], [1 - mine]: [...P.b] };
+      const remap = {}, players = [{ ...net.players[0], team: mine }];
+      for (const p of net.players.slice(1)) {
+        const want = p.team === 1 ? 1 : 0, s = slots[want].shift() ?? slots[1 - want].shift();   // a full team: the other one
+        remap[p.slot] = s; players.push({ ...p, slot: s, team: s === P.a[1] ? mine : 1 - mine });
+      }
+      for (const c of net.peers) if (remap[c.slot] !== undefined) c.slot = remap[c.slot];
+      net.players = players;
+      d.teams = [0, 1, 2, 3].map(s => (P.a.includes(s) ? mine : 1 - mine));
+      d.remap = remap;
+      d.bots = [1, 2, 3].filter(s => !players.some(p => p.slot === s));   // 2 vs 2 always fills all four houses
+    } else d.bots = [1, 2, 3].filter(s => !net.players.some(p => p.slot === s)).slice(0, settings.bots);
+    d.players = net.players.map(p => ({ slot: p.slot, name: p.name, team: p.team, prof: p.prof }));
     net.started = true;
+    lastStart = d;   // sent again to anyone who drops out and comes back
     broadcast(d); netStart(d);
     return;
   }
   MATCH_TIME = settings.minutes * 60; timeLeft = MATCH_TIME;
+  if (settings.teams === '2v2') {   // you and the nearest house against the other two; 3 bots
+    const P = teamPairs(), mine = settings.team;
+    applyTeams([0, 1, 2, 3].map(s => (P.a.includes(s) ? mine : 1 - mine)));
+  }
   const me = makeChar(0, false);
-  for (let i = 1; i <= settings.bots; i++) makeChar(i, true);
+  setProf(me, publicOf(profile));
+  for (let i = 1; i <= (teamOf ? 3 : settings.bots); i++) makeChar(i, true);
+  relabel(0);
   for (let k = 0; k < 18; k++) { const [x, z] = randStreet(); spawnItem('part', x, z, null, 0.3, randomPart()); }
   // start looking out of your door, toward the street
   look.yaw = Math.atan2(me.house.f.x, me.house.f.z); look.pitch = -0.08;
@@ -2343,47 +2750,62 @@ function startMatch() {
   showPause(true);   // hidden again as soon as the mouse locks
   lockMouse();
   playMusic('game');
-  toast(advanced() ? 'Advanced mode: Repair Kits and Steel Plates are on your blueprint' : 'Esc pauses · V switches camera · your workbench is at the back of your house');
+  if (teamOf) { const mate = chars.find(c => isMate(me, c)); toast(`2 vs 2: you're on the ${TEAM_NAMES[me.team]} team with ${mate ? mate.name : 'nobody'}. Your teammate can walk through your door.`); }
+  else toast(advanced() ? 'Advanced mode: Repair Kits and Steel Plates are on your blueprint' : 'Esc pauses · V switches camera · your workbench is at the back of your house');
 }
 // ---------- Online play: starting, the host's updates, the friends' mirror ----------
-let netActor = null, nextId = 1, snapT = 0, sendT = 0;
+let netActor = null, nextId = 1, snapT = 0, sendT = 0, lastStart = null, lastEnd = null;
 const charBySlot = s => chars.find(c => c.i === s);
-const hex = n => '#' + n.toString(16).padStart(6, '0');
 function netStart(d) {
   if (running || over) return;
   net.started = true;
+  if (CL() && d.remap && d.remap[net.slot] !== undefined) net.slot = d.remap[net.slot];   // 2 vs 2 moved you to your team's house
   settings.mode = d.mode; MATCH_TIME = d.minutes * 60; timeLeft = MATCH_TIME;
+  applyTeams(d.teams || null);
   for (const p of d.players) NAMES[p.slot] = p.name;
   const me = makeChar(net.slot, false);   // you are always chars[0]
+  setProf(me, publicOf(profile));
+  if (d.at) placeMe(d.at);   // came back mid-match: you're where your house's bot left you
   for (const s of [...d.players.map(p => p.slot), ...d.bots]) {
     if (s === net.slot) continue;
     const bot = d.bots.includes(s), c = makeChar(s, bot && H());
+    setProf(c, bot ? botProf(s) : cleanPublic((d.players.find(p => p.slot === s) || {}).prof));   // their level, title, hat and perks
     c.netPos = c.pos.clone(); c.netVy = 0;
     if (CL()) c.puppet = true; else if (!bot) c.remote = true;
   }
-  for (const p of d.players) {   // name tags over the houses
-    const lab = houses[p.slot].label;
-    if (lab) { lab.material.map = labelTex(p.slot === net.slot ? 'YOUR HOUSE' : p.name.toUpperCase(), hex(COLORS[p.slot])); lab.material.needsUpdate = true; }
-  }
-  sleeveMat.color.setHex(COLORS[net.slot]); if (fpMats.Body) fpMats.Body.color.setHex(COLORS[net.slot]);
+  relabel(net.slot);
   if (H()) for (let k = 0; k < 18; k++) { const [x, z] = randStreet(); spawnItem('part', x, z, null, 0.3, randomPart()); }
   if (CL()) for (let n = items.length - 1; n >= 0; n--) removeItem(items[n]);   // the host's items arrive with its first update
   look.yaw = Math.atan2(me.house.f.x, me.house.f.z); look.pitch = -0.08;
   showMenu(false); running = true; showPause(true); playMusic('game');
   if (H()) lockMouse(); else $('pauseMsg').textContent = 'The match has started! Click Resume to jump in.';   // (the mouse only locks on a click)
-  toast(`Online match: ${d.players.map(p => p.name).join(', ')}${d.bots.length ? ` + ${d.bots.length} bot${d.bots.length > 1 ? 's' : ''}` : ''}. Esc doesn't pause online.`);
+  if (d.rejoin) toast('🔌 Back in the match! Your house is how the bot left it.');
+  else toast(`Online match: ${d.players.map(p => p.name).join(', ')}${d.bots.length ? ` + ${d.bots.length} bot${d.bots.length > 1 ? 's' : ''}` : ''}${teamOf ? ` · you're ${TEAM_NAMES[me.team]}` : ''}. Esc doesn't pause online.`);
 }
 // host → friends, 15 times a second: where everyone and everything is
+const SNAP_ITEMS = 150;   // after a big collapse only the loose items nearest a friend go out (keeps updates small)
+function snapItems() {
+  if (items.length <= SNAP_ITEMS) return items;
+  const fr = chars.filter(c => c.remote), far = it => fr.reduce((m, c) => Math.min(m, Math.abs(it.pos.x - c.pos.x) + Math.abs(it.pos.z - c.pos.z)), 1e9);
+  return items.map(it => [far(it), it]).sort((a, b) => a[0] - b[0]).slice(0, SNAP_ITEMS).map(e => e[1]);
+}
 function snapshot() {
   for (const it of items) if (!it.id) it.id = nextId++;
   for (const b of flying) if (!b.id) b.id = nextId++;
+  const s = snapshot0();
+  if (items.length > 60 && JSON.stringify(s).length > MAX_MSG - 2000) s.it = s.it.slice(0, 50);   // never over the size limit
+  return s;
+}
+function snapshot0() {
   return {
     t: 's', tl: r2(timeLeft), ot: overtime ? 1 : 0,
     c: chars.map(c => [c.i, r2(c.pos.x), r2(c.pos.y), r2(c.pos.z), r2(c.face), c.held || '', c.heldKind || '',
-      (c.ghost ? 1 : 0) | (c.moving ? 2 : 0) | (c.onGround ? 4 : 0) | (c.stun > 0.25 ? 8 : 0) | (c.charge >= 0 ? 16 : 0), c.score, r2(c.remote ? c.netVy : c.vy)]),
+      (c.ghost ? 1 : 0) | (c.moving ? 2 : 0) | (c.onGround ? 4 : 0) | (c.stun > 0.25 ? 8 : 0) | (c.charge >= 0 ? 16 : 0) | (c.ragT > 0 ? 32 : 0), c.score, r2(c.remote ? c.netVy : c.vy)]),
     h: houses.filter(h => h.owner).map(h => [h.i, PART_KEYS.map(k => h.parts[k] || 0).join(','), h.bombs.join(','), h.tools.join(','), h.craftT >= 0 ? 1 : 0, h.destroyed ? 1 : 0]),
-    it: items.map(it => [it.id, it.type, it.kind || '', r2(it.pos.x), r2(it.pos.y), r2(it.pos.z), it.chute ? 1 : 0]),
+    it: snapItems().map(it => [it.id, it.type, it.kind || '', r2(it.pos.x), r2(it.pos.y), r2(it.pos.z), it.chute ? 1 : 0]),
     fl: flying.map(b => [b.id, b.kind, r2(b.m.position.x), r2(b.m.position.y), r2(b.m.position.z), b.state, b.owner ? b.owner.i : -1]),
+    st: street.snap(),   // traffic, neighbours, dumpster lids
+    ca: carts.snap(),    // shopping carts
   };
 }
 function hostNet(dt) {
@@ -2395,12 +2817,72 @@ function hostNet(dt) {
       c.vel.set(0, 0, 0); c.vy = 0; c.stun = 0;
     }
   }
-  if (netBr.length || netFx.length) broadcast({ t: 'e', b: netBr.splice(0), f: netFx.splice(0) });
-  if (running && (snapT -= dt) <= 0) { snapT = 1 / 15; broadcast(snapshot()); }
+  if (netBr.length || netFx.length) sendEvents();
+  if (running && (snapT -= dt) <= 0) { snapT = 1 / 15; broadcastLossy(snapshot()); }   // a friend with a clogged line skips one; the next replaces it
+}
+// Brick changes go out packed: grouped by what happened (and by which blast), the ids sorted and written as
+// small base-36 steps, split so no message comes near PeerJS's size limit. (One message per brick with 6
+// numbers each was far too big after a collapse: PeerJS refused it with an error, and that error kicked the friend.)
+const encIds = ids => { let prev = 0; return ids.map(v => { const s = (v - prev).toString(36); prev = v; return s; }).join(','); };
+const decIds = s => { const out = []; let prev = 0; if (s) for (const p of String(s).split(',')) { const v = parseInt(p, 36); if (v >= 0) out.push(prev += v); } return out; };
+const BR_ORDER = [3, 4, 2, 0, 1];   // put back, plate and dent before breaking: the friend ends with the same bricks as the host
+const EV_CHARS = 9000, EV_IDS = 1500;
+function sendEvents() {
+  const groups = new Map();
+  for (let n = 0; n + 5 < netBr.length; n += 6) {
+    const m = netBr[n + 1], key = m === 0 ? `0|${netBr[n + 2]}|${netBr[n + 3]}|${netBr[n + 4]}|${netBr[n + 5]}` : m === 1 ? `1|${netBr[n + 5]}` : `${m}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, g = { m, o: m === 0 ? [netBr[n + 2], netBr[n + 3], netBr[n + 4]] : [0, 0, 0], pw: netBr[n + 5], ids: [] });
+    g.ids.push(netBr[n]);
+  }
+  netBr.length = 0;
+  let msg = { t: 'e', g: [], f: netFx.splice(0) }, size = msg.f.length ? JSON.stringify(msg.f).length : 0;
+  for (const g of [...groups.values()].sort((a, b) => BR_ORDER.indexOf(a.m) - BR_ORDER.indexOf(b.m))) {
+    g.ids.sort((a, b) => a - b);
+    for (let s = 0; s < g.ids.length; s += EV_IDS) {
+      const ids = encIds(g.ids.slice(s, s + EV_IDS));
+      if (size + ids.length > EV_CHARS && (msg.g.length || msg.f.length)) { broadcast(msg); msg = { t: 'e', g: [], f: [] }; size = 0; }
+      msg.g.push([g.m, g.o[0], g.o[1], g.o[2], g.pw, ids]); size += ids.length + 40;
+    }
+  }
+  if (msg.g.length || msg.f.length) broadcast(msg);
+}
+// a set of bricks (ids a to b) as runs "gap.length" in base 36: a whole broken wall is a few characters
+function encRuns(test, a, b) {
+  const out = []; let prev = a, n = a;
+  while (n < b) {
+    if (!test(bricks[n])) { n++; continue; }
+    const s = n; while (n < b && test(bricks[n])) n++;
+    out.push((s - prev).toString(36) + '.' + (n - s).toString(36)); prev = n;
+  }
+  return out.join(',');
+}
+function decRuns(str, a, fn) {
+  let n = a;
+  if (str) for (const r of String(str).split(',')) {
+    const [g, l] = r.split('.').map(v => parseInt(v, 36) || 0);
+    n += g; for (const e = n + l; n < e; n++) fn(n);
+  }
+}
+const SYNC_IDS = 2500;
+// A friend came back (the line dropped, or they reloaded): they take their house back from the bot and
+// get the match as it is now: the start again (for a reload), where they are, and every broken or steel brick.
+function rejoinFriend(slot, c) {
+  if (!lastStart) return;
+  if (c && !c.remote) { c.remote = true; c.isBot = false; c.name = c.name.replace(/ \(bot\)$/, ''); say(`🔌 ${NAMES[slot]} is back!`); }
+  if (c) { c.netPos.copy(c.pos); c.netVy = 0; }
+  const at = c ? [r2(c.pos.x), r2(c.pos.y), r2(c.pos.z)] : null;
+  sendTo(slot, { ...lastStart, remap: null, rejoin: true, at });
+  for (let a = 0; a < bricks.length; a += SYNC_IDS) {
+    const b = Math.min(bricks.length, a + SYNC_IDS);
+    sendTo(slot, { t: 'sync', a, b, d: encRuns(q => !q.alive, a, b), s: encRuns(q => q.alive && q.steel >= 0, a, b), at: a === 0 ? at : null });
+  }
+  if (over && lastEnd) sendTo(slot, lastEnd);
 }
 function onHostMsg(slot, d) {
   const c = charBySlot(slot);
-  if (d.t === 'left') { if (c && c.remote) { c.remote = false; c.isBot = true; c.name += ' (bot)'; say(`${NAMES[slot]} left. A bot takes over.`); } return; }
+  if (d.t === 'left') { if (c && c.remote) { c.remote = false; c.isBot = true; c.name += ' (bot)'; say(`${NAMES[slot]} left. A bot takes over until they're back.`); } return; }
+  if (d.t === 'rejoin') { rejoinFriend(slot, c); return; }
   if (!c || !c.remote || !running || over) return;
   if (d.t === 'p') { c.netPos.set(d.x, d.y, d.z); c.face = d.f; c.moving = !!d.m; c.onGround = !!d.g; c.netVy = d.vy; c.charge = d.ch ? 0 : -1; return; }
   if (d.t !== 'a') return;
@@ -2413,12 +2895,13 @@ function hostAction(c, d) {
   switch (d.a) {
     case 'pick': {
       const it = items.find(x => x.id === d.id);
-      if (it && !c.held && !c.ghost && it.pos.distanceTo(c.pos) < REACH + 2) {
-        give(c, it.type, it.kind); removeItem(it);
-        if (it.type === 'code') toast('You found a strange code… somewhere there must be a nuke.');
-      }
+      if (it && !c.held && !c.ghost && it.pos.distanceTo(c.pos) < REACH + 2) takeItem(c, it);
       break;
     }
+    case 'dump': { const k = street.dumpNear(c, 2.6); if (k === d.i && !c.held && !c.ghost) street.search(k, c); break; }
+    case 'cart': { const k = carts.carts[d.i]; if (k && !c.ghost && c.held !== 'nuke' && Math.hypot(k.pos.x - c.pos.x, k.pos.z - c.pos.z) < REACH + 2) carts.grab(c, k); break; }
+    case 'cartoff': carts.release(c, 1.5); break;
+    case 'cartput': carts.putIn(c); break;
     case 'throw':
       if (c.held === 'bomb') launchBomb(c, v3(d.P), v3(d.V), c.heldKind);
       else if (c.held === 'nuke') launchBomb(c, v3(d.P), v3(d.V), 'nuke');
@@ -2460,26 +2943,51 @@ function onClientMsg(d) {
   if (d.t === 'welcome') {
     net.slot = d.slot;
     if (d.seed !== seed) { location.search = `?seed=${d.seed}&join=${d.code}&name=${encodeURIComponent(net.name)}`; return; }   // same map as the host
+    if (d.rejoin) { if (running) toast('🔌 Reconnected! Catching up with the host…'); else lobbyStatus('Getting you back into the match…'); return; }
     lobbyStatus(`You're in room ${d.code}. Waiting for the host to light the fuse…`);
     const go = $('go'); if (go) { go.textContent = 'WAITING FOR HOST'; go.disabled = true; }
   } else if (d.t === 'start') netStart(d);
   else if (d.t === 's') applySnap(d);
   else if (d.t === 'e') applyEvents(d);
+  else if (d.t === 'sync') applySync(d);
+  else if (d.t === 'lost') { if (running && !over) toast(`🔌 Lost the host… reconnecting (${d.n}/${d.of})`); else if (!over) lobbyStatus('Lost the host… reconnecting'); }
   else if (d.t === 'm') toast(d.text);
   else if (d.t === 'kb' && running && !over) {
     const me = chars[0];
     me.vel.x += d.v[0]; me.vel.z += d.v[1];
     if (d.vy > 0) { me.vy = Math.max(me.vy, d.vy); me.onGround = false; }
-    if (d.s > 0) { me.stun = Math.max(me.stun, d.s); me.charge = -1; hideArc(); if (d.s >= 0.3) { hurt(0.7); oneShot(me, 'Hit', 0.45); } }
+    if (d.s > 0) { me.stun = Math.max(me.stun, d.s); me.charge = -1; hideArc(); if (d.s >= 0.3) { hurt(0.7); oneShot(me, 'Hit', 0.45); sfx('oof'); if (d.s >= 0.45) startRag(me, d.v[0], d.v[1], d.s + 0.35); } }
   } else if (d.t === 'end') endMatch(null, d);
   else if (d.t === 'hostgone') {
     if (running && !over) endMatch(null, { title: 'The host left the match.', rows: [...chars].sort((a, b) => b.score - a.score).map(c => ({ name: c.name, score: c.score, win: false })) });
     else if (!over) lobbyStatus('The host closed the room. Reload to try again.');
   }
 }
+function placeMe(at) {
+  const me = chars[0]; if (!me || !Array.isArray(at)) return;
+  me.pos.set(+at[0] || 0, +at[1] || 0, +at[2] || 0); me.vel.set(0, 0, 0); me.vy = 0;
+}
+// came back mid-match: make our bricks match the host's (quietly: no debris, no sound)
+function applySync(d) {
+  if (!running) return;
+  const a = d.a | 0, b = Math.min(bricks.length, d.b | 0); if (b <= a) return;
+  const dead = new Uint8Array(b - a), steel = new Uint8Array(b - a);
+  decRuns(d.d, a, n => { if (n < b) dead[n - a] = 1; });
+  decRuns(d.s, a, n => { if (n < b) steel[n - a] = 1; });
+  for (let n = a; n < b; n++) {
+    const q = bricks[n]; if (!q) continue;
+    if (dead[n - a]) {
+      if (q.alive) { q.alive = false; q.bld.alive--; hideBlock(q); if (q.twin && q.twin.alive) { q.twin.alive = false; q.bld.alive--; } }
+    } else {
+      if (!q.alive) restoreBrick0(q);
+      if (steel[n - a] && q.steel < 0) plateBrick0(q);
+    }
+  }
+  if (d.at) placeMe(d.at);
+}
 function netGhost(c) {
   c.ghost = true; c.charge = -1; clearHeld(c); ghostLook(c);
-  if (c === chars[0]) { if (bp.open) closeBlueprint(); toast('You are a ghost. Punch (F / right click) carriers to knock items out of their hands.'); }
+  if (c === chars[0]) { if (bp.open) closeBlueprint(); sfx('ghost'); toast('You are a ghost. Punch (F / right click) carriers to knock items out of their hands.'); }
 }
 function addChute(it) {
   const ch = new THREE.Group();
@@ -2490,10 +2998,15 @@ function applySnap(d) {
   if (!running || over) return;
   timeLeft = d.tl;
   if (d.ot && !overtime) startOvertime();
+  street.apply(d.st);
+  carts.apply(d.ca, chars[0], charBySlot, cartLock);
   for (const e of d.c) {
     const c = charBySlot(e[0]); if (!c) continue;
     const me = c === chars[0];
-    if (!me) { c.netPos.set(e[1], e[2], e[3]); c.face = e[4]; c.moving = !!(e[7] & 2); c.onGround = !!(e[7] & 4); c.stun = e[7] & 8 ? 0.5 : 0; c.charge = e[7] & 16 ? 0 : -1; c.vy = e[9]; }
+    if (!me) {
+      c.netPos.set(e[1], e[2], e[3]); c.face = e[4]; c.moving = !!(e[7] & 2); c.onGround = !!(e[7] & 4); c.stun = e[7] & 8 ? 0.5 : 0; c.charge = e[7] & 16 ? 0 : -1; c.vy = e[9];
+      if (e[7] & 32) { if (c.ragT > 0) c.ragT = Math.max(c.ragT, 0.2); else startRag(c, e[1] - c.pos.x, e[3] - c.pos.z, 0.6); }   // knocked down on the host
+    }
     c.score = e[8];
     if ((e[7] & 1) && !c.ghost) netGhost(c);
     const held = e[5] || null, hk = e[6] || null;
@@ -2506,7 +3019,7 @@ function applySnap(d) {
     e[1].split(',').forEach((v, n) => { h.parts[PART_KEYS[n]] = +v; });
     h.bombs = e[2] ? e[2].split(',') : []; h.tools = e[3] ? e[3].split(',') : [];
     h.craftT = e[4] ? 0 : -1;
-    if (e[5] && !h.destroyed) { h.destroyed = true; if (h.label) h.label.visible = false; }
+    if (e[5] && !h.destroyed) { h.destroyed = true; if (h.label) h.label.visible = false; sfx('rumble', { x: h.cx, y: 2, z: h.cz }, { size: 3 }); slowMo(); }
     refreshPile(h);
   }
   const seen = new Set();
@@ -2538,13 +3051,15 @@ function applySnap(d) {
 }
 const _np = new THREE.Vector3(), _nq = new THREE.Vector3();
 function applyEvents(d) {
-  const B = d.b || [];
-  for (let n = 0; n + 5 < B.length; n += 6) {
-    const b = bricks[B[n]], m = B[n + 1]; if (!b) continue;
-    if (m === 0 || m === 1) { if (b.alive) { b.hp = 1; destroyBlock(b, m ? null : _np.set(B[n + 2], B[n + 3], B[n + 4]), null, B[n + 5], m === 1); } }
-    else if (m === 2) dentBrick0(b);
-    else if (m === 3) restoreBrick0(b);
-    else if (m === 4) plateBrick0(b);
+  for (const g of d.g || []) {   // [mode, ox, oy, oz, power, ids]
+    const m = g[0];
+    for (const id of decIds(g[5])) {
+      const b = bricks[id]; if (!b) continue;
+      if (m === 0 || m === 1) { if (b.alive) { b.hp = 1; destroyBlock(b, m ? null : _np.set(g[1], g[2], g[3]), null, g[4], m === 1); } }
+      else if (m === 2) dentBrick0(b);
+      else if (m === 3) restoreBrick0(b);
+      else if (m === 4) plateBrick0(b);
+    }
   }
   for (const f of d.f || []) {
     const k = f[0];
@@ -2596,7 +3111,9 @@ const escHtml = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};
 function lobbyStatus(t) { const e = $('netStatus'); if (e) e.textContent = t; }
 function lobbyPlayers(list) {
   const e = $('netPlayers'); if (!e) return;
-  e.innerHTML = list.map(p => `<span style="color:${hex(COLORS[p.slot])}">● ${escHtml(p.name)}${p.slot === net.slot ? ' (you)' : ''}</span>`).join('');
+  const teams = net.mode === '2v2';   // 2 vs 2: the dot shows the team each player picked
+  e.innerHTML = (teams ? '<span>2 vs 2:</span>' : '') + list.map(p => { const pr = cleanPublic(p.prof);
+    return `<span style="color:${teams ? hex(TEAM_COLORS[p.team === 1 ? 1 : 0][0]) : hex(COLORS[p.slot])}" title="${escHtml(pr.title)}">● ${escHtml(p.name)} <small>Lv ${pr.lvl}</small>${p.slot === net.slot ? ' (you)' : ''}</span>`; }).join('');
 }
 function lobbyName() {
   const inp = $('netName'); let n = (inp && inp.value.trim()) || '';
@@ -2610,6 +3127,7 @@ function doHost() {
   if (net.role !== 'off') return;
   net.onStatus = lobbyStatus; net.onLobby = lobbyPlayers; net.onHostMsg = onHostMsg;
   lobbyStatus('Opening a room…'); lobbyLock();
+  net.team = settings.team; net.mode = settings.teams;
   hostRoom(lobbyName(), seed);
   const go = $('go'); if (go) go.textContent = 'BLOW IT UP (everyone)';
 }
@@ -2632,9 +3150,14 @@ function initLobby() {
   if (q.get('join')) { if (q.get('name')) nm.value = q.get('name'); $('netCode').value = q.get('join'); doJoin(q.get('join')); }   // came back on the host's map
 }
 initUI({
-  settings, known, seed, version: VERSION,
+  settings, known, seed, version: VERSION, profile, onProfile: profileChanged,
   save: saveSettings, apply: applyGraphics,
   onStart: startMatch,
+  onTeams: () => {   // the teams chips: tell the room
+    net.team = settings.team; net.mode = settings.teams;
+    if (net.role === 'host' && !net.started && net.players[0]) { net.players[0].team = settings.team; pushLobby(); lobbyPlayers(net.players); }
+    else if (net.role === 'client' && !net.started) netSend({ t: 'team', team: settings.team });
+  },
   onNewMap: v => { if (net.role !== 'off') { lobbyStatus('You are in a room: reload the page to leave it before changing the map.'); return; } location.search = '?seed=' + (v === null || v === undefined ? Math.floor(Math.random() * 1e6) : v); },
   onResume: () => { $('pauseMsg').textContent = ''; lockMouse(); },
   onQuit: () => { location.reload(); },
@@ -2647,7 +3170,12 @@ initLobby();
 let last = performance.now(), clock = 0, fpsN = 0, fpsT = 0;
 function tick(now) {
   requestAnimationFrame(tick);
-  const rawDt = (now - last) / 1000, dt = Math.min(0.05, rawDt); last = now; clock += dt;
+  const rawDt = (now - last) / 1000; last = now;
+  // slow motion: a quarter speed for a second, then back to normal (online only the sound dulls)
+  if (slowT > 0) slowT -= Math.min(0.1, rawDt);
+  const slow = slowT > 0 ? Math.min(1, slowT / 0.7) : 0;
+  const dt = Math.min(0.05, rawDt) * (net.started ? 1 : 1 - slow * 0.72); clock += dt;
+  S.muffle(slow * (net.started ? 0.45 : 0.9));
   if (settings.gfx.fps) { fpsN++; fpsT += rawDt; if (fpsT >= 0.5) { setFps(true, Math.round(fpsN / fpsT)); fpsN = 0; fpsT = 0; } }
   const me = chars[0];
   const paused = running && !over && !locked && !net.started;   // an online match never pauses
@@ -2662,8 +3190,17 @@ function tick(now) {
       spawnParts(dt);
       updateOvertime(dt);
     }
+    street.update(dt);   // traffic, the mail truck, neighbours, dumpsters (friends online only mirror it)
+    carts.update(dt);    // shopping carts (friends move only the one they push)
     if (me.landed > 0) landKick = Math.min(0.18, me.landed * 0.015);
+    if (me.landed > 7) sfx('thud', null, { vol: 0.6 });
+    // footsteps (and the cart rattling along)
+    if (!me.ghost && me.moving && me.onGround) {
+      const st = Math.floor(me.bob / Math.PI);
+      if (st !== lastStep) { lastStep = st; sfx('step'); if (me.cart) sfx('rattle'); }
+    }
   } else if (running && over) for (const c of chars) if (!c.remote && !c.puppet) move(c, 0, 0, dt);   // the nuke's shockwave still throws everyone about
+  else if (!running) street.idle(dt);   // cars and neighbours behind the menu
   ePressed = wantPress = wantDrop = wantPunch = wantJump = wantDetonate = false;
   landKick *= Math.exp(-10 * dt);
   hurtA = Math.max(0, hurtA - dt * 1.6);
@@ -2677,15 +3214,29 @@ function tick(now) {
     updateDelayed(dt);
     updateFires(dt);
     updateDebris(dt, G);
+    // falling bricks: a rumble for a big collapse, a thud for a few
+    if (fallN > 6) sfx('rumble', fallAt, { size: Math.min(3, fallN / 30) }); else if (fallN) sfx('thud', fallAt, { vol: 0.5 });
+    fallN = 0;
+    // ticking time bombs, beeping land mines, crackling fires
+    for (const b of flying) {
+      if (b.state !== 'timer' && b.state !== 'mine') continue;
+      b.sndT = (b.sndT ?? 0) - dt;
+      if (b.sndT <= 0) { b.sndT = b.state === 'timer' ? 0.5 : 1.6; sfx(b.state === 'timer' ? 'tick' : 'beep', b.m.position, { vol: b.state === 'mine' ? 0.5 : 1 }); }
+    }
+    for (const f of fires) if (Math.random() < dt * 7) sfx('crackle', f);
     // effects
     for (let k = fx.length - 1; k >= 0; k--) {
       const f = fx[k]; f.t += dt; const u = f.t / f.life;
       if (f.type === 'ball') { f.m.scale.setScalar(f.R * (0.4 + u * 1.2)); f.m.material.opacity = 1 - u; if (!f.shock) f.m.material.color.setHSL(0.12 - u * 0.1, 1, 0.7 - u * 0.3); }
       else if (f.type === 'ring') { f.m.scale.setScalar(f.R * (0.5 + u * 3)); f.m.material.opacity = 0.8 * (1 - u); }
-      else if (f.type === 'light') f.m.intensity = (f.I || 60) * (1 - u);
+      else if (f.type === 'light') { if (ownsLight(f.m, f)) f.m.intensity = (f.I || 60) * (1 - u); }
       else if (f.type === 'spark') { f.v.y -= G * 0.6 * dt; f.m.position.addScaledVector(f.v, dt); f.m.scale.setScalar(Math.max(0.01, 1 - u)); }
       else if (f.type === 'bolt') f.m.material.opacity = 1 - u;
-      if (u >= 1) { scene.remove(f.m); fx.splice(k, 1); }
+      if (u >= 1) {
+        if (f.type === 'light') dropLight(f.m, f);   // pooled: stays in the scene, just goes dark
+        else { scene.remove(f.m); if (f.own) { f.m.material.dispose(); if (f.own > 1) f.m.geometry.dispose(); } }
+        fx.splice(k, 1);
+      }
     }
   }
   if (!paused) for (const c of chars) animChar(c, dt);
@@ -2698,11 +3249,12 @@ function tick(now) {
     camera.lookAt(0, 0, 0);
   }
   updateSmokeSight(dt);
+  S.listen(camera.position, right);   // your ears are where the camera is
   const fp = me ? me.pos : camera.position.clone().multiplyScalar(0.3);
   sun.target.position.set(Math.round(fp.x / 2) * 2, 0, Math.round(fp.z / 2) * 2);
   sun.position.copy(sun.target.position).add(SUN_OFF);
   renderer.clear();
   renderer.render(scene, camera);
-  if (me && isFP() && !me.ghost) { updateVM(me, dt); renderer.clearDepth(); renderer.render(vmScene, vmCam); }
+  if (me && isFP() && !me.ghost && !(me.ragLie > 0.5)) { updateVM(me, dt); renderer.clearDepth(); renderer.render(vmScene, vmCam); }
 }
 requestAnimationFrame(tick);

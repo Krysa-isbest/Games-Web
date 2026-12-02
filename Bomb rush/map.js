@@ -240,10 +240,10 @@ export function buildMap(seed, scene, { colors, names }) {
     const cx = x - 0.25 * c, cz = z + 0.25 * s, kx = along ? 1.15 : 0.87, kz = along ? 0.87 : 1.15;
     addCollider(cx - kx, cx + kx, cz - kz, cz + kz, wreck ? 1.5 : 1.68);
   }
-  function dumpster(x, z, alongX) {
-    oBox(M.paint, alongX, 1.9, 1.15, 1.1, x, 0.68, z, 0x2f6b3a);
-    oBox(M.paint, alongX, 1.96, 0.08, 1.16, x, 1.3, z, 0x24552e);
-    oBox(M.paint, alongX, 1.7, 0.1, 0.1, x, 0.1, z, 0x222222);
+  // dumpsters are drawn by street.js (their lids open when someone digs through them); f = the way the store faces
+  const dumpsters = [];
+  function dumpster(x, z, alongX, f) {
+    dumpsters.push({ x, z, ry: Math.atan2(-f.x, -f.z) });
     oCol(alongX, 1.9, 1.1, x, z, 1.32);
   }
   function trashcan(x, z) {
@@ -448,7 +448,7 @@ export function buildMap(seed, scene, { colors, names }) {
     b.frontOut = v3(b.L(0, b.hd + 1.6));
     b.spill = v3(b.L(0, b.hd + 0.9));
     // dumpster in the strip behind the store
-    const dq = b.L((rng() < 0.5 ? -1 : 1) * 2.5, -b.hd - 1.1); dumpster(dq.x, dq.z, b.alongX);
+    const dq = b.L((rng() < 0.5 ? -1 : 1) * 2.5, -b.hd - 1.1); dumpster(dq.x, dq.z, b.alongX, b.f);
     hides.push({ ...b.L((rng() < 0.5 ? -1 : 1) * 2.4, -b.hd + 1.2), kind: 'store', store: b, nukeAt: b.L(0, -b.hd + 1.7), nukeAlongX: !b.alongX });
     stores.push(b);
   });
@@ -700,5 +700,5 @@ export function buildMap(seed, scene, { colors, names }) {
 
   finishBlocks(scene);
   B.build(scene);
-  return { seed, houses, stores, nukePos, nukeObj, nukeCol, codeSpot, rareSpots, randStreet, hides: okHides, textures: Object.values(T) };
+  return { seed, houses, stores, nukePos, nukeObj, nukeCol, codeSpot, rareSpots, randStreet, dumpsters, hides: okHides, textures: Object.values(T) };
 }
