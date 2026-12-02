@@ -872,6 +872,19 @@
   }
 
   window.addEventListener('beforeunload', () => { if (P.role === 'host') broadcast({ t: 'bye' }); });
+
+  /* the round "UI" button (top right): hides the whole page UI except itself, and shows it again */
+  const uiBtn = document.createElement('button');
+  uiBtn.id = 'ui-toggle'; uiBtn.textContent = 'UI'; uiBtn.title = 'Hide the page UI'; uiBtn.setAttribute('aria-pressed', 'false');
+  uiBtn.onclick = () => {
+    const hidden = document.body.classList.toggle('ui-hidden');
+    uiBtn.title = hidden ? 'Show the page UI' : 'Hide the page UI';
+    uiBtn.setAttribute('aria-pressed', hidden);
+    const fr = $('pg-iframe');
+    if (fr && document.body.classList.contains('pg-playing')) setTimeout(() => fr.focus(), 50);   // keys go back to the game
+  };
+  document.body.appendChild(uiBtn);
+
   buildPanel();
   hookCards();
   render();
