@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rocket Simulator · Test Range</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Saira+Condensed:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="flash"></div>
+<div id="vignette"></div>
+<div id="crosshair" class="hidden"><i></i><div id="toolLabel"></div><div id="aimLabel"></div></div>
+<div id="lockHint" class="hidden"><b>CLICK THE VIEW TO TAKE CONTROL</b><span><kbd>Tab</kbd> or <kbd>Esc</kbd> gives the cursor back for the panels</span></div>
+
+<!-- top bar -->
+<header id="topbar">
+  <div class="emblem">
+    <svg viewBox="0 0 40 40" class="emblem-icon" aria-hidden="true">
+      <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="2.5"/>
+      <path d="M20 6 L23 17 L34 20 L23 23 L20 34 L17 23 L6 20 L17 17 Z" fill="currentColor"/>
+    </svg>
+    <div>
+      <div class="emblem-title">RANGE 7</div>
+      <div class="emblem-sub">EXPLOSIVE TEST CONSOLE</div>
+    </div>
+    <button class="bank" id="bank" title="Team bank · the shop is the Quartermaster's counter in the base">
+      <small id="bankLabel">TEAM BANK</small>
+      <b id="bankMoney">$0</b>
+      <span class="bank-tier" id="bankTier">TIER 1</span>
+    </button>
+  </div>
+  <div class="clock-block">
+    <div class="lamp" id="rangeLamp"><span></span><b id="rangeState">RANGE CLEAR</b></div>
+    <div class="clock" id="clock">T+ --:--.--</div>
+  </div>
+  <div class="top-right">
+    <div class="wind" title="Wind at ground level">
+      <svg viewBox="0 0 24 24" id="windArrow" aria-hidden="true"><path d="M12 2 L17 12 L13 11 L13 22 L11 22 L11 11 L7 12 Z" fill="currentColor"/></svg>
+      <div><small>WIND</small><b id="windSpeed">4.5 m/s</b></div>
+    </div>
+    <button class="crew-ind" id="crewInd" title="Online co-op (J)">
+      <span class="crew-dots" id="crewDots"></span><b id="crewText">SOLO</b>
+    </button>
+    <div class="saved" id="savedInd"><span></span>SAVED</div>
+    <div class="stats hidden" id="stats"></div>
+    <div class="fps" id="fpsBox"><small>FPS</small><b id="fps">--</b></div>
+    <button class="icon-btn" id="mapBtn" title="Tactical map (M)" aria-label="Tactical map">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3 3 5.5v15.5l6-2.5 6 2.5 6-2.5V3l-6 2.5L9 3zm1 2.2 4 1.7v12l-4-1.7v-12zM5 6.8l3-1.2v12l-3 1.2v-12zm11 .1 3-1.2v12l-3 1.2v-12z"/></svg>
+    </button>
+    <button class="icon-btn" id="shopBtn" title="Quartermaster (B, at the counter in the base)" aria-label="Quartermaster">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 7l2-4h14l2 4v2a3 3 0 0 1-2 2.8V21H5v-9.2A3 3 0 0 1 3 9V7zm2 2a1 1 0 0 0 2 0V7H5v2zm4 0a1.5 1.5 0 0 0 3 0V7H9v2zm5 0a1.5 1.5 0 0 0 3 0V7h-3v2zm5 0V7h-2v2a1 1 0 0 0 2 0zM7 13v6h4v-5h2v5h4v-6H7z"/></svg>
+    </button>
+    <button class="icon-btn" id="savesBtn" title="Saves (L)" aria-label="Saves">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 2v5h9V5H7zm5 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
+    </button>
+    <button class="icon-btn" id="settingsBtn" title="Settings (O)" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.7 7.7 0 0 0 1.7 1L11 21h4l.3-2.9a7.7 7.7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+    </button>
+  </div>
+</header>
+
+<!-- ordnance -->
+<aside id="ordnance" class="panel">
+  <div class="panel-head"><span class="tag">01</span>ORDNANCE</div>
+  <div class="tabs" id="groupTabs"></div>
+  <div class="list" id="itemList"></div>
+  <div class="selected" id="selected">
+    <div class="sel-name" id="selName">—</div>
+    <div class="sel-yield" id="selYield">—</div>
+    <div class="sel-stock" id="selStock">
+      <span id="selStockText">—</span>
+      <button class="mini ghost" id="selShop" title="Buy at the Quartermaster's counter in the base (B there)">QM <kbd>B</kbd></button>
+    </div>
+    <div class="sel-rings">
+      <div><i class="sw red"></i><span>Lethal</span><b id="selRed">—</b></div>
+      <div><i class="sw yellow"></i><span>Injury</span><b id="selYellow">—</b></div>
+      <div><i class="sw cloud"></i><span>Cloud top</span><b id="selCloud">—</b></div>
+    </div>
+    <div class="sel-rocket hidden" id="selRocket">
+      <div><span>Launch elevation <kbd>[</kbd><kbd>]</kbd></span><b id="selElev">—</b></div>
+      <div><span>Predicted impact</span><b id="selRange">—</b></div>
+      <div><span>Flight time</span><b id="selFlight">—</b></div>
+    </div>
+    <div class="sel-actions">
+      <button class="btn" id="autoBtn" title="Put the device down at a safe distance ahead (R): by hand when it is close, by air when it is far">PLACE AHEAD <kbd>R</kbd></button>
+      <button class="btn ghost" id="clearBtn" title="Remove all devices, craters, debris and smoke (X)">CLEAR <kbd>X</kbd></button>
+    </div>
+  </div>
+</aside>
+
+<!-- instruments -->
+<aside id="instruments" class="panel">
+  <div class="panel-head"><span class="tag">02</span>INSTRUMENTS · OBSERVER</div>
+  <div class="status" id="obsStatus" data-s="SAFE">
+    <div class="status-icon"></div>
+    <div><small>OBSERVER STATUS</small><b id="obsStatusText">NO DEVICE</b></div>
+  </div>
+  <div class="rows" id="obsRows">
+    <div class="row"><span>Distance to GZ</span><b id="iDist">—</b></div>
+    <div class="row"><span>Scaled distance Z</span><b id="iZ">—</b></div>
+    <div class="row"><span>Peak overpressure</span><b id="iPs">—</b></div>
+    <div class="row"><span>Shock arrival</span><b id="iArr">—</b></div>
+    <div class="row"><span>Positive phase</span><b id="iTd">—</b></div>
+    <div class="row"><span>Blast wind</span><b id="iWind">—</b></div>
+    <div class="row"><span>Thermal fluence</span><b id="iQ">—</b></div>
+    <div class="row"><span>Sound level</span><b id="iSpl">—</b></div>
+  </div>
+  <div class="panel-sub">BLAST · LIVE</div>
+  <div class="rows">
+    <div class="row"><span>Fireball</span><b id="iFb">—</b></div>
+    <div class="row"><span>Temperature</span><b><i class="temp-swatch" id="iTempSw"></i><span id="iTemp">—</span></b></div>
+    <div class="row"><span>Shock front</span><b id="iShock">—</b></div>
+    <div class="row"><span>Cloud height</span><b id="iCloud">—</b></div>
+    <div class="row"><span>Crater</span><b id="iCrater">—</b></div>
+  </div>
+  <div class="panel-sub">PRESSURE AT OBSERVER</div>
+  <canvas id="scope" width="300" height="120"></canvas>
+</aside>
+
+<!-- chain: the current link group -->
+<section id="chain" class="panel">
+  <div class="chain-head">
+    <span class="tag">03</span><span class="chain-title">CHAIN</span>
+    <div class="chips" id="groupChips"></div>
+    <b class="chain-count" id="chainCount">0/10</b>
+    <span class="chain-help"><kbd>N</kbd> new group · drag to reorder · <kbd>−</kbd><kbd>+</kbd> delay</span>
+  </div>
+  <div class="slots" id="slots"></div>
+</section>
+
+<!-- bottom console -->
+<footer id="console">
+  <div class="tools" id="tools">
+    <span class="lbl">TOOL</span>
+    <button data-tool="place" class="seg on"><kbd>1</kbd> PLACE</button>
+    <button data-tool="det" class="seg"><kbd>2</kbd> DETONATOR</button>
+  </div>
+  <div class="views" id="views">
+    <span class="lbl">VIEW <kbd>V</kbd></span>
+    <button data-view="eyes" class="seg on" title="Your own eyes (on foot or driving)">EYES</button>
+    <button data-view="tower" class="seg" title="A camera high above you">TOWER</button>
+    <button data-view="aerial" class="seg" title="A camera framing the device">AERIAL</button>
+    <button data-view="drone" class="seg" title="Free camera from here (G)">DRONE <kbd>G</kbd></button>
+  </div>
+  <div class="detonator">
+    <div class="guard" id="guard">
+      <div class="cover" id="cover"><span>ARM</span></div>
+      <button id="fireBtn" class="fire">LAUNCH</button>
+    </div>
+    <div class="det-key"><kbd>SPACE</kbd> fires the chain</div>
+  </div>
+  <div class="time">
+    <span class="lbl">TIME <kbd>,</kbd><kbd>.</kbd></span>
+    <div class="segs" id="timeSegs"></div>
+    <div class="speed"><small id="moveLabel">ON FOOT</small><b id="moveSpeed">0 km/h</b></div>
+  </div>
+</footer>
+
+<div id="log"></div>
+<div id="reports"></div>
+<div id="floats"></div>
+<div id="banner" class="hidden"><div class="banner-stripe"></div><small id="bannerKicker">CLEARANCE GRANTED</small><b id="bannerTitle"></b><span id="bannerSub"></span></div>
+<div id="hint">
+  <span><kbd>Mouse</kbd> look · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk / drive · <kbd>Shift</kbd> run / boost</span>
+  <span><kbd>E</kbd> jeep, Quartermaster · <kbd>M</kbd> tactical map</span>
+  <span><kbd>1</kbd> place: <kbd>LMB</kbd> by hand (near) or by air (far)</span>
+  <span><kbd>2</kbd> detonator: <kbd>RMB</kbd> link, <kbd>LMB</kbd> launch</span>
+  <span><kbd>F</kbd> pick up · <kbd>N</kbd> new group · <kbd>R</kbd> place ahead</span>
+  <span><kbd>[</kbd><kbd>]</kbd> rocket elevation · <kbd>C</kbd> follow rocket</span>
+  <span><kbd>G</kbd> drone (<kbd>Q</kbd><kbd>E</kbd> down/up, <kbd>Wheel</kbd> speed) · <kbd>V</kbd> views</span>
+  <span><kbd>P</kbd> pause · <kbd>H</kbd> hide UI · <kbd>Tab</kbd> cursor</span>
+  <span><kbd>J</kbd> online · <kbd>L</kbd> saves · <kbd>Ctrl</kbd><kbd>S</kbd> save · <kbd>O</kbd> settings</span>
+</div>
+
+<!-- Part 6: danger strip, prompt, killed in action -->
+<div id="danger" class="hidden" data-l="lethal"><i></i><div><b id="dangerTitle"></b><span id="dangerText"></span></div></div>
+<div id="prompt" class="hidden"><kbd>E</kbd><span id="promptText"></span></div>
+<div id="kia" class="hidden">
+  <div class="kia-card">
+    <div class="kia-stripe"></div>
+    <small>CASUALTY REPORT · RANGE 7</small>
+    <h2>KILLED IN ACTION</h2>
+    <div class="kia-rows">
+      <div><span>Device</span><b id="kiaWhat"></b></div>
+      <div><span>From ground zero</span><b id="kiaDist"></b></div>
+      <div><span>Peak overpressure</span><b id="kiaPs"></b></div>
+      <div><span>Cause</span><b id="kiaCause"></b></div>
+    </div>
+    <p>No money is lost; only the front-row bonus. Watch from outside the red ring, or from inside the bunker.</p>
+    <div class="kia-count" id="kiaCount">RESPAWN IN BUNKER 1 · 5</div>
+  </div>
+</div>
+
+<!-- tactical map -->
+<div id="tmap" class="hidden">
+  <canvas id="tmapCanvas"></canvas>
+  <div class="tm-head"><span class="tag">07</span><b>TACTICAL MAP</b><span class="tm-sub">RANGE 7 · GRID NORTH UP · THE RANGE LIES NORTH OF THE BUNKER</span><button class="icon-btn close" id="tmClose" aria-label="Close the map">✕</button></div>
+  <aside class="tm-side panel" id="tmapSide">
+    <div class="panel-head"><span class="tag">AIR</span>DELIVERY ORDER</div>
+    <div class="tm-sec">
+      <div class="tm-item" id="tmItem">—</div>
+      <div class="tm-yield" id="tmYield">—</div>
+      <div class="tm-row"><span>Stock</span><b id="tmStock">—</b></div>
+      <div class="tm-row"><span>Rings</span><b id="tmRings">—</b></div>
+      <div class="tm-row"><span>Rocket heading <kbd>Q</kbd><kbd>E</kbd></span><b id="tmHeading">—</b><button class="mini ghost" id="tmAuto" title="Point rockets away from the base">AUTO</button></div>
+    </div>
+    <div class="panel-sub">FLEET</div>
+    <div class="tm-sec">
+      <div class="tm-row"><span>Helicopters</span><b id="tmHelis">3/3</b></div>
+      <div class="tm-row"><span>Cargo plane · over 12 km</span><b id="tmPlane">READY</b></div>
+      <div class="tm-flights" id="tmFlights"></div>
+    </div>
+    <div class="panel-sub">LINK GROUP · RMB A DEVICE</div>
+    <div class="tm-sec"><div class="chips" id="tmGroups"></div></div>
+    <div class="panel-sub">LEGEND</div>
+    <div class="tm-legend">
+      <div><i class="lg red"></i>Lethal: a player here is killed</div>
+      <div><i class="lg yellow"></i>Injury: front row, +25 % pay</div>
+      <div><i class="lg fall"></i>Fallout drifts downwind</div>
+      <div><i class="lg route"></i>Aircraft route · <b>×</b> rocket impact</div>
+    </div>
+    <div class="tm-keys"><kbd>LMB</kbd> order here · <kbd>RMB</kbd> link · <kbd>F</kbd> recall · drag or <kbd>WASD</kbd> pan · <kbd>Wheel</kbd> zoom · <kbd>Space</kbd> fire · rings <b id="tmRingMode">ALL</b></div>
+    <div class="tm-btns"><button class="btn ghost" id="tmMe">ME <kbd>C</kbd></button><button class="btn ghost" id="tmBase">BASE</button><button class="btn ghost" id="tmRingBtn">RINGS <kbd>Z</kbd></button></div>
+  </aside>
+</div>
+
+<!-- settings -->
+<div id="settings" class="panel modal wide hidden" role="dialog" aria-label="Settings">
+  <div class="panel-head"><span class="tag">⚙</span>SETTINGS<button class="icon-btn close" id="settingsClose" aria-label="Close">✕</button></div>
+  <div class="set-tabs" id="setTabs"></div>
+  <div class="set-body" id="setBody"></div>
+  <div class="set-foot">
+    <button class="btn ghost" id="setReset">RESET ALL</button>
+    <p class="set-note">Every number in the game comes from real blast formulas: Kinney-Graham overpressure, Rankine-Hugoniot shock speed, Sedov-Taylor fireball growth and Stefan-Boltzmann light.</p>
+  </div>
+</div>
+
+<!-- shop -->
+<div id="shop" class="panel modal shop hidden" role="dialog" aria-label="Shop">
+  <div class="panel-head"><span class="tag">05</span>QUARTERMASTER · REQUISITIONS<span class="shop-bank" id="shopBank"></span><button class="icon-btn close" id="shopClose" aria-label="Close">✕</button></div>
+  <div class="shop-body">
+    <nav class="shop-tiers" id="shopTiers"></nav>
+    <div class="shop-main">
+      <div class="shop-clear" id="shopClear"></div>
+      <div class="shop-items" id="shopItems"></div>
+    </div>
+  </div>
+  <div class="shop-foot" id="shopFoot"></div>
+</div>
+
+<!-- online -->
+<div id="online" class="panel modal wide hidden" role="dialog" aria-label="Online co-op">
+  <div class="panel-head"><span class="tag">06</span>RADIO · ONLINE CO-OP<span class="net-state" id="netState"></span><button class="icon-btn close" id="onlineClose" aria-label="Close">✕</button></div>
+  <div class="net-body">
+    <label class="net-name">CALLSIGN <input id="netName" maxlength="16" spellcheck="false"></label>
+    <div class="net-off" id="netOff">
+      <div class="net-card">
+        <h4>HOST THIS RANGE</h4>
+        <p>Your range, bank and save are shared. Friends join with the code. Only you save.</p>
+        <button class="btn" id="netHost">OPEN ROOM</button>
+      </div>
+      <div class="net-card">
+        <h4>JOIN A FRIEND</h4>
+        <p>You see and play on their range. Your own range is saved first and waits for you.</p>
+        <div class="net-join"><input id="netCode" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off"><button class="btn" id="netJoin">JOIN</button></div>
+      </div>
+    </div>
+    <div class="net-on hidden" id="netOn">
+      <div class="net-code"><small>ROOM CODE</small><b id="netCodeShow">-----</b><button class="mini" id="netCopy">COPY LINK</button></div>
+      <div class="net-list" id="netList"></div>
+      <button class="btn ghost" id="netLeave">LEAVE</button>
+    </div>
+    <div class="net-status" id="netStatus"></div>
+  </div>
+  <div class="save-foot">Up to 6 players. The host runs the range: placing, linking, firing, buying and the time controls all go through the host, and everyone sees the same blasts. If the host leaves, the room closes.</div>
+</div>
+
+<!-- host gone -->
+<div id="netGone" class="panel modal hidden" role="alertdialog" aria-label="The host left">
+  <div class="panel-head"><span class="tag">!</span>LINE DEAD</div>
+  <p class="gone-text">The host closed the range or the connection was lost.</p>
+  <div class="gone-act"><button class="btn big" id="netGoneBtn">BACK TO MY RANGE</button></div>
+</div>
+
+<!-- saves -->
+<div id="saves" class="panel modal wide hidden" role="dialog" aria-label="Saves">
+  <div class="panel-head"><span class="tag">04</span>SAVES<span class="active-save" id="activeSave"></span><button class="icon-btn close" id="savesClose" aria-label="Close">✕</button></div>
+  <div class="save-new">
+    <input id="newSaveName" maxlength="40" placeholder="New save name" spellcheck="false">
+    <button class="btn" id="newSaveBtn">NEW SAVE</button>
+    <button class="btn" id="saveNowBtn">SAVE NOW <kbd>Ctrl</kbd><kbd>S</kbd></button>
+    <label class="btn ghost" id="importLbl">IMPORT<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+  </div>
+  <div class="save-list" id="saveList"></div>
+  <div class="save-foot">Saves live in this browser. Autosave runs after every blast, after changes, every minute and when you close the page. Deleting is instant and permanent: export a save to keep a copy.</div>
+</div>
+
+<!-- boot -->
+<div id="boot">
+  <div class="boot-card">
+    <div class="boot-stripe"></div>
+    <div class="boot-kicker">PART 6 · RANGE 7 BASE</div>
+    <h1>ROCKET SIMULATOR</h1>
+    <p>A desert test range with a military base. The army pays for <b>test data</b>: buy devices at the <b>Quartermaster</b>, set them up by hand or have a <b>helicopter</b> fly them out from the <b>tactical map</b> (M), link up to ten into a chain and launch it. Drive out in your <b>jeep</b>, and watch from <b>Bunker 1</b>: inside the red ring you die. <b>Sandbox</b> has everything unlocked and free.</p>
+    <div class="boot-actions" id="bootActions"></div>
+    <div class="boot-join"><input id="bootCode" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off"><button class="btn" id="bootJoin">JOIN A FRIEND</button></div>
+    <div class="boot-load" id="bootLoad">LOADING RANGE…</div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

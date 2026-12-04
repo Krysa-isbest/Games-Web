@@ -182,6 +182,16 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
    or use a title instead of a version: { title: 'New feature', date: '...', notes: [...] } — newest first */
 const GAMES = [
   {
+    file: 'Rocket Simulator/index.html', title: 'Rocket Simulator', subtitle: 'Range 7 test site', art: 'rocketsim',
+    desc: 'Test real explosives on a desert military range, from a firecracker to a 50-megaton bomb. Blasts follow real physics: fireballs, shock waves, craters and mushroom clouds at true scale. Place devices by hand or order them flown out by helicopter or cargo plane, link them into timed chains, watch from the bunker, earn money from every test and clear new tiers at the Quartermaster. Drive your jeep around the base, and stay out of the red ring.',
+    mp: null, mpNote: 'Online with up to 6 players: one hosts a room (J in the game) and friends join with its 5-letter code.', lang: 'English', genre: 'Simulation · First person',
+    updating: true, changelog: [
+      { version: '0.6', date: '2026-12-04', notes: [
+        'First release: explosions, placing and chains, rockets, saves, the shop and tiers, online co-op, the base with jeeps, air deliveries, the tactical map (M) and the danger warnings.',
+      ] },
+    ],
+  },
+  {
     file: 'Bomb rush/index.html', party: 'bombrush', title: 'Bomb Rush', subtitle: 'Flatten the block', art: 'bombrush',
     desc: 'A first-person demolition game on one city block. Grab junk off the street (pipes, wires, gunpowder and batteries), blow open stores to spill their stock, and build bombs on the blueprint at your workbench. The mix of 5 materials decides which of 30 bombs you get, from a plain Junk Bomb to rockets, thermite and an earthquake, and the rare ones need rare materials hidden at hazard crates. Every brick of another house you knock out is a point. Walls break brick by brick, roofs cave in, cars and a mail truck roll down the street, and somewhere a nuke and its code are hidden.',
     mp: null, mpNote: 'Online with up to 4 players, free for all or 2 vs 2: one hosts a room and friends join with its 5-letter code. Bots fill the empty houses.', lang: 'English', genre: 'Demolition · First person',
@@ -1000,6 +1010,21 @@ const GAMES = [
 
 /* Atmospheric card art: gradient sky + layered silhouettes */
 const ART = {
+  rocketsim: `
+    <defs><linearGradient id="grs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2a3e"/><stop offset=".55" stop-color="#c2643a"/><stop offset="1" stop-color="#f0b060"/></linearGradient>
+    <radialGradient id="grsf" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0"/><stop offset=".4" stop-color="#ffc040"/><stop offset="1" stop-color="#ff5a20" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#grs)"/>
+    <ellipse cx="250" cy="160" rx="140" ry="40" fill="url(#grsf)" opacity=".7"/>
+    <path d="M240 160 C238 120 242 95 240 70 L262 70 C260 95 264 120 262 160 Z" fill="#d8b890" opacity=".9"/>
+    <ellipse cx="251" cy="62" rx="62" ry="30" fill="#e8c8a0"/>
+    <ellipse cx="251" cy="54" rx="48" ry="22" fill="#f4dcb8"/>
+    <ellipse cx="251" cy="72" rx="56" ry="10" fill="#b88a68" opacity=".8"/>
+    <ellipse cx="251" cy="150" rx="30" ry="12" fill="url(#grsf)"/>
+    <path d="M0 168 Q120 158 200 166 T400 164 V200 H0 Z" fill="#a67c4e"/>
+    <path d="M0 180 Q150 172 260 182 T400 178 V200 H0 Z" fill="#8a6440"/>
+    <g fill="#3a3f26"><rect x="40" y="158" width="34" height="12"/><rect x="34" y="166" width="46" height="6"/><rect x="52" y="161" width="10" height="2" fill="#111"/></g>
+    <g stroke="#2a2c27" stroke-width="2"><line x1="110" y1="170" x2="128" y2="132"/></g><path d="M126 128 l6 -10 l3 12 z" fill="#ddd"/>
+  `,
   bombrush: `
     <defs><linearGradient id="gbr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1e3a"/><stop offset=".6" stop-color="#b8502e"/><stop offset="1" stop-color="#f2a83a"/></linearGradient>
     <radialGradient id="gbrb" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff3b0"/><stop offset=".45" stop-color="#ffb030" stop-opacity=".95"/><stop offset="1" stop-color="#ff5a20" stop-opacity="0"/></radialGradient></defs>
