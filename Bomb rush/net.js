@@ -16,6 +16,7 @@ export const net = {
   onHostMsg: null,      // host: (slot, msg) => void
   onLobby: null,        // (players) => void
   onStatus: null,       // (text) => void
+  onFail: null,         // client: joining didn't work (no room, full, started)
 };
 export const MAX_MSG = 15000;
 const RETRIES = 8;   // tries to get back into a match after the line drops (about 15-60 s)
@@ -145,7 +146,7 @@ export function joinRoom(code, name) {
     c.on('open', () => { opened = true; tries = 0; trySend(c, { t: 'hello', name, team: net.team, prof: net.prof, token: net.token }); });
     c.on('data', d => {
       if (d && d.t === 'lobby') { net.players = d.players; net.mode = d.mode || 'ffa'; lobby(); }
-      if (d && d.t === 'full') { refused = true; status(d.started ? 'That match has already started.' : 'That room is full.'); }
+      if (d && d.t === 'full') { refused = true; status(d.started ? 'That match has already started.' : 'That room is full.'); if (!net.started && net.onFail) { net.onFail(); return; } }
       if (net.onMsg) net.onMsg(d);
     });
     c.on('error', e => console.warn('Bomb Rush: connection problem', e && (e.type || e.message || e)));
@@ -160,7 +161,14 @@ export function joinRoom(code, name) {
       return;
     }
     status(e.type === 'peer-unavailable' ? 'No room with that code.' : 'Network problem: ' + e.type);
+    if (!opened && net.onFail) net.onFail();   // never got in: free the lobby to try another code
   });
+}
+// back to no room at all (a failed join, or leaving the lobby)
+export function leaveRoom() {
+  const p = net.peer;
+  Object.assign(net, { role: 'off', code: '', slot: 0, players: [], peers: [], gone: {}, conn: null, peer: null, started: false });
+  try { if (p) p.destroy(); } catch (e) { /* already gone */ }
 }
 // client → host
 export function send(m) { trySend(net.conn, m); }

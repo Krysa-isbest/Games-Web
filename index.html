@@ -182,10 +182,19 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
    or use a title instead of a version: { title: 'New feature', date: '...', notes: [...] } — newest first */
 const GAMES = [
   {
-    file: 'Bomb rush/index.html', title: 'Bomb Rush', subtitle: 'Flatten the block', art: 'bombrush',
+    file: 'Bomb rush/index.html', party: 'bombrush', title: 'Bomb Rush', subtitle: 'Flatten the block', art: 'bombrush',
     desc: 'A first-person demolition game on one city block. Grab junk off the street (pipes, wires, gunpowder and batteries), blow open stores to spill their stock, and build bombs on the blueprint at your workbench. The mix of 5 materials decides which of 30 bombs you get, from a plain Junk Bomb to rockets, thermite and an earthquake, and the rare ones need rare materials hidden at hazard crates. Every brick of another house you knock out is a point. Walls break brick by brick, roofs cave in, cars and a mail truck roll down the street, and somewhere a nuke and its code are hidden.',
     mp: null, mpNote: 'Online with up to 4 players, free for all or 2 vs 2: one hosts a room and friends join with its 5-letter code. Bots fill the empty houses.', lang: 'English', genre: 'Demolition · First person',
     updating: true, changelog: [
+      { version: '0.14', date: '2026-12-04', notes: [
+        'Bomb pockets: 3 leather pouches on your belt. Bombs you pick up or take from home go into a pocket and can\'t be punched out of you. Press 1-3 or scroll to pull one out: then it\'s in your hands and can be knocked loose.',
+        'You can pocket a bomb off the ground even with your hands full.',
+        'When your house falls you choose: 1 haunt as a ghost, or 2 spectate. Spectating follows the other players: click for the next one, right click for the previous one.',
+        'Bots no longer go for the launch code or the nuke. That\'s left to the players.',
+        'Party: when the party leader launches Bomb Rush from the party tab, it opens for everyone and puts them all in the same lobby. The leader starts the match.',
+        'Fixed: after a match you could get stuck with the old room code and had to refresh. Going back to the menu now leaves the room, and a code that doesn\'t work frees the lobby again.',
+        'The parked nuke and the carried nuke now use the Blender nuke model on its cradle with the keypad console.'
+      ] },
       { version: '0.13', date: '2026-12-02', notes: [
         'No more freeze after a bomb: blasts, flashes, fires and thermite now share a few lights that never leave the scene. Adding a new light made every material rebuild its shader, offline too.',
         'Friends no longer get kicked and replaced by a bot after a big blast. Brick changes are now packed into small messages; one message per brick was too big after a collapse, and the error that caused counted as leaving.',
@@ -1339,6 +1348,7 @@ showPlaytime();
 <script src="Bonk%20derby/party-adapter.js"></script>
 <script src="Cooking%20Frenzy/party-adapter.js"></script>
 <script src="Rat%20simulator/party-adapter.js"></script>
+<script src="Bomb%20rush/party-adapter.js"></script>
 <script src="party.js"></script>
 <!-- File share (left panel): sends files over the party connection, see files.js -->
 <script src="files.js"></script>

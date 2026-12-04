@@ -98,7 +98,9 @@ const ROWS = {
 const CONTROLS = [
   ['WASD', 'Move'], ['Mouse', 'Look'], ['Space', 'Jump'], ['Hold left click', 'Charge a throw, release to throw'],
   ['E', 'Pick up · open the blueprint at your workbench · take a bomb · push or let go of a cart'], ['Hold E', 'Steal · enter the nuke code · dig through a dumpster'],
-  ['Q', 'Drop (at a cart: put your part in, or let go)'], ['F / right click', 'Punch'], ['V', 'First / third person'], ['Esc', 'Pause'],
+  ['Q', 'Drop (at a cart: put your part in, or let go)'], ['F / right click', 'Punch'],
+  ['1 2 3 / mouse wheel', 'Pull a bomb out of a pocket, or put the one in your hands away'],
+  ['As a ghost: 1 / 2', 'Ghost / spectate (spectating: click next player, right click previous)'], ['V', 'First / third person'], ['Esc', 'Pause'],
   ['G (or click with empty hands)', 'Set off your remote bombs'], ['Hold left click with a material', 'Throw it (lands in a house = straight into its storage)'],
   ['Blueprint: 1 2 3 4', 'Add pipe / wires / gunpowder / battery'], ['5 6 7 8 9', 'Add TNT / aluminium / chemicals / clockwork / rocket fuel'], ['Backspace', 'Take the last part back out'],
   ['R', 'Same mix as last time'], ['Enter', 'Build'], ['E or right click', 'Close the blueprint'],

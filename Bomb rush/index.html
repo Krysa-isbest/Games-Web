@@ -29,8 +29,8 @@
   #me .parts span{display:flex;align-items:center;gap:2px;font-family:var(--marker);font-size:16px}
   #me .parts span.zero{opacity:.35}
   .pi .sk{width:26px;height:26px;stroke-width:4}
-  #hint{position:absolute;bottom:92px;left:50%;transform:translateX(-50%);background:var(--ink);font-family:var(--marker);padding:5px 14px;font-size:16px;display:none;letter-spacing:.5px}
-  #prog{position:absolute;bottom:132px;left:50%;transform:translateX(-50%);width:200px;height:10px;background:#0009;display:none}
+  #hint{position:absolute;bottom:106px;left:50%;transform:translateX(-50%);background:var(--ink);font-family:var(--marker);padding:5px 14px;font-size:16px;display:none;letter-spacing:.5px}
+  #prog{position:absolute;bottom:146px;left:50%;transform:translateX(-50%);width:200px;height:10px;background:#0009;display:none}
   #prog div{height:100%;background:var(--hazard);width:0}
   #toasts{position:absolute;top:58px;left:50%;transform:translateX(-50%);text-align:center;display:flex;flex-direction:column;align-items:center}
   #toasts div{background:var(--tape);color:var(--ink);margin:4px;padding:6px 18px;font-family:var(--marker);font-size:16px}
@@ -46,6 +46,17 @@
   #zap{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,#9fd0ff22 30%,#3a8cff88 100%)}
   #ghost{position:absolute;inset:0;display:none;background:radial-gradient(ellipse at center,#b8c8ff10 40%,#9fb2ff55 100%);mix-blend-mode:screen}
   #flash{position:absolute;inset:0;opacity:0;background:#fffdf4}
+  /* the bomb pockets: leather pouches stitched on a belt */
+  #belt{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px;padding:6px 10px 4px;
+    background:linear-gradient(#3a2616,#2a1a0e);border-top:3px solid #1a1008;border-bottom:3px solid #1a1008;box-shadow:0 3px 0 rgba(0,0,0,.35)}
+  #belt:empty{display:none}
+  .pouch{position:relative;width:70px;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;box-sizing:border-box;padding:0 2px 3px;
+    background:linear-gradient(#8a5a34,#6a4022);border:2px dashed #d9b07a;outline:2px solid #4a2c14;border-radius:5px 5px 16px 16px;color:#f3e3c2}
+  .pouch .sk{width:36px;height:36px;color:#f3e3c2}
+  .pouch i{font-family:var(--marker);font-style:normal;font-size:11px;line-height:1.1;text-align:center;opacity:.9;white-space:nowrap;overflow:hidden;max-width:100%}
+  .pouch kbd{position:absolute;top:-8px;left:-6px;font-size:11px;padding:0 5px;background:var(--hazard);color:var(--ink)}
+  .pouch:not(.full) i{opacity:.45}
+  .pouch.out{border-color:var(--hazard)} .pouch.out i{opacity:1;color:var(--hazard)}
   #gas{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,#9be05a33 20%,#5a9a2acc 100%)}
 
   /* ---------- main menu ---------- */
@@ -275,6 +286,7 @@
   <div id="prog"><div></div></div>
   <div id="hint"></div>
   <div id="me"></div>
+  <div id="belt"></div>
   <div id="help">Esc: pause &amp; settings</div>
   <div id="fps"></div>
 </div>
@@ -329,7 +341,8 @@
         <li>At your <b>workbench</b> (E) put 5 materials on the blueprint. The mix decides which of the 30 bombs you get.</li>
         <li>Throw bombs at other houses. Every brick you knock out is a point. Your own bricks cost you.</li>
         <li>Steal: hold E on someone carrying something, or on a broken house's storage.</li>
-        <li>Lose your house and you're a ghost: punch carriers to make them drop stuff.</li>
+        <li>Bombs go in your <b>3 pockets</b> (keys 1-3 or the mouse wheel pull one out). A pocketed bomb is safe; one in your hands can be punched loose.</li>
+        <li>Lose your house and you choose: a <b>ghost</b> that punches carriers to make them drop stuff, or <b>spectate</b> the others.</li>
         <li>Somewhere a <b>nuke</b> and its <b>code</b> are hidden. Bring the code to the nuke and hold E: the nuke is yours and you can't put it down. Throw it and you win.</li>
         <li>The last minute is <b>overtime</b>: bombs float down from the sky on parachutes. Grab them.</li>
         <li><b>Advanced mode</b> adds Repair Kits and Steel Plates to your blueprint: fix your house from the inside, and armour its walls so they take two blasts.</li>

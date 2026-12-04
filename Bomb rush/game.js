@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { grid, ck, cell, CS, solidAt, solidW, brickCenter, hideBlock, recolorBlock, eachCollider, colliderTop, addCollider, restoreBrick as restoreBrick0, plateBrick as plateBrick0, dentBrick as dentBrick0, bricks } from './world.js';
 import { labelTex } from './textures.js';
-import { net, hostRoom, joinRoom, send as netSend, broadcast, broadcastLossy, sendTo, pushLobby, MAX_MSG } from './net.js';
+import { net, hostRoom, joinRoom, leaveRoom, send as netSend, broadcast, broadcastLossy, sendTo, pushLobby, MAX_MSG } from './net.js';
 import { initStreet } from './street.js';
 import { initCarts } from './carts.js';
 import { initSound } from './sound.js';
@@ -10,9 +10,9 @@ import { buildMap, MAPX, MAPZ, clearLine, findPath } from './map.js';
 import { initDebris, updateDebris, shatter, launchChunk, spawnDust, dropMesh, setDebrisLevel, debrisCfg } from './debris.js';
 import { loadSettings, saveSettings as storeSettings } from './settings.js';
 import { PARTS, PART_KEYS, COMMON_PARTS, RARE_PARTS, BOMBS, ROCKETS, TOOLS, TOOL_KEYS, canBuild, needsText, skyBomb, bombFor, mixOf, emptyParts, chooseMix, randomPart, loadKnown, saveKnown } from './recipes.js';
-import { initUI, showMenu, showPause, showEnd, setFps, bpOpen, bpClose, bpMove, bpClick, bpRender, partIcon, refreshCatalog, refreshSettings } from './ui.js';
+import { initUI, showMenu, showPause, showEnd, setFps, bpOpen, bpClose, bpMove, bpClick, bpRender, partIcon, bombSketch, refreshCatalog, refreshSettings } from './ui.js';
 
-const VERSION = 'v0.13 · Online fixes';
+const VERSION = 'v0.14 · Pockets, spectating and party';
 
 // ---------- Online play: who runs what ----------
 // The host's browser runs the whole match; joined friends move themselves and mirror everything else.
@@ -353,8 +353,10 @@ function toolMesh(kind) {
     return g;
   });
 }
-// the armed nuke, carried and thrown (nose along +z so it flies nose first)
+// the armed nuke, carried and thrown (nose along +z so it flies nose first). nuke.glb's model once it has loaded.
+let nukeModel = null;
 function nukeMesh() {
+  if (nukeModel) { const g = new THREE.Group(), m = nukeModel.clone(); m.scale.setScalar(0.7); g.add(m); return g; }   // 2.8 m model → the old 2 m size
   return compactGroup('nuke', () => {
     const g = new THREE.Group(), nm = MAT.olive;
     const body = cyl(0.3, 0.3, 1.3, nm, 14); body.rotation.x = Math.PI / 2; g.add(body);
@@ -426,6 +428,7 @@ function removeItem(it) { scene.remove(it.m); const k = items.indexOf(it); if (k
 function takeItem(c, it) {
   if (it === lookedItem) setLooked(null);
   if (it.type === 'parcel') { openParcel(it, c); return; }
+  if (it.type === 'bomb') { if (stash(c, it.kind)) removeItem(it); return; }   // into a pocket if there's room
   give(c, it.type, it.kind); removeItem(it);
   if (it.type === 'code') tell(c, 'You found a strange code… somewhere there must be a nuke.');
 }
@@ -475,6 +478,7 @@ for (const s of MAPD.rareSpots) for (let n = 0; n < s.count; n++) {
 
 // ---------- Characters ----------
 const chars = [];
+const POCKETS = 3;   // bomb pockets on everyone's belt
 function makeChar(i, isBot) {
   const g = new THREE.Group();
   const mat = new THREE.MeshLambertMaterial({ color: COLORS[i], transparent: true });
@@ -486,7 +490,7 @@ function makeChar(i, isBot) {
   g.position.copy(h.doorIn); scene.add(g);
   const c = {
     i, name: NAMES[i], g, body, mat, pos: g.position, vel: new THREE.Vector3(), vy: 0, onGround: true, moving: false, landed: 0,
-    isBot, house: h, team: teamOf ? teamOf[i] : i, held: null, heldKind: null, heldMesh: null, ghost: false, score: 0, face: 0, stealT: 0, nukeT: 0, punchCD: 0, stun: 0, bob: 0, charge: -1,
+    isBot, house: h, team: teamOf ? teamOf[i] : i, held: null, heldKind: null, heldMesh: null, pocket: Array(POCKETS).fill(null), slotI: 0, ghost: false, score: 0, face: 0, stealT: 0, nukeT: 0, punchCD: 0, stun: 0, bob: 0, charge: -1,
     ai: { target: null, ap: null, apT: 0, wander: null, wanderT: 0, last: g.position.clone(), stuckT: 0, side: 0, sideDir: 1, throwCD: 0,
       path: null, pathTo: null, repath: 0, wp: null, routeT: 0, lastDest: null, item: null, itemT: 0, skip: new Map() },
   };
@@ -514,6 +518,45 @@ function placeHeld(c) {
 }
 function clearHeld(c) { if (c.heldMesh && c.heldMesh.parent) c.heldMesh.parent.remove(c.heldMesh); c.held = null; c.heldKind = null; c.heldMesh = null; }
 
+// ---------- Bomb pockets: 3 slots on your belt ----------
+// A bomb in a pocket can't be punched or knocked loose. Pull it out (1-3 or the mouse wheel) and it's in
+// your hands instead of your fists: ready to throw, and anyone can punch it out of them.
+function pocketFree(c) { return c.pocket.indexOf(null); }
+// a bomb you got: into a free pocket (your hands stay free), else into your hands. false = no room anywhere.
+function stash(c, kind) {
+  const i = c.ghost ? -1 : pocketFree(c);
+  if (i >= 0) { c.pocket[i] = kind; oneShot(c, 'PickUp', 0.3); if (c === chars[0]) sfx('pickup'); else if (!c.isBot) tell(c, `🎒 ${BOMBS[kind] ? BOMBS[kind].name : 'Bomb'} in pocket ${i + 1}`); return true; }
+  if (c.held) return false;
+  give(c, 'bomb', kind); return true;
+}
+// key 1-3: pull that pocket's bomb into your hands, or put the bomb you hold away (they swap if both)
+function slotKey(c, i) {
+  if (c.ghost || i < 0 || i >= POCKETS) return;
+  const k = c.pocket[i];
+  if (c.held === 'bomb') {
+    c.pocket[i] = c.heldKind; c.charge = -1; clearHeld(c);
+    if (k) give(c, 'bomb', k);
+  } else if (k) {
+    if (c.held) { tell(c, 'Your hands are full.'); return; }
+    c.pocket[i] = null; give(c, 'bomb', k);
+  } else return;
+  c.slotI = i;
+}
+// mouse wheel: the next pocket with a bomb in it (or put the one in your hands away)
+function cycleSlot(c, dir) {
+  for (let n = 1; n <= POCKETS; n++) { const i = ((c.slotI + dir * n) % POCKETS + POCKETS) % POCKETS; if (c.pocket[i]) { slotKey(c, i); return; } }
+  if (c.held === 'bomb') slotKey(c, pocketFree(c));
+}
+// a ghost's pockets spill out on the ground
+function spillPockets(c) {
+  c.pocket.forEach((k, i) => { if (!k) return; const a = Math.random() * Math.PI * 2; spawnItem('bomb', c.pos.x, c.pos.z, new THREE.Vector3(Math.cos(a) * 3, 4, Math.sin(a) * 3), c.pos.y + 1.2, k); c.pocket[i] = null; });
+}
+// online friends: pocket keys go to the host
+function pocketInput(c, i, dir) {
+  if (CL()) { netSend({ t: 'a', a: 'slot', i, d: dir }); if (!dir && i >= 0) c.slotI = i; }
+  else if (dir) cycleSlot(c, dir); else slotKey(c, i);
+}
+
 // ---------- The character model (character.glb, made in Blender) ----------
 // Loads in the background; until it arrives (or if it can't), everyone keeps the simple bean body.
 let charModel = null, skel = null;
@@ -526,10 +569,28 @@ async function loadCharacter() {
     // traffic and dumpsters from the Blender chat (box stand-ins until they arrive)
     new GLTFLoader().loadAsync('cars.glb').then(g => street.setCarModel(g)).catch(e => console.warn('Bomb Rush: cars.glb not loaded, using box cars.', e));
     new GLTFLoader().loadAsync('props.glb').then(g => street.setProps(g)).catch(e => console.warn('Bomb Rush: props.glb not loaded, using box dumpsters.', e));
+    new GLTFLoader().loadAsync('nuke.glb').then(useNukeModel).catch(e => console.warn('Bomb Rush: nuke.glb not loaded, using the box nuke.', e));
     charModel = await new GLTFLoader().loadAsync('character.glb');
     for (const c of chars) attachModel(c);
     street.charModelReady();
   } catch (e) { console.warn('Bomb Rush: character model not loaded, using simple bodies.', e); }
+}
+// nuke.glb (Blender chat): Nuke (nose +Z, origin in its middle) and NukeCradle (origin on the ground, keypad console on +X).
+// The parked nuke becomes the model on its cradle; carried and thrown nukes use the model too.
+function useNukeModel(gltf) {
+  const nuke = gltf.scene.getObjectByName('Nuke'), cradle = gltf.scene.getObjectByName('NukeCradle');
+  if (!nuke) return;
+  const shadows = o => o.traverse(q => { if (q.isMesh) q.castShadow = true; });
+  nukeModel = nuke.clone(); nukeModel.position.set(0, 0, 0); nukeModel.rotation.set(0, 0, 0); shadows(nukeModel);
+  const old = MAPD.nukeObj;
+  if (!old || !old.parent || nukeArmed) return;   // already taken: only the carried one changes
+  // the old nuke lies along its local +X: the model's +Z goes the same way
+  const yaw = old.rotation.y + Math.PI / 2, x = old.position.x, z = old.position.z;
+  if (cradle) { const cr = cradle.clone(); cr.position.set(x, 0, z); cr.rotation.set(0, yaw, 0); shadows(cr); scene.add(cr); MAPD.nukeCradle = cr;
+    const cx = x + Math.cos(yaw) * 0.98, cz = z - Math.sin(yaw) * 0.98;   // the keypad console sticks out sideways: make it solid
+    addCollider(cx - 0.3, cx + 0.3, cz - 0.3, cz + 0.3, 1.0); }
+  const parked = nukeModel.clone(); parked.position.set(x, cradle ? 0.62 : 0.5, z); parked.rotation.set(0, yaw, 0);
+  scene.remove(old); scene.add(parked); MAPD.nukeObj = parked;
 }
 const LOOPED = new Set(['Idle', 'Walk', 'Run', 'CarryIdle', 'CarryRun', 'Fall', 'Stunned', 'Ghost', 'Interact', 'ThrowCharge', 'Cheer']);
 function attachModel(c) {
@@ -846,11 +907,44 @@ function checkHouse(h) {
 }
 function makeGhost(c) {
   dropHeld(c, true, true);   // a ghost can't hold anything, not even an armed nuke (someone else can grab it)
+  spillPockets(c);
   c.charge = -1;
   c.ghost = true; ghostLook(c);
   if (c === chars[0] && bp.open) closeBlueprint();
   if (c === chars[0]) sfx('ghost');
-  if (c === chars[0]) toast('You are a ghost. Punch (F / right click) carriers to knock items out of their hands.');
+  if (c === chars[0]) deathChoice();
+}
+// ---------- When your house falls: haunt as a ghost, or spectate the others ----------
+const spec = { on: false, ask: false, target: null };
+function deathChoice() {
+  spec.on = false; spec.ask = true; spec.target = null;
+  showToast('💀 Your house is gone! Press 1 to haunt as a ghost, or 2 to spectate.');
+}
+const specList = () => chars.filter(o => o !== chars[0] && !o.ghost);
+function specNext(dir) {
+  const L = specList();
+  if (!L.length) { spec.on = false; spec.target = null; return; }
+  const i = L.indexOf(spec.target);
+  spec.target = L[i < 0 ? 0 : (i + dir + L.length) % L.length];
+}
+// a ghost's controls: 1 ghost, 2 spectate; spectating: click next, right click previous. true = spectating (nothing else to do)
+function ghostControls(c, dt) {
+  if (deathKey === 1 && (spec.on || spec.ask)) {
+    spec.on = false; spec.ask = false;
+    showToast('👻 You are a ghost. Punch (F / right click) carriers to knock things out of their hands. 2: spectate');
+  } else if (deathKey === 2 && !spec.on) {
+    if (specList().length) { spec.on = true; spec.ask = false; spec.target = null; specNext(1); }
+    else showToast('Nobody is left to watch.');
+  }
+  if (!spec.on) { if (spec.ask) hintText = '💀  1  haunt as a ghost   ·   2  spectate'; return false; }
+  if (!spec.target || spec.target.ghost || !chars.includes(spec.target)) specNext(1);
+  if (!spec.on) return false;   // everyone else is a ghost too
+  if (wantPress) specNext(1);
+  if (wantPunch) specNext(-1);
+  move(c, 0, 0, dt);
+  setLooked(null); hideArc(); c.charge = -1;
+  hintText = `🎥 Watching ${spec.target.name}  ·  click: next  ·  right click: previous  ·  1: back to ghost`;
+  return true;
 }
 
 const debrisGeo = new THREE.BoxGeometry(0.25, 0.25, 0.25);
@@ -1485,9 +1579,9 @@ function bpAction(act) {
     refreshPile(h);
   } else if (a === 'take' || a === 'takeTool') {
     const i = +arg;
-    if (me.held) { bpFlash('Your hands are full.'); return; }
+    if (me.held && (a === 'takeTool' || pocketFree(me) < 0)) { bpFlash(a === 'take' ? 'Your hands and pockets are full.' : 'Your hands are full.'); return; }
     if (CL()) { if ((a === 'take' ? h.bombs : h.tools)[i]) { netSend({ t: 'a', a: 'take', i, tool: a === 'takeTool' }); me.lockT = 0; closeBlueprint(); } return; }
-    if (a === 'take' && h.bombs[i]) { const k = h.bombs.splice(i, 1)[0]; give(me, 'bomb', k); refreshPile(h); closeBlueprint(); }
+    if (a === 'take' && h.bombs[i] && (!me.held || pocketFree(me) >= 0)) { const k = h.bombs.splice(i, 1)[0]; stash(me, k); refreshPile(h); closeBlueprint(); }
     if (a === 'takeTool' && h.tools[i]) { const k = h.tools.splice(i, 1)[0]; give(me, 'tool', k); refreshPile(h); closeBlueprint(); }
   } else if (a === 'close') closeBlueprint();
 }
@@ -1515,7 +1609,7 @@ function updateBlueprint(me, dt) {
   bpRender({
     stock, slots: bp.craftT >= 0 && !toolBusy ? bp.craftMix : bp.slots,
     result: !toolBusy && (full || bp.craftT >= 0) ? bombFor(mixOf(bp.craftT >= 0 ? bp.craftMix : bp.slots)) : null,
-    known, fresh: bp.fresh, crafting: bp.craftT >= 0 ? bp.craftT / craftTime(me) : -1, bombs: h.bombs, canRepeat: !!bp.lastMix, handsFull: !!me.held, msg: bp.msg, info: bp.info || null,
+    known, fresh: bp.fresh, crafting: bp.craftT >= 0 ? bp.craftT / craftTime(me) : -1, bombs: h.bombs, canRepeat: !!bp.lastMix, handsFull: !!me.held && pocketFree(me) < 0, msg: bp.msg, info: bp.info || null,
     advanced: advanced(), tools: h.tools, craftTool: toolBusy ? bp.craftTool : null,
     toolCan: Object.fromEntries(TOOL_KEYS.map(k => [k, canBuild(stock, TOOLS[k].needs)])),
   });
@@ -1524,11 +1618,14 @@ function updateBlueprint(me, dt) {
 // ---------- Input (pointer lock) ----------
 const keys = {};
 let ePressed = false, wantPress = false, wantDrop = false, wantPunch = false, wantJump = false, wantDetonate = false, mouseL = false, locked = false;
+let slotWant = -1, wheelWant = 0, deathKey = 0;   // pocket key 1-3, mouse wheel step, ghost/spectate pick
 const look = { yaw: 0, pitch: 0 };
 function clearInput() {
   for (const k in keys) keys[k] = false;
   ePressed = wantPress = wantDrop = wantPunch = wantJump = wantDetonate = mouseL = false;
+  slotWant = -1; wheelWant = 0; deathKey = 0;
 }
+const SLOT_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 };
 const BP_KEYS = { Digit1: 'add:pipe', Digit2: 'add:wire', Digit3: 'add:powder', Digit4: 'add:battery', Numpad1: 'add:pipe', Numpad2: 'add:wire', Numpad3: 'add:powder', Numpad4: 'add:battery',
   Digit5: 'add:tnt', Digit6: 'add:alu', Digit7: 'add:chem', Digit8: 'add:clock', Digit9: 'add:fuel', Numpad5: 'add:tnt', Numpad6: 'add:alu', Numpad7: 'add:chem', Numpad8: 'add:clock', Numpad9: 'add:fuel',
   Backspace: 'pop', Delete: 'pop', Enter: 'build', NumpadEnter: 'build', Space: 'build', KeyR: 'repeat', KeyE: 'close', KeyQ: 'close', Tab: 'close' };
@@ -1547,6 +1644,7 @@ addEventListener('keydown', e => {
       if (e.code === 'KeyQ') wantDrop = true;
       if (e.code === 'KeyF') wantPunch = true;
       if (e.code === 'KeyG') wantDetonate = true;
+      if (SLOT_KEYS[e.code] !== undefined) { slotWant = SLOT_KEYS[e.code]; deathKey = SLOT_KEYS[e.code] + 1; }
     }
   }
   if (locked) keys[e.code] = true;
@@ -1569,6 +1667,7 @@ addEventListener('mousedown', e => {
   if (e.button === 2) wantPunch = true;
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouseL = false; });
+addEventListener('wheel', e => { if (locked && !bp.open && e.deltaY) wheelWant = e.deltaY > 0 ? 1 : -1; }, { passive: true });
 addEventListener('contextmenu', e => e.preventDefault());
 function lockMouse() {
   try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { $('pauseMsg').textContent = 'The mouse could not be locked. Click Resume again.'; }); }
@@ -1594,10 +1693,10 @@ function camRight(out) { return out.set(-Math.cos(look.yaw), 0, Math.sin(look.ya
 
 // ---------- Aiming what you look at ----------
 const _d = new THREE.Vector3(), _eye = new THREE.Vector3(), _o = new THREE.Vector3(), _tv = new THREE.Vector3(), _flat = new THREE.Vector3();
-function coneItem(eye, dir) {
+function coneItem(eye, dir, only = null) {
   let best = null, bs = -Infinity;
   for (const it of items) {
-    if (Math.abs(it.vel.y) > 1) continue;   // still flying
+    if (Math.abs(it.vel.y) > 1 || (only && !only(it))) continue;   // still flying
     _d.subVectors(it.pos, eye); const d = _d.length();
     if (d > REACH || d < 1e-3) continue;
     const dot = _d.dot(dir) / d;
@@ -1640,7 +1739,7 @@ function doSteal(c, st) {
     if (st.v === chars[0]) hurt(0.4);
   } else {
     const h = st.h;
-    if (h.bombs.length) give(c, 'bomb', h.bombs.pop());
+    if (h.bombs.length) stash(c, h.bombs.pop());
     else if (h.tools.length) give(c, 'tool', h.tools.pop());
     else { const opts = PART_KEYS.filter(k => h.parts[k] > 0), k = opts[Math.floor(Math.random() * opts.length)]; h.parts[k]--; give(c, 'part', k); }
     refreshPile(h); say(`${c.name} robbed ${NAMES[h.i]}'s house!`);
@@ -1739,32 +1838,36 @@ function updatePlayer(c, dt) {
     updateBlueprint(c, dt);
     return;
   }
+  hintText = ''; progVal = 0;
+  if (c.ghost && ghostControls(c, dt)) { hot = false; return; }
+  const ghostHint = hintText;
   const sy = Math.sin(look.yaw), cy = Math.cos(look.yaw);
   const ix = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), iz = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   c.face = look.yaw;
   if (wantJump && c.onGround && !c.ghost && c.stun <= 0) c.vy = JUMP_V;
   move(c, sy * iz - cy * ix, cy * iz + sy * ix, dt);
-  hintText = ''; progVal = 0;
+  hintText = ghostHint; progVal = 0;
   _eye.copy(c.pos); _eye.y += EYE;
-  const near = !c.ghost && !c.held ? coneItem(_eye, fwd) : null;
+  // with your hands full you can still pocket a bomb off the ground
+  const near = c.ghost ? null : !c.held ? coneItem(_eye, fwd) : c.held !== 'nuke' && pocketFree(c) >= 0 ? coneItem(_eye, fwd, it => it.type === 'bomb') : null;
   setLooked(near);
   const st = stealTarget(c, _eye, fwd);
   const dumpI = !c.ghost && !c.held && !near ? street.dumpNear(c) : -1;
   const cartL = !c.ghost && !c.cart && c.held !== 'nuke' ? carts.lookCart(c, _eye, fwd, REACH) : null;   // a cart you could grab
   const atNuke = c.held === 'code' && Math.hypot(c.pos.x - nukePos.x, c.pos.z - nukePos.z) < 3;
   const atBench = !c.ghost && !h.destroyed && inside(h, c.pos) && Math.hypot(c.pos.x - h.bench.x, c.pos.z - h.bench.z) < BENCH_REACH;
-  const canTakeNow = () => !c.ghost && !c.held && inside(h, c.pos) && h.bombs.length > 0;
+  const canTakeNow = () => !c.ghost && (!c.held || pocketFree(c) >= 0) && c.held !== 'nuke' && inside(h, c.pos) && h.bombs.length > 0;
   let tookItem = false;
   // advanced mode: what your tool would work on right now
   const toolHere = c.held === 'tool' && !h.destroyed ? (c.heldKind === 'repair' ? inside(h, c.pos, 0.3) : !!plateTarget(c, fwd)) : false;
   if (ePressed && !c.ghost) {
     if (c.held === 'tool' && (toolHere || !atBench)) {   // (useTool explains what's wrong if it can't work here)
       if (CL()) netSend({ t: 'a', a: 'use', d: [r2(fwd.x), r2(fwd.y), r2(fwd.z)] }); else useTool(c, fwd);
-    } else if (near && !c.held) {
+    } else if (near) {
       if (CL()) { netSend({ t: 'a', a: 'pick', id: near.id }); c.lockT = 0; }
       else { takeItem(c, near); setLooked(null); tookItem = true; }
     } else if (atBench) { if (c.cart) releaseCart(c); openBlueprint(); }
-    else if (canTakeNow()) { if (CL()) netSend({ t: 'a', a: 'takeHome' }); else { give(c, 'bomb', h.bombs.pop()); refreshPile(h); } }
+    else if (canTakeNow()) { if (CL()) netSend({ t: 'a', a: 'takeHome' }); else { stash(c, h.bombs.pop()); refreshPile(h); } }
     else if (c.cart) releaseCart(c);
     else if (cartL) grabCart(c, cartL);
   }
@@ -1786,7 +1889,7 @@ function updatePlayer(c, dt) {
   } else { c.stealT = 0; c.nukeT = 0; c.dumpT = 0; }
   if (!hintText) {
     if (atNuke) hintText = 'Hold E to enter the launch code';
-    else if (near) hintText = near.type === 'parcel' ? 'E  rip open the parcel' : `E  pick up ${itemName(near.type, near.kind)}`;
+    else if (near) hintText = near.type === 'parcel' ? 'E  rip open the parcel' : near.type === 'bomb' && pocketFree(c) >= 0 ? `E  pocket the ${itemName(near.type, near.kind)}` : `E  pick up ${itemName(near.type, near.kind)}`;
     else if (atBench) hintText = 'E  open the blueprint';
     else if (canTake) hintText = `E  take the ${BOMBS[h.bombs[h.bombs.length - 1]].name}`;
     else if (dumpI >= 0 && !st) hintText = 'Hold E  dig through the dumpster';
@@ -1832,6 +1935,7 @@ function updatePlayer(c, dt) {
     else carts.putIn(c);
   } else if (wantDrop) { if (c.held === 'nuke') toast('You can\'t put it down. Throw it!'); else { if (CL()) { if (c.held) { netSend({ t: 'a', a: 'drop' }); clearHeld(c); c.lockT = 0.5; } } else dropHeld(c, false); c.charge = -1; } }
   if (wantPunch) punch(c, coneChar(c, _eye, fwd, o => !o.ghost && !isMate(c, o), 2.2));
+  if (!c.ghost && (slotWant >= 0 || wheelWant)) pocketInput(c, slotWant, wheelWant);
   hot = !!(near || st || atNuke || atBench || toolHere || dumpI >= 0 || cartL);
   if (lookedItem) lookedItem.m.scale.setScalar(1.2 + Math.sin(clock * 8) * 0.08);
 }
@@ -2186,6 +2290,7 @@ function updateBot(c, dt) {
   ai.dodgeT = (ai.dodgeT || 0) - dt;
   if (ai.dodgeT <= 0) { const a = threatAway(c); if (a) { ai.dodge = a; ai.dodgeT = 0.55; } }
   if (ai.dodgeT > 0) { c.nukeT = 0; move(c, ai.dodge.x, ai.dodge.z, dt); return; }
+  if (!c.held) { const i = c.pocket.findIndex(Boolean); if (i >= 0) slotKey(c, i); }   // a pocketed bomb comes out to be thrown
   const h = c.house;
   const intruder = !c.held && !h.destroyed ? chars.find(o => o !== c && !o.ghost && !isMate(c, o) && inside(h, o.pos, 0.3)) : null;
   if (c.cart && (intruder || (c.held && c.held !== 'part'))) carts.release(c);   // a bomb to throw or a thief to chase: let go of the cart
@@ -2221,10 +2326,6 @@ function updateBot(c, dt) {
         } else dest = ai.target.gate;
       }
     }
-  } else if (c.held === 'code') {   // found the launch code: off to the nuke
-    if (nukeArmed) dropHeld(c, false);
-    else if (Math.hypot(c.pos.x - nukePos.x, c.pos.z - nukePos.z) < 2.5) { c.nukeT += dt; if (c.nukeT >= NUKE_TIME) { armNuke(c); c.nukeT = 0; } }
-    else { c.nukeT = 0; dest = nukePos; }
   } else if (c.held === 'part') {
     dest = h.center;
   } else if (c.held) {
@@ -2235,7 +2336,7 @@ function updateBot(c, dt) {
   } else if (advanced() && !h.destroyed && (dest = botToolTask(c))) {
     // walking to the spot for a repair or a steel plate (botToolTask uses the tool once there)
   } else if (h.bombs.length > 0) {
-    if (inside(h, c.pos)) { give(c, 'bomb', h.bombs.pop()); refreshPile(h); }
+    if (inside(h, c.pos)) { stash(c, h.bombs.pop()); refreshPile(h); }
     else dest = h.center;
   } else if (c.cart && (dest = carts.botDrive(c, dt))) {
     // pushing a cart: over the loose junk, then home to unload
@@ -2253,8 +2354,7 @@ function updateBot(c, dt) {
       if (it.type === 'part') s = d;
       else if (it.type === 'bomb') { if (d > 30) continue; s = d - 14; }
       else if (it.type === 'parcel') { if (d > 40) continue; s = d - 16; }
-      else if (it.type === 'code') { if (d > 22 || nukeArmed) continue; s = d - 8; }
-      else continue;
+      else continue;   // bots leave the launch code (and the nuke) to the players
       if (s < bs) { bs = s; best = it; }
     }
     const npc = street.nearestNpcWithPart(c, 12);
@@ -2529,15 +2629,17 @@ function camBlockedFat(x, y, z) {
 function updateCamera(me, dt) {
   camForward(fwd); camRight(right);
   camera.rotation.set(look.pitch, look.yaw + Math.PI, 0);
-  if (isFP()) {
+  const watch = spec.on && me.ghost && spec.target ? spec.target : null;   // spectating: over their shoulder, you aim the camera
+  if (watch) me.g.visible = false;
+  if (isFP() && !watch) {
     const bob = me.moving && me.onGround ? Math.abs(Math.sin(me.bob)) * 0.045 : 0, lie = me.ragLie || 0;
     camera.position.set(me.pos.x, me.pos.y + (EYE + (me.ghost ? 0.4 : 0) + bob - landKick) * (1 - lie * 0.72), me.pos.z);
     if (lie) { camera.rotation.z += lie * 0.55 * (me.ragLx >= 0 ? 1 : -1); camera.rotation.x += lie * 0.25; }   // knocked flat: the world tips over
     me.g.visible = false;
   } else {
     // over the right shoulder, pulled in when a wall is behind you
-    let sh = 0.65;
-    camPivot.copy(me.pos); camPivot.y += 1.65;
+    let sh = watch ? 0 : 0.65;
+    camPivot.copy(watch ? watch.pos : me.pos); camPivot.y += 1.65;
     if (camBlocked(camPivot.x + right.x * sh, camPivot.y, camPivot.z + right.z * sh)) sh = 0;
     camPivot.addScaledVector(right, sh);
     let free = TP_DIST;
@@ -2548,7 +2650,7 @@ function updateCamera(me, dt) {
     }
     tpDist = free < tpDist ? free : tpDist + (free - tpDist) * (1 - Math.exp(-6 * dt));
     camera.position.copy(camPivot).addScaledVector(fwd, -tpDist);
-    me.g.visible = true;
+    if (!watch) me.g.visible = true;
     if (!me.ghost) setOpacity(me, clamp((tpDist - 0.6) / 1.2, 0.2, 1));
   }
   if (shake > 0) {
@@ -2597,7 +2699,15 @@ function showToast(t) {
   setTimeout(() => d.remove(), 3000);
   while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
 }
-let hudT = 0, lastMe = '';
+let hudT = 0, lastMe = '', lastBelt = '';
+// the bomb pockets: three leather pouches on your belt at the bottom of the screen
+function drawBelt(me) {
+  const html = me.ghost ? '' : me.pocket.map((k, i) => {
+    const out = !k && me.held === 'bomb' && me.slotI === i;   // the one you pulled out
+    return `<div class="pouch${k ? ' full' : ''}${out ? ' out' : ''}"><kbd>${i + 1}</kbd>${k ? bombSketch(k) : ''}<i>${k ? escHtml(BOMBS[k].name) : out ? 'in hand' : 'empty'}</i></div>`;
+  }).join('');
+  if (html !== lastBelt) { lastBelt = html; $('belt').innerHTML = html; }
+}
 function updateHud(dt) {
   hudT -= dt;
   const p = $('prog');
@@ -2611,7 +2721,8 @@ function updateHud(dt) {
   if (hudT > 0) return; hudT = 0.1;
   const me = chars[0], h = me.house;
   $('cross').className = hot ? 'hot' : '';
-  $('ghost').style.display = me.ghost ? 'block' : 'none';
+  $('ghost').style.display = me.ghost && !spec.on ? 'block' : 'none';
+  drawBelt(me);
   const t = Math.max(0, timeLeft);
   $('timer').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
   const row = (c, cls = '') => `<div class="${cls}"><i style="background:${hex(COLORS[c.i])}"></i><span>${escHtml(c.name)}${c.prof && c.prof.lvl ? `<small>Lv ${c.prof.lvl}</small>` : ''}${c.ghost ? ' 👻' : ''}</span><b>${c.score}</b></div>`;
@@ -2619,7 +2730,7 @@ function updateHud(dt) {
     $('scores').innerHTML = teamTotals().map(t => `<div class="team" style="color:${hex(TEAM_COLORS[t.team][0])}"><i style="background:currentColor"></i><span>${TEAM_NAMES[t.team].toUpperCase()}</span><b>${t.score}</b></div>` +
       [...t.members].sort((a, b) => b.score - a.score).map(c => row(c, 'mate')).join('')).join('');
   } else $('scores').innerHTML = [...chars].sort((a, b) => b.score - a.score).map(c => row(c)).join('');
-  const meHtml = me.ghost ? '<b>👻 Ghost</b><br>Punch (F / right click) carriers: sometimes they drop what they hold.' :
+  const meHtml = me.ghost ? (spec.on ? '<b>🎥 Spectating</b><br>1: back to being a ghost' : '<b>👻 Ghost</b><br>Punch (F / right click) carriers: sometimes they drop what they hold.<br>2: spectate the others') :
     `<div class="parts">${PART_KEYS.filter(k => COMMON_PARTS.includes(k) || h.parts[k] > 0).map(k => `<span class="${h.parts[k] ? '' : 'zero'}">${partIcon(k)}${h.parts[k]}</span>`).join('')}</div>` +
     `Bombs at home: <b>${h.bombs.length}</b>${bp.craftT >= 0 ? ' (building…)' : ''}` +
     (advanced() ? `<br>Tools: <b>${h.tools.filter(k => k === 'repair').length}</b> repair · <b>${h.tools.filter(k => k === 'steel').length}</b> steel` : '') +
@@ -2800,7 +2911,7 @@ function snapshot0() {
   return {
     t: 's', tl: r2(timeLeft), ot: overtime ? 1 : 0,
     c: chars.map(c => [c.i, r2(c.pos.x), r2(c.pos.y), r2(c.pos.z), r2(c.face), c.held || '', c.heldKind || '',
-      (c.ghost ? 1 : 0) | (c.moving ? 2 : 0) | (c.onGround ? 4 : 0) | (c.stun > 0.25 ? 8 : 0) | (c.charge >= 0 ? 16 : 0) | (c.ragT > 0 ? 32 : 0), c.score, r2(c.remote ? c.netVy : c.vy)]),
+      (c.ghost ? 1 : 0) | (c.moving ? 2 : 0) | (c.onGround ? 4 : 0) | (c.stun > 0.25 ? 8 : 0) | (c.charge >= 0 ? 16 : 0) | (c.ragT > 0 ? 32 : 0), c.score, r2(c.remote ? c.netVy : c.vy), c.pocket.map(k => k || '').join('.')]),
     h: houses.filter(h => h.owner).map(h => [h.i, PART_KEYS.map(k => h.parts[k] || 0).join(','), h.bombs.join(','), h.tools.join(','), h.craftT >= 0 ? 1 : 0, h.destroyed ? 1 : 0]),
     it: snapItems().map(it => [it.id, it.type, it.kind || '', r2(it.pos.x), r2(it.pos.y), r2(it.pos.z), it.chute ? 1 : 0]),
     fl: flying.map(b => [b.id, b.kind, r2(b.m.position.x), r2(b.m.position.y), r2(b.m.position.z), b.state, b.owner ? b.owner.i : -1]),
@@ -2895,7 +3006,7 @@ function hostAction(c, d) {
   switch (d.a) {
     case 'pick': {
       const it = items.find(x => x.id === d.id);
-      if (it && !c.held && !c.ghost && it.pos.distanceTo(c.pos) < REACH + 2) takeItem(c, it);
+      if (it && (!c.held || (it.type === 'bomb' && c.held !== 'nuke' && pocketFree(c) >= 0)) && !c.ghost && it.pos.distanceTo(c.pos) < REACH + 2) takeItem(c, it);
       break;
     }
     case 'dump': { const k = street.dumpNear(c, 2.6); if (k === d.i && !c.held && !c.ghost) street.search(k, c); break; }
@@ -2915,8 +3026,14 @@ function hostAction(c, d) {
       else { const o = houses[d.h]; if (o && o !== h && inside(o, c.pos, 1) && (o.bombs.length || o.tools.length || PART_KEYS.some(k => o.parts[k] > 0))) doSteal(c, { kind: 'house', h: o }); }
       break;
     }
-    case 'takeHome': if (!c.held && !c.ghost && h.bombs.length) { give(c, 'bomb', h.bombs.pop()); refreshPile(h); } break;
-    case 'take': { const list = d.tool ? h.tools : h.bombs; if (!c.held && !c.ghost && list[d.i]) { give(c, d.tool ? 'tool' : 'bomb', list.splice(d.i, 1)[0]); refreshPile(h); } break; }
+    case 'takeHome': if ((!c.held || pocketFree(c) >= 0) && c.held !== 'nuke' && !c.ghost && h.bombs.length) { stash(c, h.bombs.pop()); refreshPile(h); } break;
+    case 'take': {
+      const list = d.tool ? h.tools : h.bombs; if (c.ghost || !list[d.i]) break;
+      if (d.tool) { if (!c.held) { give(c, 'tool', list.splice(d.i, 1)[0]); refreshPile(h); } }
+      else if ((!c.held || pocketFree(c) >= 0) && c.held !== 'nuke') { stash(c, list.splice(d.i, 1)[0]); refreshPile(h); }
+      break;
+    }
+    case 'slot': if (d.d) cycleSlot(c, d.d > 0 ? 1 : -1); else slotKey(c, d.i | 0); break;
     case 'arm': if (c.held === 'code' && Math.hypot(c.pos.x - nukePos.x, c.pos.z - nukePos.z) < 4) armNuke(c); break;
     case 'det': detonateRemotes(c); break;
     case 'use': if (c.held === 'tool') useTool(c, v3(d.d).normalize()); break;
@@ -2941,7 +3058,7 @@ function hostAction(c, d) {
 function onClientMsg(d) {
   if (!d || typeof d !== 'object') return;
   if (d.t === 'welcome') {
-    net.slot = d.slot;
+    net.slot = d.slot; partyJoined = true;
     if (d.seed !== seed) { location.search = `?seed=${d.seed}&join=${d.code}&name=${encodeURIComponent(net.name)}`; return; }   // same map as the host
     if (d.rejoin) { if (running) toast('🔌 Reconnected! Catching up with the host…'); else lobbyStatus('Getting you back into the match…'); return; }
     lobbyStatus(`You're in room ${d.code}. Waiting for the host to light the fuse…`);
@@ -2960,7 +3077,7 @@ function onClientMsg(d) {
   } else if (d.t === 'end') endMatch(null, d);
   else if (d.t === 'hostgone') {
     if (running && !over) endMatch(null, { title: 'The host left the match.', rows: [...chars].sort((a, b) => b.score - a.score).map(c => ({ name: c.name, score: c.score, win: false })) });
-    else if (!over) lobbyStatus('The host closed the room. Reload to try again.');
+    else if (!over) lobbyReset('The host closed the room. Host or join another one.');
   }
 }
 function placeMe(at) {
@@ -2987,7 +3104,8 @@ function applySync(d) {
 }
 function netGhost(c) {
   c.ghost = true; c.charge = -1; clearHeld(c); ghostLook(c);
-  if (c === chars[0]) { if (bp.open) closeBlueprint(); sfx('ghost'); toast('You are a ghost. Punch (F / right click) carriers to knock items out of their hands.'); }
+  c.pocket.fill(null);   // (the host spills them)
+  if (c === chars[0]) { if (bp.open) closeBlueprint(); sfx('ghost'); deathChoice(); }
 }
 function addChute(it) {
   const ch = new THREE.Group();
@@ -3008,6 +3126,7 @@ function applySnap(d) {
       if (e[7] & 32) { if (c.ragT > 0) c.ragT = Math.max(c.ragT, 0.2); else startRag(c, e[1] - c.pos.x, e[3] - c.pos.z, 0.6); }   // knocked down on the host
     }
     c.score = e[8];
+    if (typeof e[10] === 'string') { const p = e[10].split('.'); for (let i = 0; i < POCKETS; i++) c.pocket[i] = BOMBS[p[i]] ? p[i] : null; }   // bomb pockets
     if ((e[7] & 1) && !c.ghost) netGhost(c);
     const held = e[5] || null, hk = e[6] || null;
     if (!(me && c.lockT > 0) && (c.held !== held || (held && (c.heldKind || null) !== hk))) { if (held) give(c, held, hk); else clearHeld(c); }
@@ -3123,6 +3242,17 @@ function lobbyName() {
   return n;
 }
 function lobbyLock() { for (const id of ['netHost', 'netJoin', 'netName', 'netCode']) { const e = $(id); if (e) e.disabled = true; } }
+// out of the room again (a code that didn't work, a room that closed): everything can be typed and clicked again
+function lobbyReset(msg = null) {
+  leaveRoom();
+  for (const id of ['netHost', 'netJoin', 'netName', 'netCode']) { const e = $(id); if (e) e.disabled = false; }
+  const go = $('go'); if (go) { go.disabled = false; go.textContent = 'BLOW IT UP'; }
+  lobbyPlayers([]);
+  if (msg) lobbyStatus(msg);
+  forgetRoomUrl();
+}
+// the address bar keeps ?join=CODE during a match (a reload gets you back in); afterwards it must go
+function forgetRoomUrl() { try { history.replaceState(null, '', location.pathname + '?seed=' + seed); } catch (e) { /* file:// or sandboxed */ } }
 function doHost() {
   if (net.role !== 'off') return;
   net.onStatus = lobbyStatus; net.onLobby = lobbyPlayers; net.onHostMsg = onHostMsg;
@@ -3135,7 +3265,7 @@ function doJoin(code) {
   if (net.role !== 'off') return;
   code = String(code || '').trim().toUpperCase();
   if (code.length !== 5) { lobbyStatus('Room codes are 5 letters.'); return; }
-  net.onStatus = lobbyStatus; net.onLobby = lobbyPlayers; net.onMsg = onClientMsg;
+  net.onStatus = lobbyStatus; net.onLobby = lobbyPlayers; net.onMsg = onClientMsg; net.onFail = () => lobbyReset();
   lobbyLock();
   joinRoom(code, lobbyName());
 }
@@ -3160,11 +3290,40 @@ initUI({
   },
   onNewMap: v => { if (net.role !== 'off') { lobbyStatus('You are in a room: reload the page to leave it before changing the map.'); return; } location.search = '?seed=' + (v === null || v === undefined ? Math.floor(Math.random() * 1e6) : v); },
   onResume: () => { $('pauseMsg').textContent = ''; lockMouse(); },
-  onQuit: () => { location.reload(); },
+  onQuit: () => { location.href = location.pathname + '?seed=' + seed; },   // same map, but never back into the old room
 });
 applyGraphics();
 showMenu(true);
 initLobby();
+
+// ---------- The games web page's party (Bomb rush/party-adapter.js drives this) ----------
+// The party leader launches Bomb Rush: the leader's game hosts a room, everyone else's joins it, and
+// they all land in the lobby on the Play clipboard. The leader starts the match by hand.
+let partyJoined = false;
+function openPlayPanel() {
+  const clip = document.querySelector('.clip[data-name="play"]'), b = document.querySelector('[data-panel="play"]');
+  if (clip && b && !clip.classList.contains('open')) b.click();
+}
+const until = (fn, ms, what) => new Promise((res, rej) => {
+  const end = Date.now() + ms;
+  const t = setInterval(() => { if (fn()) { clearInterval(t); res(); } else if (Date.now() > end) { clearInterval(t); rej(new Error('Bomb Rush timed out ' + what + '.')); } }, 200);
+});
+window.BombRush = {
+  ready: () => true,
+  setName(n) { const i = $('netName'); if (i && n && !i.disabled) i.value = String(n).slice(0, 14); },
+  async hostRoom() {
+    openPlayPanel();
+    if (net.role === 'off') doHost();
+    await until(() => net.role === 'host' && net.peer && net.peer.open, 30000, 'opening a room');
+    return net.code;
+  },
+  async joinRoom(code) {
+    openPlayPanel();
+    if (net.role === 'off') { $('netCode').value = String(code); doJoin(code); }
+    await until(() => partyJoined, 30000, 'joining the room');
+  },
+  players: () => net.players.length,
+};
 
 // ---------- Main loop ----------
 let last = performance.now(), clock = 0, fpsN = 0, fpsT = 0;
@@ -3202,6 +3361,7 @@ function tick(now) {
   } else if (running && over) for (const c of chars) if (!c.remote && !c.puppet) move(c, 0, 0, dt);   // the nuke's shockwave still throws everyone about
   else if (!running) street.idle(dt);   // cars and neighbours behind the menu
   ePressed = wantPress = wantDrop = wantPunch = wantJump = wantDetonate = false;
+  slotWant = -1; wheelWant = 0; deathKey = 0;
   landKick *= Math.exp(-10 * dt);
   hurtA = Math.max(0, hurtA - dt * 1.6);
   zapA = Math.max(0, zapA - dt * 0.8);
