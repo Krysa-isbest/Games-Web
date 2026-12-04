@@ -348,6 +348,9 @@
   const ptMark = () => { PT.input = Date.now(); };
   ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'].forEach(ev => window.addEventListener(ev, ptMark, { capture: true, passive: true }));
   function ptHook(win) {
+    // browser pointer-lock bug (Chrome/Edge on Windows): one fake huge mouse jump snaps the camera ~180°.
+    // This runs before the game's own listeners and throws that one event away, for every game.
+    try { win.addEventListener('mousemove', e => { if (Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) e.stopImmediatePropagation(); }, { capture: true }); } catch (e) { }
     try { ['keydown', 'pointerdown', 'pointermove', 'mousemove', 'wheel', 'touchstart'].forEach(ev => win.addEventListener(ev, ptMark, { capture: true, passive: true })); } catch (e) { }
   }
   setInterval(() => {
