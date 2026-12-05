@@ -2679,8 +2679,8 @@ function enter(after, lock = true) {
     btn('CONTINUE · ' + s.name.toUpperCase(), 'big', () => enter(() => { if (!loadSave(s.id)) newRange(); }),
       `${fmtWhen(s.updated)} · ${what} · ${s.devices} devices · played ${fmtPlayed(s.played)}`);
     pair('');
-    // the saves window opens over the newest range (loaded, so nothing is lost if it is closed)
-    btn(`SAVES (${saves.length})`, 'ghost', () => enter(() => { if (!loadSave(s.id)) newRange(); if (ui.openModal('saves', true)) ui.renderSaves(); }, false));
+    // the list only: nothing loads until you press LOAD on a save (the newest one is already shown behind it)
+    btn(`SAVES (${saves.length})`, 'ghost', () => enter(() => { ui.openModal('saves', true); ui.renderSaves(); }, false));
   } else {
     pair('big');
   }
