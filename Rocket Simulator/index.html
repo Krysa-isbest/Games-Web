@@ -139,7 +139,7 @@
 <footer id="console">
   <div class="tools" id="tools">
     <span class="lbl">TOOL</span>
-    <button data-tool="place" class="seg on"><kbd>1</kbd> PLACE</button>
+    <button data-tool="place" class="seg"><kbd>1</kbd> PLACE</button>
     <button data-tool="det" class="seg"><kbd>2</kbd> DETONATOR</button>
   </div>
   <div class="views" id="views">
@@ -168,16 +168,17 @@
 <div id="floats"></div>
 <div id="banner" class="hidden"><div class="banner-stripe"></div><small id="bannerKicker">CLEARANCE GRANTED</small><b id="bannerTitle"></b><span id="bannerSub"></span></div>
 <div id="hint">
-  <span class="f1"><kbd>F1</kbd> full readout and every key</span>
+  <span class="f1"><kbd>Tab</kbd> hold: panels · <kbd>1</kbd> device · <kbd>2</kbd> detonator · <kbd>F1</kbd> every key</span>
   <span><kbd>Mouse</kbd> look · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk / drive · <kbd>Shift</kbd> run / boost</span>
   <span><kbd>E</kbd> jeep, Quartermaster · <kbd>M</kbd> tactical map · <kbd>LMB</kbd> bunker console, computer, rack</span>
   <span><kbd>T</kbd> rocket fuse · <kbd>X</kbd> reset ground · <kbd>Shift</kbd><kbd>X</kbd> twice: full reset</span>
-  <span><kbd>1</kbd> place: <kbd>LMB</kbd> by hand (near) or by air (far)</span>
-  <span><kbd>2</kbd> detonator: <kbd>RMB</kbd> link, <kbd>LMB</kbd> launch</span>
+  <span><kbd>1</kbd> take the device (again: put it away) · <kbd>LMB</kbd> set it down by hand (near) or by air (far)</span>
+  <span><kbd>2</kbd> take the detonator (again: put it away) · <kbd>RMB</kbd> link, <kbd>LMB</kbd> launch</span>
+  <span><kbd>LMB</kbd> the crate: take a device · the rack: <kbd>T</kbd> take one, <kbd>Enter</kbd> deploy on the map</span>
   <span><kbd>F</kbd> pick up · <kbd>N</kbd> new group · <kbd>R</kbd> place ahead</span>
   <span><kbd>[</kbd><kbd>]</kbd> rocket elevation · <kbd>C</kbd> follow rocket</span>
   <span><kbd>G</kbd> drone (<kbd>Q</kbd><kbd>E</kbd> down/up, <kbd>Wheel</kbd> speed) · <kbd>V</kbd> views</span>
-  <span><kbd>P</kbd> pause · <kbd>H</kbd> hide UI · <kbd>Tab</kbd> cursor</span>
+  <span><kbd>P</kbd> pause · <kbd>H</kbd> hide UI · <kbd>Tab</kbd> hold: panels and cursor</span>
   <span><kbd>J</kbd> online · <kbd>L</kbd> saves · <kbd>Ctrl</kbd><kbd>S</kbd> save · <kbd>O</kbd> settings</span>
 </div>
 
@@ -234,6 +235,7 @@
     <div class="rack-btns">
       <button class="btn ghost" id="rackBack">BACK <kbd>Esc</kbd></button>
       <button class="btn ghost" id="rackAll">ALL <kbd>Ctrl</kbd><kbd>A</kbd></button>
+      <button class="btn ghost" id="rackTake" title="One rocket into your hands: walk out and set it down yourself">TAKE ONE <kbd>T</kbd></button>
       <button class="btn" id="rackDeploy">DEPLOY ON THE MAP <kbd>Enter</kbd></button>
     </div>
   </div>

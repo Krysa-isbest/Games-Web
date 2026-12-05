@@ -192,7 +192,7 @@ const queue = [];        // { at, fn } game-time callbacks (sounds travelling, c
 let selected = itemById('fountain');
 let selB = P.makeBlast(blastItem(selected));
 const elevById = {};     // launch elevation chosen per rocket type
-let tool = 'place';
+let tool = 'none';       // §25: what is in your hands: 'none', 'place' (the selected device) or 'det'
 let aimed = null;        // device under the crosshair
 let lastPlaced = null;
 let follow = null;       // rocket the camera follows
@@ -391,7 +391,6 @@ function select(it) {
   ui.setSelected(it, selB);
   showRocketInfo(it);
   rebuildGhost();
-  setTool('place');
 }
 // range, apex and flight time from the rocket's own flight model (from flat ground)
 function showRocketInfo(it) {
@@ -399,7 +398,32 @@ function showRocketInfo(it) {
   const f = predictFlight(it.rocket, new THREE.Vector3(), 0, elevOf(it), hobOf(it));
   ui.setRocketInfo({ elev: elevOf(it), range: Math.hypot(f.impact.x, f.impact.z), apex: f.apex, time: f.time, hob: hobOf(it) });
 }
-function setTool(t) { tool = t; ui.setTool(t); }
+function setTool(t) { tool = t; ui.setTool(t); document.body.classList.toggle('hand', t !== 'none'); }
+// §25 (clean screen): 1 / 2 take the device / the detonator, the same key again puts it away. Putting a
+// device down empties your hands. Empty hands: no ghost, no rings, no chain panel, no LAUNCH button.
+function take(t) { setTool(tool === t ? 'none' : t); }
+let toldTake = false;
+function putAway() {
+  if (tool !== 'place') return;
+  setTool('none');
+  if (!toldTake) { toldTake = true; ui.log('PUT DOWN · YOUR HANDS ARE EMPTY · 1 TAKES ANOTHER', 'ok'); }
+}
+// §25: the panels (ordnance list, chain, the bottom bar) show only while Tab is held ('tab'), or after a
+// click on the crate ('crate': until something is picked, Esc, or a click back into the range), with the
+// cursor free to click them
+let peek = null;
+function startPeek(src) {
+  peek = src;
+  document.body.classList.add('peek');
+  if (isLocked()) document.exitPointerLock();
+}
+function endPeek(relock) {
+  if (!peek) return;
+  peek = null;
+  document.body.classList.remove('peek');
+  // the browser may refuse (no recent key or click): then the "click to resume" hint stays up
+  if (relock && booted && !anyModal() && !station && !osOn && !tmap.isOpen()) canvas.requestPointerLock?.()?.catch?.(() => {});
+}
 
 // The host (or a solo player) puts a device down: from the team stock, or bought on the spot.
 // Everyone else is told with the device's id, so all screens name it the same.
@@ -477,14 +501,16 @@ function placeAt(p, ahead) {
   audio.start();
   if (body.dead) return null;
   if (noBuild(p.x, p.z)) { ui.log(NO_GO, 'bad'); audio.ui('deny'); return null; }
-  if (!inReach(p)) { orderAt(p.x, p.z, cam.yaw); return null; }
+  if (!inReach(p)) { orderAt(p.x, p.z, cam.yaw); putAway(); return null; }
   if (isClient()) {
     send({ t: 'place', item: selected.id, x: p.x, y: p.y, z: p.z, yaw: cam.yaw, elev: elevOf(selected), ahead });
+    putAway();
     return null;
   }
   const r = placeDevice(selected, p, cam.yaw, elevOf(selected), net.slot);
   if (r.error) { ui.log(r.error, 'bad'); audio.ui('deny'); return null; }
   placedByMe(r.dev, r.bought);
+  putAway();
   return r.dev;
 }
 function recommendedDistance(B, item) {
@@ -614,8 +640,11 @@ function fireAt(dev, by = net.slot) {
 
 function pickUp() {
   if (!aimed) { ui.log('AIM AT A DEVICE TO PICK IT UP', 'bad'); return; }
-  if (isClient()) { send({ t: 'pickup', id: aimed.id }); return; }
-  pickUpDevice(aimed, net.slot);
+  const it = aimed.item, ok = !aimed.fired && !aimed.pending;
+  if (isClient()) send({ t: 'pickup', id: aimed.id });
+  else pickUpDevice(aimed, net.slot);
+  // §25: what you pick up is in your hands, ready to set down somewhere else
+  if (ok && eco.unlocked(it)) { select(it); setTool('place'); }
 }
 function pickUpDevice(dev, by) {
   if (dev.fired) { tell(by, 'SPENT · NOTHING LEFT TO PICK UP', 'bad'); return; }
@@ -972,7 +1001,7 @@ function restore(d) {
   }
   setWind(d.wind);
   select(itemById(d.selected) || itemById('fountain'));
-  setTool(d.tool === 'det' ? 'det' : 'place');
+  setTool(d.tool === 'det' ? 'det' : 'none');
   played = d.played || 0;
   ui.setArmed(made.some(Boolean));
   ui.setRange(made.some(Boolean) ? 'armed' : 'clear');
@@ -1027,13 +1056,15 @@ function newRange(mode = 'career') {
   setSpeed(10);
   select(itemById(mode === 'sandbox' ? 'c4' : 'fountain'));
   placeAhead();
+  setTool('none');
   saveDirty = false;
 }
 addEventListener('beforeunload', () => { if (!isClient() && (activeId || saveDirty)) saveNow(false); });
 
 // ---------- UI ----------
 const ui = createUI({
-  onSelect: select,
+  // a device picked in the list (Tab or the crate) or in the shop goes into your hands
+  onSelect: (it) => { select(it); setTool('place'); if (peek === 'crate') endPeek(true); },
   onAuto: placeAhead,
   onClear: requestGround,
   onFullReset: requestClear,
@@ -1511,7 +1542,7 @@ function controlInfo(t) {
     case 'fire': return [`FIRE · GROUP ${g.name}`, g.slots.length ? `${g.slots.length} device${g.slots.length > 1 ? 's' : ''} in the chain · <kbd>Space</kbd>` : 'the last device placed · <kbd>Space</kbd>'];
     case 'pc': return ['ORDNANCE COMPUTER', 'click to log in · buy devices, they come to the crate'];
     case 'rack': { const n = bunker.rackCount(); return ['ROCKET RACK', n ? `${n} rocket${n > 1 ? 's' : ''} · click to pick and deploy` : 'empty · buy rockets at the computer']; }
-    case 'crate': return ['SUPPLY CRATE', crateText().replace(/^SUPPLY CRATE( · )?/, '') || 'empty'];
+    case 'crate': return ['SUPPLY CRATE', (crateText().replace(/^SUPPLY CRATE( · )?/, '') || 'empty') + ' · click to take a device'];
     case 'monitor': return ['OBSERVER MONITOR', 'the last blast as measured here · click or <kbd>F1</kbd> for the full readout'];
   }
   return ['', ''];
@@ -1532,7 +1563,7 @@ function useControl(t) {
     case 'fire': fireCurrent(); break;
     case 'pc': enterPC(); break;
     case 'rack': enterRack(); break;
-    case 'crate': bunker.openCrate(4); ui.log(crateText(), 'ok'); break;
+    case 'crate': bunker.openCrate(4); ui.log(crateText(), 'ok'); startPeek('crate'); break;
     case 'monitor': document.body.classList.toggle('details'); break;
   }
 }
@@ -1646,6 +1677,17 @@ function rackInfo() {
   for (const it of sel) by.set(it.name, (by.get(it.name) || 0) + 1);
   $id('rackSel').textContent = sel.length ? [...by].map(([n, k]) => `${k}× ${n.toUpperCase()}`).join(' · ') : bunker.rackCount() ? 'NOTHING SELECTED' : 'THE RACK IS EMPTY · BUY ROCKETS AT THE COMPUTER';
   $id('rackDeploy').disabled = !sel.length;
+  $id('rackTake').disabled = !sel.length;
+}
+// §25: pick one rocket off the rack into your hands, then walk out and set it down yourself
+function takeFromRack() {
+  const items = bunker.selected();
+  if (!items.length) { audio.ui('deny'); return; }
+  leaveRack();
+  select(items[0]);
+  setTool('place');
+  audio.ui('click');
+  ui.log(`${items[0].name.toUpperCase()} IN HAND · LMB SETS IT DOWN (BY HAND NEAR, BY AIR FAR) · 1 PUTS IT AWAY`, 'ok');
 }
 function deployFromRack() {
   const items = bunker.selected();
@@ -1718,6 +1760,7 @@ function deployRack(items, x, z, yaw, g, by) {
     rackInfo();
   });
   $id('rackDeploy').onclick = deployFromRack;
+  $id('rackTake').onclick = takeFromRack;
   $id('rackAll').onclick = () => { for (const s of bunker.slots) if (s.item) s.sel = true; bunker.paintRack(); rackInfo(); };
   $id('rackBack').onclick = leaveRack;
 }
@@ -1727,7 +1770,10 @@ const isLocked = () => document.pointerLockElement === canvas;
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('click', () => { if (!isLocked() && booted && !anyModal() && !station && !osOn) canvas.requestPointerLock?.(); });
 addEventListener('mouseup', (e) => { if (e.button === 0) stopHold(); });
-document.addEventListener('pointerlockchange', () => { ui.setLocked(isLocked()); ui.setLockHint(!isLocked()); });
+document.addEventListener('pointerlockchange', () => {
+  ui.setLocked(isLocked()); ui.setLockHint(!isLocked());
+  if (isLocked() && peek) endPeek(false);   // a click back into the range closes the crate's panels
+});
 document.addEventListener('mousedown', e => {
   if (!isLocked() || body.dead || tsar.on) return;
   // a bunker control under the crosshair takes the click
@@ -1737,7 +1783,7 @@ document.addEventListener('mousedown', e => {
       const p = crosshairGround();
       if (!p) { ui.log('AIM AT THE GROUND TO PLACE', 'bad'); return; }
       placeAt(p);
-    } else {
+    } else if (tool === 'det') {
       if (aimed && aimed.pending) ui.log('ALREADY ARMED', 'bad');
       else if (aimed) {
         const g = devices.groupOf(aimed);
@@ -1775,6 +1821,7 @@ addEventListener('keydown', e => {
   if (station === 'rack') {
     if (e.code === 'Escape') leaveRack();
     else if ((e.code === 'Enter' || e.code === 'KeyE') && !e.repeat) deployFromRack();
+    else if (e.code === 'KeyT' && !e.repeat) takeFromRack();
     else if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $id('rackAll').click(); }
     return;
   }
@@ -1796,13 +1843,15 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.code === 'Escape' && anyModal()) { document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden')); return; }
+  if (e.code === 'Escape' && peek) { endPeek(false); return; }
   if (e.code === 'KeyO' && !e.repeat) { if (ui.openModal('settings')) ui.renderSettings(); return; }
   if (e.code === 'KeyL' && !e.repeat) { if (ui.openModal('saves')) ui.renderSaves(); return; }
   if (e.code === 'KeyB' && !e.repeat) { if (!$id('shop').classList.contains('hidden')) $id('shop').classList.add('hidden'); else tryShop(); return; }
   if (e.code === 'KeyJ' && !e.repeat) { openOnline(); return; }
   if (anyModal()) return; // no walking or firing behind an open window
   if (e.code === 'KeyM' && !e.repeat) { openMap(); return; }
-  if (e.code === 'Tab') { e.preventDefault(); if (isLocked()) document.exitPointerLock(); else canvas.requestPointerLock?.(); return; }
+  // §25: hold Tab for the panels and a free cursor; letting go hides them and captures the mouse again
+  if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) startPeek('tab'); return; }
   if (body.dead) return;
   keys.add(e.code);
   if (e.repeat) return;
@@ -1810,8 +1859,8 @@ addEventListener('keydown', e => {
     case 'Space': e.preventDefault(); fireCurrent(); break;
     case 'KeyE': if (camMode === 'body') interact(); break;
     case 'KeyG': setView(camMode === 'free' ? 'eyes' : 'drone'); break;
-    case 'Digit1': setTool('place'); break;
-    case 'Digit2': setTool('det'); break;
+    case 'Digit1': take('place'); break;
+    case 'Digit2': take('det'); break;
     case 'KeyF': pickUp(); break;
     case 'KeyN': { const g = devices.nextFreeGroup(); ui.log(`GROUP ${g.name} SELECTED`, 'ok'); setTool('det'); break; }
     case 'BracketLeft': case 'BracketRight': {
@@ -1838,8 +1887,12 @@ addEventListener('keydown', e => {
     case 'KeyH': document.body.classList.toggle('ui-off'); break;
   }
 });
-addEventListener('keyup', e => { if (tmap.isOpen()) tmap.key(e); keys.delete(e.code); });
-addEventListener('blur', () => keys.clear());
+addEventListener('keyup', e => {
+  if (e.code === 'Tab' && peek === 'tab') endPeek(true);
+  if (tmap.isOpen()) tmap.key(e);
+  keys.delete(e.code);
+});
+addEventListener('blur', () => { keys.clear(); endPeek(false); });
 
 // E: get into or out of your jeep, or step up to the Quartermaster's counter
 function interact() {
@@ -2082,7 +2135,7 @@ function updateAim() {
     }
   }
   const toolText = tool === 'place' ? `PLACE · ${selected.name.toUpperCase()}${selected.kind === 'rocket' ? ' · ' + elevOf(selected) + '°' : ''}${cost}${how}`
-    : `DETONATOR · GROUP ${g.name} ${g.slots.length}/10`;
+    : tool === 'det' ? `DETONATOR · GROUP ${g.name} ${g.slots.length}/10` : '';
   let aimHtml = '';
   if (aimed) {
     const grp = devices.groupOf(aimed);
@@ -2573,6 +2626,7 @@ applySettings();
   craters.clear();
 }
 select(selected);
+setTool(tool);
 setTimeIndex(timeIndex);
 setSpeed(10);
 toSpawn();
@@ -2603,7 +2657,7 @@ function enter(after, lock = true) {
     if (sub) { const s = document.createElement('div'); s.className = 'sub'; s.textContent = sub; box.appendChild(s); }
   };
   const hello = (mode) => ui.log(mode === 'sandbox'
-    ? 'SANDBOX · EVERYTHING UNLOCKED AND FREE · 1 PLACE · 2 DETONATOR: RMB LINK, LMB LAUNCH'
+    ? 'SANDBOX · EVERYTHING UNLOCKED AND FREE · HOLD TAB FOR THE PANELS · 1 TAKE A DEVICE · 2 DETONATOR'
     : 'CAREER · START WITH THE FREE KIT, EARN FROM EVERY TEST, BUY AND CLEAR TIERS AT THE QUARTERMASTER IN THE BASE (M: MAP)', 'ok');
   const start = (mode) => enter(() => { newRange(mode); hello(mode); });
   // two side-by-side buttons: a new career or a new sandbox

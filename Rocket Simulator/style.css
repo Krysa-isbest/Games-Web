@@ -518,6 +518,17 @@ body.no-vignette #vignette { display: none; }
   display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 10px; min-width: 360px; max-width: 760px;
   background: rgba(14,15,10,.88); border: 1px solid; border-radius: 3px; box-shadow: 0 8px 24px rgba(0,0,0,.45);
 }
+/* §25 clean screen: the ordnance list, the chain and the bottom bar only while Tab is held or the crate is
+   open (body.peek). With a device or the detonator in hand (body.hand) the chain and the LAUNCH button
+   come back, on their own. Empty hands, no Tab: only the top bar, the messages and the crosshair. */
+body:not(.peek) #ordnance { display: none; }
+body:not(.peek):not(.hand) #chain, body:not(.peek):not(.hand) #console { display: none; }
+body:not(.peek).hand #console { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; padding: 0; }
+body:not(.peek).hand #console > :not(.detonator) { display: none; }
+/* the LAUNCH button's safety cover flips up when armed: the chain sits clear of it */
+#chain { bottom: 132px; }
+body:not(.peek).hand #chain { bottom: 122px; }
+body.peek #lockHint { display: none !important; }
 /* Part E: the card sat on the log's lines; while it is up, the log moves down under it */
 body:has(#danger:not(.hidden)) #log { top: 128px; }
 #danger i { width: 28px; height: 28px; flex: none; border-radius: 3px; }
