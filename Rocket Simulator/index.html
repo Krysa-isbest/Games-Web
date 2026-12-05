@@ -15,12 +15,12 @@
 <div id="flash"></div>
 <div id="vignette"></div>
 <div id="crosshair" class="hidden"><i></i><div id="toolLabel"></div><div id="aimLabel"></div>
-  <!-- v1.3: the launch-angle dial while you hold a rocket, and the SPACE tag when a linked group is ready -->
+  <!-- v1.3: the launch-angle dial while you hold a rocket, and (v1.4) the READY tag when a linked group is ready -->
   <div id="angleGauge" class="hidden">
     <svg viewBox="0 0 100 100" aria-hidden="true"><path class="ag-arc" d="M88 92 A78 78 0 0 0 10 14"/><g id="agTicks"></g><line id="agNeedle" x1="10" y1="92" x2="80" y2="92"/><circle class="ag-hub" cx="10" cy="92" r="4"/></svg>
     <div class="ag-txt"><b id="agDeg">45°</b><span><kbd>[</kbd><kbd>]</kbd> ANGLE</span><em id="agInfo"></em></div>
   </div>
-  <div id="spaceTag" class="hidden"><kbd>SPACE</kbd><span id="spaceText"></span></div>
+  <div id="spaceTag" class="hidden"><kbd>READY</kbd><span id="spaceText"></span></div>
 </div>
 <div id="lockHint" class="hidden"><b>CLICK THE VIEW TO TAKE CONTROL</b><span><kbd>Tab</kbd> or <kbd>Esc</kbd> gives the cursor back for the panels</span></div>
 
@@ -176,8 +176,8 @@
 <div id="banner" class="hidden"><div class="banner-stripe"></div><small id="bannerKicker">CLEARANCE GRANTED</small><b id="bannerTitle"></b><span id="bannerSub"></span></div>
 <div id="hint">
   <span class="f1"><kbd>Tab</kbd> hold: panels · <kbd>1</kbd> device · <kbd>2</kbd> detonator · <kbd>F1</kbd> every key</span>
-  <span><kbd>Mouse</kbd> look · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk / drive · <kbd>Shift</kbd> run / boost</span>
-  <span><kbd>E</kbd> jeep, Quartermaster · <kbd>M</kbd> tactical map · <kbd>LMB</kbd> bunker console, computer, rack</span>
+  <span><kbd>Mouse</kbd> look · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk / drive · <kbd>Shift</kbd> run / boost · <kbd>Space</kbd> jump</span>
+  <span><kbd>E</kbd> jeep (4 seats), Quartermaster · <kbd>M</kbd> tactical map · <kbd>LMB</kbd> bunker console, computer, rack</span>
   <span><kbd>T</kbd> rocket fuse · <kbd>X</kbd> reset ground · <kbd>Shift</kbd><kbd>X</kbd> twice: full reset</span>
   <span><kbd>1</kbd> take the device (again: put it away) · <kbd>LMB</kbd> set it down by hand (near) or by air (far)</span>
   <span><kbd>2</kbd> take the detonator (again: put it away) · <kbd>RMB</kbd> link, <kbd>LMB</kbd> launch</span>
@@ -208,7 +208,7 @@
     <div class="ts-sub">ALL CREWS TO THE BUNKER · THIS IS NOT A DRILL</div>
   </div>
   <div class="ts-caption" id="tsCaption"></div>
-  <div class="ts-skip" id="tsSkip"><kbd>SPACE</kbd> SKIP</div>
+  <div class="ts-skip" id="tsSkip"><kbd>ESC</kbd> SKIP</div>
   <div class="ts-end hidden" id="tsEnd">
     <div class="ts-card">
       <div class="ts-stripe"></div>

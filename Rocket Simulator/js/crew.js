@@ -103,11 +103,12 @@ export class Crew {
   // a position update: x, y, z of the eyes (camera), yaw. hide: the figure is not shown (killed, or
   // driving without the soldier model), only the name tag stays. jeep: the Jeep they drive (the
   // soldier sits in its seat and moves with it every frame)
-  pose(slot, name, x, y, z, yaw, hide = false, jeep = null) {
+  pose(slot, name, x, y, z, yaw, hide = false, jeep = null, seat = 0) {
     const m = this.ensure(slot, name);
     m.target.set(x, y - 1.7, z);
     m.yaw = yaw;
-    m.jeep = m.S ? jeep : null;   // main passes the jeep only while they drive (never when dead)
+    m.jeep = m.S ? jeep : null;   // main passes the jeep only while they sit in it (never when dead)
+    m.seatK = seat;               // v1.4: which of its four seats
     if (!m.seen) { m.group.position.copy(m.target); m.seen = true; }
     m.group.visible = true;
     const show = !hide || !!m.jeep;
@@ -152,8 +153,8 @@ export class Crew {
     for (const m of this.map.values()) {
       if (!m.seen) continue;
       if (m.jeep) {
-        // in the driver's seat: stuck to the jeep, facing where it faces
-        m.jeep.seat(m.group.position).y -= 1.7;
+        // in their seat: stuck to the jeep, facing where it faces
+        m.jeep.seat(m.group.position, m.seatK || 0).y -= 1.7;
         m.group.rotation.y = m.jeep.yaw;
         this.play(m, 'Sit');
       } else {
@@ -172,7 +173,11 @@ export class Crew {
       }
       m.S?.mixer.update(dt);
       const d = camera.position.distanceTo(m.group.position);
-      m.group.scale.setScalar(Math.max(1, d / 150));
+      const s = Math.max(1, d / 150);
+      m.group.scale.setScalar(s);
+      // the tag is a child of the figure: undo that growth so it keeps its fixed screen size
+      m.tag.scale.set(0.12 / s, 0.03 / s, 1);
+      m.tag.position.y = 2.1;
     }
   }
 

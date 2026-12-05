@@ -20,7 +20,7 @@ import { Rocket, predictFlight, burstHeightFor } from './rocket.js';
 import { Bunker } from './bunker.js';
 import { Devices, MAX_DEVICES } from './devices.js';
 import { buildBase, collide, inBunker, noBuild, noCrater, nearCounter, insideFence, spawnPoint, HAND_REACH } from './base.js';
-import { Jeep, Fleet, kindFor, etaFor, useVehicleModels } from './vehicles.js';
+import { Jeep, Fleet, kindFor, etaFor, useVehicleModels, SEATS, SEAT_NAMES } from './vehicles.js';
 import { loadAssets, weather } from './assets.js';
 import { Scatter } from './scatter.js';
 import { createMap, fmtClock } from './tmap.js';
@@ -243,25 +243,49 @@ const keys = new Set();
 // You are somewhere on the range: on foot or driving your jeep. The camera is your eyes ('body'),
 // or a free drone camera ('free': the tower and aerial views, G) while your body stays where it is.
 const EYE = 1.7;
-const body = { pos: new THREE.Vector3(), yaw: 0, vy: 0, driving: false, dead: false, deadT: 0, speed: 0, bob: 0 };
+const body = { pos: new THREE.Vector3(), yaw: 0, vy: 0, driving: false, seat: 0, dead: false, deadT: 0, speed: 0, bob: 0 };
 let camMode = 'body';
 // the jeep you drive (or last drove): any jeep of the motor pool nobody else is in; before that, your slot's
 let jeepIdx = null;
 const myJeep = () => jeeps[jeepIdx ?? (net.slot || 0) % jeeps.length];
 // a friend driving jeep i (their pose carries its index)
-const jeepTaken = (i) => [...remotePose].some(([s, p]) => s !== net.slot && ((p[10] | 0) & 3) === 1 && (p.length > 11 ? p[11] : s % jeeps.length) === i);
+// v1.4: four seats per jeep. body.driving means "in a jeep" (any seat), body.seat which one; seat 0 drives.
+// The seats friends sit in (their pose carries the jeep's index and the seat)
+function seatsTaken(i) {
+  const s = new Set();
+  for (const [sl, p] of remotePose) {
+    if (sl === net.slot || ((p[10] | 0) & 3) !== 1 || (p.length > 11 ? p[11] : sl % jeeps.length) !== i) continue;
+    s.add(p.length > 12 ? Math.abs(p[12] | 0) % SEATS.length : 0);
+  }
+  return s;
+}
+const isDriver = () => body.driving && body.seat === 0;
+// the nearest jeep with a free seat
 function nearJeep() {
   let best = -1, bd = 3.6;
-  jeeps.forEach((j, i) => { const d = j.pos.distanceTo(body.pos); if (d < bd && !jeepTaken(i)) { bd = d; best = i; } });
+  jeeps.forEach((j, i) => { const d = j.pos.distanceTo(body.pos); if (d < bd && seatsTaken(i).size < SEATS.length) { bd = d; best = i; } });
+  return best;
+}
+// the seat E gives you in jeep i: the wheel if it is free, otherwise the free seat closest to you
+const _sp = new THREE.Vector3();
+function pickSeat(i) {
+  const taken = seatsTaken(i);
+  if (!taken.has(0)) return 0;
+  let best = -1, bd = Infinity;
+  for (let k = 1; k < SEATS.length; k++) {
+    if (taken.has(k)) continue;
+    const d = jeeps[i].seat(_sp, k).setY(body.pos.y).distanceTo(body.pos);
+    if (d < bd) { bd = d; best = k; }
+  }
   return best;
 }
 const floorAt = (x, z) => craters.heightAt(x, z);
-function eyePos(out = new THREE.Vector3()) { return body.driving ? myJeep().seat(out) : out.set(body.pos.x, body.pos.y + EYE, body.pos.z); }
+function eyePos(out = new THREE.Vector3()) { return body.driving ? myJeep().seat(out, body.seat) : out.set(body.pos.x, body.pos.y + EYE, body.pos.z); }
 // back in the bunker, looking out over the range through the slit
 function toSpawn() {
   const s = spawnPoint(net.slot || 0);
   body.pos.set(s.x, floorAt(s.x, s.z), s.z);
-  body.vy = 0; body.driving = false; body.dead = false;
+  body.vy = 0; body.driving = false; body.seat = 0; body.dead = false;
   cam.yaw = s.yaw; cam.pitch = 0.04;
   camMode = 'body';
   follow = null; followOn = false;
@@ -1033,6 +1057,7 @@ function restore(d) {
     body.pos.y = floorAt(body.pos.x, body.pos.z);
     cam.yaw = +d.body.yaw || 0; cam.pitch = +d.body.pitch || 0;
     body.driving = !!d.body.driving && Math.hypot(myJeep().pos.x - body.pos.x, myJeep().pos.z - body.pos.z) < 4;
+    body.seat = 0;
   }
   setWind(d.wind);
   select(itemById(d.selected) || itemById('fountain'));
@@ -1107,7 +1132,7 @@ const TUT = [
   ['place', '<b>Set it down</b> on the range', 'walk out, LMB on the ground'],
   ['angle', 'Set a <b>rocket angle</b>', 'hold a rocket (the rack), then [ and ]'],
   ['link', '<b>Link a group</b> of 2+', 'RMB on each device'],
-  ['fire', '<b>Fire</b>', 'SPACE for a group, or the big red button'],
+  ['fire', '<b>Fire</b>', 'the big red button, or the detonator (2) and click'],
   ['pay', 'Collect the <b>pay</b>', 'every test earns money'],
 ];
 let tut = null, tutJust = '';
@@ -1279,12 +1304,17 @@ function applyPose(slot, p) {
   // which jeep they drive or last drove (older clients send no index: their slot's)
   const ji = (p.length > 11 ? Math.abs(p[11] | 0) : slot) % jeeps.length;
   const j = jeeps[ji];
-  crew.pose(slot, nameOf(slot), p[0], p[1], p[2], p[3], !!(flags & 3), flags & 1 && !(flags & 2) ? j : null);
-  if (p.length > 9 && slot !== net.slot && j !== myJeep()) j.setPose(p[4], p[5], p[6], p[7], p[8], p[9]);
+  // v1.4: which seat they sit in (older clients: the driver's)
+  const seat = p.length > 12 ? Math.abs(p[12] | 0) % SEATS.length : 0;
+  const inJeep = !!(flags & 1) && !(flags & 2);
+  crew.pose(slot, nameOf(slot), p[0], p[1], p[2], p[3], !!(flags & 3), inJeep ? j : null, seat);
+  // a jeep follows only the friend at its wheel (and never the one you drive yourself)
+  const drives = p.length > 12 ? inJeep && seat === 0 : j !== myJeep();
+  if (p.length > 9 && slot !== net.slot && drives && !(j === myJeep() && isDriver())) j.setPose(p[4], p[5], p[6], p[7], p[8], p[9]);
 }
 function myPose() {
   const e = eyePos(), j = myJeep();
-  return [r2(e.x), r2(e.y), r2(e.z), r2(cam.yaw), r2(j.pos.x), r2(j.pos.y), r2(j.pos.z), r2(j.yaw), r2(j.pitch), r2(j.roll), (body.driving ? 1 : 0) | (body.dead ? 2 : 0), jeeps.indexOf(j)];
+  return [r2(e.x), r2(e.y), r2(e.z), r2(cam.yaw), r2(j.pos.x), r2(j.pos.y), r2(j.pos.z), r2(j.yaw), r2(j.pitch), r2(j.roll), (body.driving ? 1 : 0) | (body.dead ? 2 : 0), jeeps.indexOf(j), body.driving ? body.seat : 0];
 }
 // a jeep caught in a blast: a burnt wreck stays, a new jeep waits at the motor pool (i: the jeep's index)
 function wreckJeep(i) {
@@ -1292,7 +1322,7 @@ function wreckJeep(i) {
   wrecks.push({ obj: j.wreck(), t: 180 });
   while (wrecks.length > 8) scene.remove(wrecks.shift().obj);
   j.reset();
-  if (j === myJeep() && body.driving) body.driving = false;
+  if (j === myJeep() && body.driving) { body.driving = false; body.seat = 0; }
 }
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -1338,7 +1368,7 @@ function onHostMsg(slot, m) {
       sayAll(`${nameOf(slot)} LEFT THE RANGE`);
       break;
     case 'pose':
-      if (Array.isArray(m.p) && [4, 11, 12].includes(m.p.length) && m.p.every(Number.isFinite)) {
+      if (Array.isArray(m.p) && [4, 11, 12, 13].includes(m.p.length) && m.p.every(Number.isFinite)) {
         remotePose.set(slot, m.p);
         applyPose(slot, m.p);
       }
@@ -1447,7 +1477,7 @@ net.onGone = () => {
   crew.clear();
   remotePose.clear();
   for (const j of jeeps) j.reset();
-  body.driving = false;
+  body.driving = false; body.seat = 0;
   document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
   document.getElementById('netGone').classList.remove('hidden');
   if (isLocked()) document.exitPointerLock();
@@ -1647,17 +1677,13 @@ function useControl(t) {
     case 'monitor': document.body.classList.toggle('details'); break;
   }
 }
-// The buttons do the firing: the big red one in the bunker (click it), or the detonator in your hands (2, then
-// click). v1.3: Space fires the current group from anywhere, but only a linked group of 2 or more (so every
-// device in it earns the chain bonuses); a tag under the crosshair says when one is ready.
-function fireKey() {
-  if (body.dead) return;
-  const ready = groupReady();
-  if (ready >= 2) { fireCurrent(); return; }
-  audio.ui('deny');
-  ui.log(ready === 1
-    ? 'SPACE FIRES A GROUP OF 2+ · RMB ANOTHER DEVICE TO LINK IT · ONE DEVICE: THE BIG RED BUTTON OR THE DETONATOR'
-    : 'SPACE FIRES A LINKED GROUP · RMB ON 2+ DEVICES TO LINK THEM · OR CLICK THE BIG RED BUTTON IN THE BUNKER', 'bad');
+// The buttons do all the firing: the big red one in the bunker (click it), or the detonator in your hands (2,
+// then click). v1.4: Space is only a jump, everywhere; nothing fires from the keyboard.
+// a small hop on foot (about 0.9 m, so the eyes stay under the bunker ceiling)
+function jump() {
+  if (camMode !== 'body' || body.driving || body.dead) return;
+  if (body.pos.y - floorAt(body.pos.x, body.pos.z) > 0.05) return;
+  body.vy = 4.2;
 }
 function stopHold() { holdT = 0; const b = bunker.buttons.get('reset'); if (b) b.held = false; }
 
@@ -1957,8 +1983,8 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); if (!e.repeat && booted) saveNow(true); return; }
   if (e.target.closest && e.target.closest('input, select')) return;
   if (!booted) return;
-  // the Tsar ending takes every key: Space / Escape skip to the final report
-  if (tsar.on) { if ((e.code === 'Space' || e.code === 'Escape') && !e.repeat) { e.preventDefault(); tsarSkip(); } return; }
+  // the Tsar ending takes every key: Escape skips to the final report
+  if (tsar.on) { if (e.code === 'Escape' && !e.repeat) { e.preventDefault(); tsarSkip(); } else if (e.code === 'Space') e.preventDefault(); return; }
   // F1: the full readout and every key (the screen is kept compact without it)
   if (e.code === 'F1') { e.preventDefault(); if (!e.repeat) document.body.classList.toggle('details'); return; }
   // at a station only its own keys work
@@ -1982,7 +2008,7 @@ addEventListener('keydown', e => {
     if (tmap.key(e)) return;
     if (e.repeat) return;
     switch (e.code) {
-      case 'Space': e.preventDefault(); fireKey(); break;
+      case 'Space': e.preventDefault(); break;
       case 'KeyP': setTimeIndex(timeScale === 0 ? TIME_SCALES.indexOf(1) : 0); break;
       case 'Comma': setTimeIndex(Math.max(1, timeIndex - 1)); break;
       case 'Period': setTimeIndex(timeIndex + 1); break;
@@ -2006,7 +2032,7 @@ addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.repeat) return;
   switch (e.code) {
-    case 'Space': e.preventDefault(); fireKey(); break;
+    case 'Space': e.preventDefault(); jump(); break;
     case 'KeyE': if (camMode === 'body') interact(); break;
     case 'KeyG': setView(camMode === 'free' ? 'eyes' : 'drone'); break;
     case 'Digit1': take('place'); break;
@@ -2052,19 +2078,29 @@ function interact() {
   if (body.driving) {
     if (Math.abs(j.speed) > 6) { ui.log('SLOW DOWN TO GET OUT', 'bad'); return; }
     body.driving = false;
+    // out on your own side (seats 0 and 2 are on the left); a driver getting out stops the jeep, the
+    // passengers stay in it
     const l = new THREE.Vector3(-Math.cos(j.yaw), 0, Math.sin(j.yaw));
-    body.pos.copy(j.pos).addScaledVector(l, 1.9);
+    body.pos.copy(j.pos).addScaledVector(l, body.seat % 2 ? -1.9 : 1.9);
     collide(body.pos, 0.35);
     body.pos.y = floorAt(body.pos.x, body.pos.z);
     body.vy = 0;
-    j.speed = 0;
+    if (body.seat === 0) j.speed = 0;
+    body.seat = 0;
     return;
   }
   if (cAim) { if (cAim.id === 'reset') ui.log('HOLD THE MOUSE BUTTON ON FULL RESET', 'bad'); else useControl(cAim); return; }
   if (nearCounter(body.pos)) { tryShop(); return; }
   const ji = nearJeep();
-  if (ji >= 0) { jeepIdx = ji; jeeps[ji].target = null; body.driving = true; cam.pitch = Math.min(cam.pitch, 0.1); ui.log('JEEP · W/S DRIVE · A/D STEER · SHIFT BOOST · E GET OUT', 'ok'); return; }
-  if (jeeps.some(x => x.pos.distanceTo(body.pos) < 3.6)) ui.log('A FRIEND IS DRIVING THAT JEEP', 'bad');
+  if (ji >= 0) {
+    const k = pickSeat(ji);
+    jeepIdx = ji; body.seat = k; body.driving = true;
+    body.vy = 0;
+    if (k === 0) { jeeps[ji].target = null; cam.pitch = Math.min(cam.pitch, 0.1); ui.log('JEEP · W/S DRIVE · A/D STEER · SHIFT BOOST · E GET OUT', 'ok'); }
+    else ui.log(`RIDING · ${SEAT_NAMES[k]} SEAT · LOOK AROUND WITH THE MOUSE · E GET OUT`, 'ok');
+    return;
+  }
+  if (jeeps.some(x => x.pos.distanceTo(body.pos) < 3.6)) ui.log('THAT JEEP IS FULL · 4 SEATS', 'bad');
 }
 // what E would do here (for the prompt under the crosshair)
 function interactHint() {
@@ -2072,7 +2108,8 @@ function interactHint() {
   if (body.driving) return Math.abs(myJeep().speed) < 6 ? 'GET OUT' : '';
   if (cAim || station) return '';
   if (nearCounter(body.pos)) return 'QUARTERMASTER · BUY AND CLEAR TIERS';
-  if (nearJeep() >= 0) return 'DRIVE THE JEEP';
+  const ji = nearJeep();
+  if (ji >= 0) { const k = pickSeat(ji); return k === 0 ? 'DRIVE THE JEEP' : k === 1 ? 'RIDE IN FRONT' : 'RIDE IN THE BACK'; }
   return '';
 }
 
@@ -2116,6 +2153,12 @@ function driveJeep(dt) {
   body.pos.copy(j.pos);
   body.speed = Math.abs(j.speed);
 }
+// a passenger rides along (the driver, maybe a friend, moves the jeep); the mouse looks around freely
+function ride() {
+  const j = myJeep();
+  body.pos.copy(j.pos);
+  body.speed = Math.abs(j.speed);
+}
 function chaseCamera() {
   const j = myJeep();
   const tgt = _cd.copy(j.pos); tgt.y += 1.7;
@@ -2128,9 +2171,10 @@ function chaseCamera() {
 
 function moveCamera(dt) {
   // the body always runs: walking, or the jeep (rolling to a stop when you are in the drone)
-  if (!body.dead) { if (body.driving) driveJeep(dt); else if (camMode === 'body') walk(dt); }
+  if (!body.dead) { if (body.driving) { if (body.seat === 0) driveJeep(dt); else ride(); } else if (camMode === 'body') walk(dt); }
   if (camMode === 'body' && !follow) {
-    if (body.driving) chaseCamera();
+    if (isDriver()) chaseCamera();
+    else if (body.driving) eyePos(camera.position);   // a passenger: your own eyes in your seat, free look
     else {
       const bob = body.speed > 0.5 && body.pos.y - floorAt(body.pos.x, body.pos.z) < 0.05 ? Math.sin(body.bob * Math.PI) * 0.035 * Math.min(1, body.speed / 4) : 0;
       camera.position.set(body.pos.x, body.pos.y + EYE + bob, body.pos.z);
@@ -2265,11 +2309,11 @@ function gaugeInfo() {
   if (gaugeFlat.key !== k) gaugeFlat = { key: k, f: predictFlight(selected.rocket, new THREE.Vector3(), 0, e, h) };
   return { elev: e, range: Math.hypot(gaugeFlat.f.impact.x, gaugeFlat.f.impact.z), time: gaugeFlat.f.time, hob: h };
 }
-// devices of the current group that can still go (Space fires the group when there are 2 or more)
+// devices of the current group that can still go (the tag under the crosshair shows a linked group of 2+)
 function groupReady() { return devices.groups[devices.current].slots.filter(s => !s.dev.fired && !s.dev.pending).length; }
 function updateAim() {
   const ready = groupReady();
-  ui.setSpaceTag(ready >= 2 && !body.dead ? `FIRE GROUP <b>${devices.groups[devices.current].name}</b> · ${ready} LINKED · CHAIN BONUS` : '');
+  ui.setSpaceTag(ready >= 2 && !body.dead ? `GROUP <b>${devices.groups[devices.current].name}</b> READY · ${ready} LINKED · FIRE IT WITH THE BIG RED BUTTON OR THE DETONATOR` : '');
   if (ready >= 2) tutStep('link');
   ui.setGauge(!station && !follow && tool === 'place' && selected.kind === 'rocket' && !body.dead ? gaugeInfo() : null);
   // in the bunker the crosshair can rest on a control (it then shows what the control does)
@@ -2418,7 +2462,7 @@ function checkDeath() {
 function die(e, d, ps) {
   body.dead = true;
   body.deadT = RESPAWN;
-  if (body.driving) { body.driving = false; myJeep().speed = 0; }
+  if (body.driving) { if (body.seat === 0) myJeep().speed = 0; body.driving = false; body.seat = 0; }
   keys.clear();
   follow = null; followOn = false;
   closeMap();
@@ -2544,7 +2588,7 @@ function updateBunkerTag() {
 // ---------- Build C: the Tsar Bomba ending ----------
 // Countdown (10 s, siren), the flash from far away, the shock front reaching the base (time is steered
 // so it arrives in about 12 s, the buildings fall), the cloud from 100 km at fast-forward, then the
-// final report. Nobody dies in it; Space skips; the host decides: rebuild the base or start over.
+// final report. Nobody dies in it; Escape skips; the host decides: rebuild the base or start over.
 const TSAR_ID = 'n50mt';
 const tsar = { on: false, phase: '', t: 0, dev: null, e: null, gz: new THREE.Vector3(), u: new THREE.Vector3(), side: new THREE.Vector3(), dBase: 0, fell: 0, sirenT: 0, hit: false };
 const tsEl = { root: $id('tsar'), count: $id('tsCount'), num: $id('tsNum'), cap: $id('tsCaption'), skip: $id('tsSkip'), end: $id('tsEnd'),
@@ -2740,7 +2784,8 @@ function frame(now) {
   base.update(dtReal, realTime, world.wind);
   for (let i = wrecks.length - 1; i >= 0; i--) if ((wrecks[i].t -= dt) <= 0) { scene.remove(wrecks[i].obj); wrecks.splice(i, 1); }
   const mineJ = myJeep();
-  for (const j of jeeps) if (j !== mineJ) j.updateRemote(dtReal);
+  // every jeep but the one you drive follows its driver's updates (as a passenger yours does too)
+  for (const j of jeeps) if (!(j === mineJ && isDriver())) j.updateRemote(dtReal);
 
   if (!tsar.on) moveCamera(dtReal);
   if (!tsar.on) checkDeath();
@@ -2766,7 +2811,7 @@ function frame(now) {
   updateEngines();
   if (booted) { tickSave(dtReal); flushReport(); netTick(dtReal); }
   crew.update(dtReal, camera);
-  crew.driver(net.slot || 0, body.driving && !body.dead ? myJeep() : null, dtReal);
+  crew.driver(net.slot || 0, isDriver() && !body.dead ? myJeep() : null, dtReal);
   fpsN++; fpsT += dtReal;
   if (fpsT > 0.5) {
     ui.setFps(Math.round(fpsN / fpsT)); fpsN = 0; fpsT = 0;

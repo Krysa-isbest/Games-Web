@@ -233,10 +233,12 @@ export class Jeep {
     m.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     for (const w of m.userData.wheels) { w.spin.rotation.x = this.spinAngle; if (w.front) w.hub.rotation.y = this.steer; }
   }
-  // the driver's eye (for the name tag and the camera)
-  seat(out = new THREE.Vector3()) {
+  // a sitter's eye (for the name tag and the camera); k: the seat (SEATS: 0 driver, 1 front passenger,
+  // 2 back left, 3 back right)
+  seat(out = new THREE.Vector3(), k = 0) {
+    const s = SEATS[k] || SEATS[0];
     const l = _l.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
-    return out.copy(this.pos).addScaledVector(l, 0.42).add(_f.set(0, 1.85, 0)).addScaledVector(this.forward(_g), 0.1);
+    return out.copy(this.pos).addScaledVector(l, s[0]).add(_f.set(0, 1.85, 0)).addScaledVector(this.forward(_g), s[1]);
   }
   get atHome() { const p = motorPool(this.slot); return Math.hypot(this.pos.x - p.x, this.pos.z - p.z) < 2 && Math.abs(this.speed) < 0.5; }
   // a burnt copy left where the jeep was wrecked
@@ -250,6 +252,9 @@ export class Jeep {
   dispose() { this.scene.remove(this.model); }
 }
 const _f = new THREE.Vector3(), _l = new THREE.Vector3(), _g = new THREE.Vector3();
+// v1.4: the four seats of a jeep: [metres to the left, metres forward] from its middle
+export const SEATS = [[0.42, 0.1], [-0.42, 0.1], [0.42, -0.85], [-0.42, -0.85]];
+export const SEAT_NAMES = ['DRIVER', 'FRONT', 'BACK LEFT', 'BACK RIGHT'];
 
 // ---------- aircraft models ----------
 // the sling under a helicopter: a line and the crate hanging off it
