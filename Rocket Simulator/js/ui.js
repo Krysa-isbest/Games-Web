@@ -185,7 +185,7 @@ export function createUI(h, settings) {
     const st = eco.stats;
     $('shopFoot').innerHTML = eco.sandbox ? '<span>Sandbox: everything is free, nothing is paid. Start a career from the boot screen for the shop.</span>'
       : `<span>Earned <b>${fmtMoney(st.earned)}</b></span><span>Spent <b>${fmtMoney(st.spent)}</b></span><span>Tests <b>${st.blasts}</b></span><span>Biggest <b>${st.biggest ? P.fmtYield(st.biggest) : '—'}</b></span>
-         <span>Picking up or clearing a device puts it back in stock. Unused stock sells back at ${Math.round(SELL_BACK * 100)} %. A fresh test pays 1.3× the price; the same device again pays less each time, until you have tested 3 other devices.</span>`;
+         <span>Picking up or clearing a device puts it back in stock. Unused stock sells back at ${Math.round(SELL_BACK * 100)} %. A fresh test pays 1.8× the price (plus a first-test bonus); the same device again pays less each time, never under 1.15×, until you have tested 3 other devices.</span>`;
   }
 
   // ----- test reports, floating money, tier banner -----

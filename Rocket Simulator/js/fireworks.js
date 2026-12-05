@@ -146,14 +146,21 @@ export class Firework {
       s.vx *= k; s.vz *= k;
       s.vy = s.vy * k - 9.81 * dt + (s.age < s.burn ? s.thrust * dt : 0);
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
-      // rising trail: a comet tail for the cake and rocket, faint embers for shells
+      // rising trail: every shell climbs with a bright comet tail (v1.2: shells had only faint embers),
+      // and a thin smoke line marks the way up
       s.trailAcc += dt;
-      const every = s.type === 'rocket' || s.type === 'cake' ? 0.008 : 0.03;
+      const every = 0.008;
       while (s.trailAcc > every) {
         s.trailAcc -= every;
         const hot = s.type === 'rocket' && s.age < s.burn;
-        sparks.spawn({ x: s.x, y: s.y, z: s.z, vx: rnd(-1, 1) + (hot ? 0 : s.vx * 0.1), vy: hot ? -12 : rnd(-1, 0.5), vz: rnd(-1, 1),
-          r: hot ? 8 : 5, g: hot ? 4 : 2.4, b: hot ? 1.5 : 0.6, life: rnd(0.25, 0.6), drag: 2.5, grav: 3, len: 0.02 });
+        const shell = s.type === 'peony' || s.type === 'willow';
+        sparks.spawn({ x: s.x, y: s.y, z: s.z, vx: rnd(-1, 1) + (hot ? 0 : s.vx * 0.1), vy: hot ? -12 : rnd(-1.5, 0.5), vz: rnd(-1, 1),
+          r: hot ? 8 : 7, g: hot ? 4 : 3.6, b: hot ? 1.5 : 0.9, life: shell ? rnd(0.5, 1.1) : rnd(0.25, 0.6), drag: 2.5, grav: 3, len: shell ? 0.05 : 0.02, flicker: shell ? 0.1 : 0 });
+      }
+      s.smokeAcc = (s.smokeAcc || 0) + dt;
+      while (s.smokeAcc > 0.06) {
+        s.smokeAcc -= 0.06;
+        smoke.spawn({ x: s.x, y: s.y, z: s.z, vx: 0, vy: 0.2, vz: 0, size: 0.6, grow: 0.6, life: 6, alpha: 0.25, fadeIn: 0.05, r: 0.85, g: 0.84, b: 0.82, drag: 1.5, buoy: 0.05, shade: 0.1 });
       }
       if (s.age >= s.fuse) { s.dead = true; this.burst(s); }
     }

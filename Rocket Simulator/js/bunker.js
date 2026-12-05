@@ -19,6 +19,7 @@ const W = 2.7, D = 0.56, TILT = 0.6;
 export const VIEWS = {
   pc: { pos: [-5.02, 1.17, 1.3], at: [-5.75, 1.15, 1.3] },
   rack: { pos: [2.1, 1.45, 0.4], at: [5.7, 1.3, 0.4] },
+  crate: { pos: [4.6, 2.3, 1.85], at: [4.45, 0.1, 2.58] },   // looking down into the open crate (it sits right of centre)
 };
 
 function canvasTex(w, h) {
@@ -94,22 +95,56 @@ export class Bunker {
       collar.position.set(d.x, 0.008, d.z);
       plate.add(collar);
       const mat = std(d.color, 0.45, 0.1, { emissive: d.color, emissiveIntensity: 0.15 });
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, d.big ? 0.05 : 0.034, 24), mat);
-      const rest = (d.big ? 0.025 : 0.017) + 0.016;
+      let cap, rest;
+      if (d.big) {
+        // the big red one: a hazard-yellow pedestal, a chrome ring and a mushroom cap
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.7, r * 1.95, 0.03, 8), std(0xd8a21c, 0.55, 0.35));
+        ped.position.set(d.x, 0.015, d.z);
+        ped.castShadow = ped.receiveShadow = true;
+        plate.add(ped);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.2, 0.007, 8, 32), std(0xc9ccd2, 0.25, 0.9));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(d.x, 0.032, d.z);
+        plate.add(ring);
+        const prof = [[0, 0.056], [0.6, 0.053], [0.92, 0.045], [1.06, 0.032], [1.08, 0.02], [0.78, 0.014], [0.72, 0]].map(([x, y]) => new THREE.Vector2(x * r, y));
+        cap = new THREE.Mesh(new THREE.LatheGeometry(prof, 32), mat);
+        rest = 0.03;
+      } else {
+        cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, 0.034, 24), mat);
+        rest = 0.017 + 0.016;
+      }
       cap.position.set(d.x, rest, d.z);
       cap.castShadow = true;
       plate.add(cap);
-      const b = { id: d.id, kind: 'button', obj: cap, def: d, rest, press: 0, held: false, lit: 0, blink: false, mat, base: d.color };
-      // a flip guard over the big one: open while you aim at it
+      const b = { id: d.id, kind: 'button', obj: cap, def: d, rest, travel: d.big ? 0.022 : 0.013, press: 0, held: false, lit: 0, blink: false, mat, base: d.color };
+      // a red steel flip cover over the big one (open while you aim at it), and a warning beacon above it
       if (d.big) {
-        const gm = new THREE.MeshStandardMaterial({ color: 0xff3a20, transparent: true, opacity: 0.35, roughness: 0.1, metalness: 0, depthWrite: false });
+        const red = std(0x5e1a12, 0.45, 0.6), S = r * 3.3;
         const guard = new THREE.Group();
-        guard.position.set(d.x, 0.07, d.z - r * 1.5);
-        const lid = new THREE.Mesh(new THREE.BoxGeometry(r * 3.1, 0.006, r * 3.1), gm);
-        lid.position.set(0, 0, r * 1.5);
-        guard.add(lid);
+        guard.position.set(d.x, 0.1, d.z - S / 2);
+        box(guard, S, 0.007, S, 0, 0, S / 2, red);                                    // the lid
+        for (const k of [-1, 0, 1]) box(guard, S * 0.9, 0.009, 0.012, 0, 0.001, S / 2 + k * 0.035, std(0xd8a21c, 0.6, 0.3)); // hazard bars on it
+        for (const s of [-1, 1]) box(guard, 0.006, 0.06, S, s * S / 2, -0.03, S / 2, red);  // its sides
+        box(guard, S, 0.06, 0.006, 0, -0.03, S, red);                                 // the front skirt
+        box(guard, r * 1.2, 0.012, 0.03, 0, -0.005, S + 0.018, std(0xc9ccd2, 0.25, 0.9)); // the finger tab
+        const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, S, 10), std(0x8a8c90, 0.3, 0.9));
+        hinge.rotation.z = Math.PI / 2;
+        guard.add(hinge);
         plate.add(guard);
         b.guard = guard; b.guardT = 0;
+        const bx = new THREE.Group();
+        bx.position.set(d.x, 1.33, -3.36);
+        this.group.add(bx);
+        box(bx, 0.12, 0.03, 0.12, 0, 0.015, 0, std(0x15160f, 0.5, 0.6));
+        b.beacon = new THREE.MeshStandardMaterial({ color: 0xff2a14, roughness: 0.2, transparent: true, opacity: 0.9, emissive: 0xff2a14, emissiveIntensity: 0.1 });
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), b.beacon);
+        dome.position.y = 0.03;
+        bx.add(dome);
+        for (let k = 0; k < 4; k++) {                                                 // the wire cage
+          const w = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.003, 4, 16, Math.PI), std(0x2a2b24, 0.5, 0.7));
+          w.position.y = 0.03; w.rotation.y = k * Math.PI / 4;
+          bx.add(w);
+        }
       }
       this.buttons.set(d.id, b);
       this.targets.push(b);
@@ -337,7 +372,10 @@ export class Bunker {
     const c = this.crate = new THREE.Group();
     c.position.set(4.3, 0.04, 2.55);
     G.add(c);
-    box(c, 1.1, 0.5, 0.56, 0, 0.25, 0, wood);
+    // (v1.2: hollow, so the open crate shows what is inside; it was a solid block)
+    box(c, 1.1, 0.04, 0.56, 0, 0.02, 0, wood);                                      // floor
+    for (const z of [-0.26, 0.26]) box(c, 1.1, 0.5, 0.04, 0, 0.25, z, wood);         // front and back
+    for (const x of [-0.53, 0.53]) box(c, 0.04, 0.5, 0.48, x, 0.25, 0, wood);        // ends
     for (const x of [-0.53, 0.53]) box(c, 0.05, 0.52, 0.58, x, 0.26, 0, dark);
     box(c, 1.0, 0.012, 0.5, 0, 0.12, 0, std(0x23261c, 1, 0));                       // the inside floor shows when open
     // the lid hinges on its back edge
@@ -419,18 +457,21 @@ export class Bunker {
     for (const b of this.buttons.values()) {
       if (b.held) b.press = 1;
       else b.press = Math.max(0, b.press - dt * 7);
-      b.obj.position.y = b.rest - 0.013 * b.press;
+      b.obj.position.y = b.rest - b.travel * b.press;
       const glow = b.lit ? (b.blink ? (Math.sin(t * 9) > 0 ? 1 : 0.25) : 1) : 0;
       b.mat.emissiveIntensity = 0.12 + glow * 1.6 + b.press * 0.8;
       if (b.guard) {
-        b.guardT += ((this.aimed === b ? 1 : 0) - b.guardT) * Math.min(1, dt * 10);
-        b.guard.rotation.x = -b.guardT * 1.9;
+        // held open while aimed at or just pressed; it snaps shut a moment after
+        b.guardT += ((this.aimed === b || b.press > 0.05 ? 1 : 0) - b.guardT) * Math.min(1, dt * (this.aimed === b ? 10 : 5));
+        b.guard.rotation.x = -b.guardT * 2.3;
       }
+      if (b.beacon) b.beacon.emissiveIntensity = 0.1 + (b.lit ? (Math.sin(t * 7) > 0 ? 3 : 0.3) : 0) + b.press * 4;
     }
     if (this.panelDirty) this.drawPanel();
     // the crate lid
     this.crateT = Math.max(0, this.crateT - dt);
     this.crateOpen += ((this.crateT > 0 ? 1 : 0) - this.crateOpen) * Math.min(1, dt * 6);
-    this.lid.rotation.x = -this.crateOpen * 1.75;
+    // (v1.2: the sign was wrong, the lid swung down through the crate; it lifts up toward the wall now)
+    this.lid.rotation.x = this.crateOpen * 1.75;
   }
 }

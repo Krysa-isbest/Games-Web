@@ -1,7 +1,7 @@
 // Synthesized sound (Web Audio, no files). Every blast is layered: crack, body, rumble, sub thump.
 // The caller triggers it when the shock front actually reaches the listener, with the overpressure
 // there: loudness comes from sound pressure level, air absorbs the highs with distance, and a loud
-// enough blast muffles everything and leaves a ringing tone (ears).
+// enough blast muffles everything for a few seconds (ears).
 export class Audio {
   constructor() {
     this.ctx = null;
@@ -127,12 +127,26 @@ export class Audio {
     const gain = Math.pow(loud, 1.6);
     // air absorption: highs die with distance
     const hf = Math.max(250, 18000 / (1 + dist / 400));
-    const bodyF = Math.max(90, Math.min(1400, 900 / (1 + size * 4) * (1 + 300 / (dist + 300))));
-    const decay = Math.max(0.15, td * 6) * (1 + size * 2) / r;
-    // crack (only when the highs survive the distance)
-    if (hf > 1200) this.layer(this.white, 'highpass', Math.min(hf, 3000), 0.7, gain * 0.9 * Math.min(1, hf / 6000), 0.002, 0.06 + td * 1.2 / r, now, r);
+    // v1.2: a deep BOOM, easy on the ears: the body sits low, the crack is a soft muffled snap (no hiss)
+    const bodyF = Math.max(70, Math.min(520, 420 / (1 + size * 4) * (1 + 300 / (dist + 300))));
+    const decay = Math.max(0.25, td * 6) * (1 + size * 2) / r;
+    // snap (only when the highs survive the distance)
+    if (hf > 1200) this.layer(this.brown, 'bandpass', Math.min(hf, 1400), 0.9, gain * 0.35 * Math.min(1, hf / 6000), 0.003, 0.05 + td * 0.6 / r, now, r);
     // body
-    this.layer(this.brown, 'lowpass', Math.min(bodyF, hf), 0.8, gain * 1.3, 0.004 + td * 0.2, decay, now, r);
+    this.layer(this.brown, 'lowpass', Math.min(bodyF, hf), 0.9, gain * 1.4, 0.006 + td * 0.2, decay, now, r);
+    // the boom: a pitched drop, felt as much as heard
+    {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      const f0 = (95 - 45 * size) * r, len = (0.5 + size * 2.5) / r;
+      o.frequency.setValueAtTime(f0, now);
+      o.frequency.exponentialRampToValueAtTime(Math.max(18, f0 * 0.35), now + len);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(gain * 1.1 + 0.0002, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + len);
+      o.connect(g).connect(this.master);
+      o.start(now); o.stop(now + len + 0.05);
+    }
     // rumble: long, rolling, louder for big yields and far away (echoes off the mountains)
     const rumbleLen = (1.5 + size * 22) / r;
     const rb = this.layer(this.brown, 'lowpass', 110 + 60 * (1 - size), 0.5, gain * (0.5 + size * 0.9), 0.05 + size * 0.4, rumbleLen, now + 0.03, r * 0.8);
@@ -163,21 +177,14 @@ export class Audio {
     if (this.windGain) this.windGain.gain.setTargetAtTime(0.05 * amb, now + 2, 1.5);
   }
 
-  // Muffled hearing and a ringing tone. k: 0..1
+  // Muffled hearing after a very loud blast. k: 0..1 (v1.2: no ringing tone any more, it hurt real ears)
   ears(k) {
     const ctx = this.ctx, now = ctx.currentTime;
     const f = this.muffle.frequency;
     f.cancelScheduledValues(now);
     f.setValueAtTime(f.value, now);
     f.exponentialRampToValueAtTime(Math.max(350, 2500 * (1 - k)), now + 0.03);
-    f.exponentialRampToValueAtTime(20000, now + 3 + k * 9);
-    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 3700 + Math.random() * 700;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.exponentialRampToValueAtTime(0.05 + 0.1 * k, now + 0.08);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 4 + k * 9);
-    o.connect(g).connect(this.comp);
-    o.start(now); o.stop(now + 4.5 + k * 9);
+    f.exponentialRampToValueAtTime(20000, now + 2 + k * 5);
   }
 
   // Fireworks

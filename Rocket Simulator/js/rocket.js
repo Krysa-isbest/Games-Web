@@ -114,13 +114,18 @@ export class Rocket {
     this._q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), fwd);
     this.body.quaternion.copy(this._q);
     this.body.position.copy(s.p);
+    // The flame stays lit the whole flight (after the burn it is a smaller tracer glow), and it is drawn
+    // bigger with distance so even a model rocket stays a bright spot from the bunker
     const burning = s.t < spec.burn;
-    this.flame.visible = burning;
+    const camD = sys.camera.position.distanceTo(s.p);
+    const big = Math.max(1, camD * 0.012 / (spec.len * 0.6));
+    const f = (burning ? 1 : 0.55) * big;
+    this.flame.visible = true;
+    this.flame.scale.set(f, f, f * (0.8 + Math.random() * 0.4));
+    const nozzle = s.p.clone().addScaledVector(fwd, -spec.len * 0.5);
+    this.smokeT += dt;
     if (burning) {
-      this.flame.scale.set(1, 1, 0.8 + Math.random() * 0.4);
-      const nozzle = s.p.clone().addScaledVector(fwd, -spec.len * 0.5);
       // exhaust smoke trail
-      this.smokeT += dt;
       const every = Math.max(0.015, 0.05 / Math.max(1, speed / 150));
       while (this.smokeT > every) {
         this.smokeT -= every;
@@ -129,28 +134,36 @@ export class Rocket {
           size: sz, grow: sz * 0.6, life: 8 + spec.len * 2, alpha: 0.55, fadeIn: 0.05,
           r: 0.82, g: 0.8, b: 0.77, heat: 1500, heatK: 6, drag: 1.2, buoy: 0.15, shade: 0.15 });
       }
-      for (let k = 0; k < 4; k++) {
-        sys.sparks.spawn({ x: nozzle.x, y: nozzle.y, z: nozzle.z,
-          vx: -fwd.x * 40 + (Math.random() - 0.5) * 12, vy: -fwd.y * 40 + (Math.random() - 0.5) * 12, vz: -fwd.z * 40 + (Math.random() - 0.5) * 12,
-          r: 8, g: 3.5, b: 1, life: 0.15 + Math.random() * 0.25, drag: 3, grav: 2, len: 0.02 });
+    } else {
+      // tracer: a thin smoke line behind the glow
+      while (this.smokeT > 0.05) {
+        this.smokeT -= 0.05;
+        const sz = Math.max(0.3, spec.r * 4);
+        sys.smoke.spawn({ x: nozzle.x, y: nozzle.y, z: nozzle.z, vx: 0, vy: 0.3, vz: 0, size: sz, grow: sz * 0.8, life: 5, alpha: 0.35, fadeIn: 0.05,
+          r: 0.9, g: 0.88, b: 0.85, drag: 1.5, buoy: 0.05, shade: 0.1 });
       }
-      if (this.light) {
-        this.light.position.copy(nozzle);
-        this.light.color.setRGB(1, 0.55, 0.2);
-        this.light.intensity = spec.glow * (0.85 + Math.random() * 0.3) * 3.2e-5;
-      }
-    } else if (this.light) { this.sys.lights.release(this.light); this.light = null; }
+    }
+    for (let k = 0; k < (burning ? 4 : 1); k++) {
+      sys.sparks.spawn({ x: nozzle.x, y: nozzle.y, z: nozzle.z,
+        vx: -fwd.x * 40 + (Math.random() - 0.5) * 12, vy: -fwd.y * 40 + (Math.random() - 0.5) * 12, vz: -fwd.z * 40 + (Math.random() - 0.5) * 12,
+        r: 8, g: 3.5, b: 1, life: 0.15 + Math.random() * 0.25, drag: 3, grav: 2, len: 0.02 });
+    }
+    if (this.light) {
+      this.light.position.copy(nozzle);
+      this.light.color.setRGB(1, 0.55, 0.2);
+      this.light.intensity = spec.glow * (burning ? 1 : 0.25) * (0.85 + Math.random() * 0.3) * 3.2e-5;
+    }
   }
 
+  dispose() {
+    this.done = true;
+    if (this.light) { this.sys.lights.release(this.light); this.light = null; }
+    this.body.parent?.remove(this.body);
+  }
   impact() {
     this.done = true;
     if (this.light) { this.sys.lights.release(this.light); this.light = null; }
     this.body.parent?.remove(this.body);
     this.onImpact(this.s.p.clone());
-  }
-  dispose() {
-    this.done = true;
-    if (this.light) { this.sys.lights.release(this.light); this.light = null; }
-    this.body.parent?.remove(this.body);
   }
 }

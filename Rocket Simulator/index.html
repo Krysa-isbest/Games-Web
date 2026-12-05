@@ -154,7 +154,7 @@
       <div class="cover" id="cover"><span>ARM</span></div>
       <button id="fireBtn" class="fire">LAUNCH</button>
     </div>
-    <div class="det-key"><kbd>SPACE</kbd> fires the chain</div>
+    <div class="det-key"><kbd>LMB</kbd> on LAUNCH fires the chain</div>
   </div>
   <div class="time">
     <span class="lbl">TIME <kbd>,</kbd><kbd>.</kbd></span>
@@ -242,6 +242,19 @@
   <div id="rackBox" class="hidden"></div>
 </div>
 
+<!-- Bunker 1: the supply crate (v1.2, a station like the rack) -->
+<div id="crateUI" class="hidden">
+  <div class="crate-card">
+    <div class="crate-head"><span class="tag">S</span><b>SUPPLY CRATE</b><span>MANIFEST · RANGE 7 / B1</span></div>
+    <div class="crate-grid" id="crateGrid"></div>
+    <div class="crate-foot">
+      <span id="crateNote">CLICK A DEVICE TO TAKE IT</span>
+      <button class="btn ghost" id="crateBack">BACK <kbd>Esc</kbd></button>
+      <button class="btn" id="crateOrder">ORDER MORE</button>
+    </div>
+  </div>
+</div>
+
 <!-- Bunker 1: the ordnance computer -->
 <div id="os" class="hidden">
   <div class="os-wall">RANGE-OS</div>
@@ -290,7 +303,7 @@
       <div><i class="lg fall"></i>Fallout drifts downwind</div>
       <div><i class="lg route"></i>Aircraft route · <b>×</b> rocket impact</div>
     </div>
-    <div class="tm-keys"><kbd>LMB</kbd> order here · <kbd>RMB</kbd> link · <kbd>F</kbd> recall · drag or <kbd>WASD</kbd> pan · <kbd>Wheel</kbd> zoom · <kbd>Space</kbd> fire · rings <b id="tmRingMode">ALL</b></div>
+    <div class="tm-keys"><kbd>LMB</kbd> order here · <kbd>RMB</kbd> link · <kbd>F</kbd> recall · drag or <kbd>WASD</kbd> pan · <kbd>Wheel</kbd> zoom · rings <b id="tmRingMode">ALL</b></div>
     <div class="tm-btns"><button class="btn ghost" id="tmMe">ME <kbd>C</kbd></button><button class="btn ghost" id="tmBase">BASE</button><button class="btn ghost" id="tmRingBtn">RINGS <kbd>Z</kbd></button></div>
   </aside>
 </div>

@@ -26,7 +26,7 @@ import { Scatter } from './scatter.js';
 import { createMap, fmtClock } from './tmap.js';
 import { buildModel, poseRocket, ghostOf, useModels } from './models.js';
 import { Audio } from './audio.js';
-import { itemById, blastItem, ALL_ITEMS } from './catalog.js';
+import { itemById, blastItem, ALL_ITEMS, CATALOG } from './catalog.js';
 import { createUI, TIME_SCALES } from './ui.js';
 import { loadSettings, saveSettings, setSetting, DEFAULTS } from './settings.js';
 import { snapshotRange, rebuildRange } from './range.js';
@@ -233,7 +233,16 @@ const keys = new Set();
 const EYE = 1.7;
 const body = { pos: new THREE.Vector3(), yaw: 0, vy: 0, driving: false, dead: false, deadT: 0, speed: 0, bob: 0 };
 let camMode = 'body';
-const myJeep = () => jeeps[(net.slot || 0) % jeeps.length];
+// the jeep you drive (or last drove): any jeep of the motor pool nobody else is in; before that, your slot's
+let jeepIdx = null;
+const myJeep = () => jeeps[jeepIdx ?? (net.slot || 0) % jeeps.length];
+// a friend driving jeep i (their pose carries its index)
+const jeepTaken = (i) => [...remotePose].some(([s, p]) => s !== net.slot && ((p[10] | 0) & 3) === 1 && (p.length > 11 ? p[11] : s % jeeps.length) === i);
+function nearJeep() {
+  let best = -1, bd = 3.6;
+  jeeps.forEach((j, i) => { const d = j.pos.distanceTo(body.pos); if (d < bd && !jeepTaken(i)) { bd = d; best = i; } });
+  return best;
+}
 const floorAt = (x, z) => craters.heightAt(x, z);
 function eyePos(out = new THREE.Vector3()) { return body.driving ? myJeep().seat(out) : out.set(body.pos.x, body.pos.y + EYE, body.pos.z); }
 // back in the bunker, looking out over the range through the slit
@@ -1199,20 +1208,23 @@ function crewSpots() {
 // a friend's position: [eye x, y, z, yaw, jeep x, y, z, yaw, pitch, roll, flags (1 driving, 2 dead)]
 function applyPose(slot, p) {
   const flags = p.length > 10 ? p[10] | 0 : 0;
-  crew.pose(slot, nameOf(slot), p[0], p[1], p[2], p[3], !!(flags & 3), flags & 1 && !(flags & 2) ? jeeps[slot % jeeps.length] : null);
-  if (p.length > 9 && slot !== net.slot) jeeps[slot % jeeps.length].setPose(p[4], p[5], p[6], p[7], p[8], p[9]);
+  // which jeep they drive or last drove (older clients send no index: their slot's)
+  const ji = (p.length > 11 ? Math.abs(p[11] | 0) : slot) % jeeps.length;
+  const j = jeeps[ji];
+  crew.pose(slot, nameOf(slot), p[0], p[1], p[2], p[3], !!(flags & 3), flags & 1 && !(flags & 2) ? j : null);
+  if (p.length > 9 && slot !== net.slot && j !== myJeep()) j.setPose(p[4], p[5], p[6], p[7], p[8], p[9]);
 }
 function myPose() {
   const e = eyePos(), j = myJeep();
-  return [r2(e.x), r2(e.y), r2(e.z), r2(cam.yaw), r2(j.pos.x), r2(j.pos.y), r2(j.pos.z), r2(j.yaw), r2(j.pitch), r2(j.roll), (body.driving ? 1 : 0) | (body.dead ? 2 : 0)];
+  return [r2(e.x), r2(e.y), r2(e.z), r2(cam.yaw), r2(j.pos.x), r2(j.pos.y), r2(j.pos.z), r2(j.yaw), r2(j.pitch), r2(j.roll), (body.driving ? 1 : 0) | (body.dead ? 2 : 0), jeeps.indexOf(j)];
 }
-// a jeep caught in a blast: a burnt wreck stays, a new jeep waits at the motor pool
-function wreckJeep(slot) {
-  const j = jeeps[slot % jeeps.length];
+// a jeep caught in a blast: a burnt wreck stays, a new jeep waits at the motor pool (i: the jeep's index)
+function wreckJeep(i) {
+  const j = jeeps[Math.abs(i | 0) % jeeps.length];
   wrecks.push({ obj: j.wreck(), t: 180 });
   while (wrecks.length > 8) scene.remove(wrecks.shift().obj);
   j.reset();
-  if (slot === net.slot && body.driving) body.driving = false;
+  if (j === myJeep() && body.driving) body.driving = false;
 }
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -1258,7 +1270,7 @@ function onHostMsg(slot, m) {
       sayAll(`${nameOf(slot)} LEFT THE RANGE`);
       break;
     case 'pose':
-      if (Array.isArray(m.p) && (m.p.length === 4 || m.p.length === 11) && m.p.every(Number.isFinite)) {
+      if (Array.isArray(m.p) && [4, 11, 12].includes(m.p.length) && m.p.every(Number.isFinite)) {
         remotePose.set(slot, m.p);
         applyPose(slot, m.p);
       }
@@ -1282,7 +1294,7 @@ function onHostMsg(slot, m) {
       break;
     }
     case 'kia': sayAll(`${nameOf(slot)} KILLED IN ACTION · ${String(m.item || '').slice(0, 40).toUpperCase()} · ${P.fmtDist(Math.max(0, +m.d || 0))} FROM GROUND ZERO`, 'bad'); break;
-    case 'wreck': wreckJeep(slot); broadcast({ t: 'wreck', s: slot }); break;
+    case 'wreck': { const ji = Number.isFinite(m.j) ? m.j : slot; wreckJeep(ji); broadcast({ t: 'wreck', s: slot, j: ji }); break; }
     case 'pickup': { const d = devices.byId(m.id); if (d && !d.fired) pickUpDevice(d, slot); break; }
     case 'link': case 'unlink': case 'delay': case 'move': case 'clearg': chainEdit(m, slot); break;
     case 'fire': fireCurrent(Number.isInteger(m.g) && m.g >= 0 && m.g < devices.groups.length ? m.g : 0, m.last, slot); break;
@@ -1336,7 +1348,7 @@ function onClientMsg(m) {
     case 'fly': if (!fleet.byId(m.id)) fleet.start(m); break;
     case 'drop': { const d = fleet.byId(m.id); if (d && !d.dropped) { d.dropped = true; fleet.hideCargo(d); } break; }
     case 'wind': setWind(m, true); break;
-    case 'wreck': if (m.s !== net.slot) wreckJeep(m.s); break;
+    case 'wreck': if (m.s !== net.slot) wreckJeep(Number.isFinite(m.j) ? m.j : m.s); break;
     case 'radio': audio.ui('radio'); break;
     case 'time': applyTime(m.i); break;
     case 'pay': showPay(m); break;
@@ -1539,7 +1551,7 @@ function controlInfo(t) {
     case 'fuse': return selected.kind === 'rocket'
       ? [`FUSE · ${selected.name.toUpperCase()}`, hobOf(selected) ? `airburst at ${P.fmtDist(hobOf(selected))} · click for impact · <kbd>T</kbd>` : 'impact, makes a crater · click for airburst · <kbd>T</kbd>']
       : ['FUSE', 'select a rocket first'];
-    case 'fire': return [`FIRE · GROUP ${g.name}`, g.slots.length ? `${g.slots.length} device${g.slots.length > 1 ? 's' : ''} in the chain · <kbd>Space</kbd>` : 'the last device placed · <kbd>Space</kbd>'];
+    case 'fire': return [`FIRE · GROUP ${g.name}`, g.slots.length ? `${g.slots.length} device${g.slots.length > 1 ? 's' : ''} in the chain · click` : 'the last device placed · click'];
     case 'pc': return ['ORDNANCE COMPUTER', 'click to log in · buy devices, they come to the crate'];
     case 'rack': { const n = bunker.rackCount(); return ['ROCKET RACK', n ? `${n} rocket${n > 1 ? 's' : ''} · click to pick and deploy` : 'empty · buy rockets at the computer']; }
     case 'crate': return ['SUPPLY CRATE', (crateText().replace(/^SUPPLY CRATE( · )?/, '') || 'empty') + ' · click to take a device'];
@@ -1558,19 +1570,26 @@ function useControl(t) {
     case 'map': openMap(); break;
     case 'ground': requestGround(); break;
     case 'reset': t.held = true; holdT = 1e-4; break;
-    case 'group': devices.setCurrent((devices.current + 1) % devices.groups.length); setTool('det'); break;
+    case 'group': devices.setCurrent((devices.current + 1) % devices.groups.length); break;
     case 'fuse': toggleFuse(); break;
     case 'fire': fireCurrent(); break;
     case 'pc': enterPC(); break;
     case 'rack': enterRack(); break;
-    case 'crate': bunker.openCrate(4); ui.log(crateText(), 'ok'); startPeek('crate'); break;
+    case 'crate': enterCrate(); break;
     case 'monitor': document.body.classList.toggle('details'); break;
   }
+}
+// v1.2: no key launches anything. The buttons do the firing: the big red one in the bunker (click it), or
+// the detonator in your hands (2, then click). Space only says so.
+function fireKey() {
+  if (body.dead) return;
+  audio.ui('deny');
+  ui.log('NO KEY FIRES · CLICK THE BIG RED BUTTON IN THE BUNKER · OR TAKE THE DETONATOR (2) AND CLICK', 'bad');
 }
 function stopHold() { holdT = 0; const b = bunker.buttons.get('reset'); if (b) b.held = false; }
 
 // every frame: the console's lamps and labels, the rack, the crate, the screens (4 times a second, nearby)
-let bunkerT = 0, rackKey = '';
+let bunkerT = 0, rackKey = '', crateN = 0;
 function bunkerTick(dt) {
   bunker.update(dt, realTime);
   if (holdT > 0) {
@@ -1596,7 +1615,9 @@ function bunkerTick(dt) {
   if (key !== rackKey) { rackKey = key; bunker.setRack(list, (it) => ROCKET_COLORS[it.id] || '#b3261e'); }
   let n = 0;
   for (const v of Object.values(eco.stock)) n += v;
-  bunker.setCrate(n);
+  bunker.setCrate(eco.sandbox ? 12 : n);
+  if (station === 'crate' && n !== crateN) renderCrate();
+  crateN = n;
   bunker.drawPC(eco.sandbox ? 'SANDBOX · EVERYTHING FREE' : 'BANK ' + fmtMoney(eco.money), realTime);
   const tx = (id) => $id(id)?.textContent || '—';
   bunker.drawMonitor('OBSERVER · BUNKER 1', tx('rangeState'), [
@@ -1689,6 +1710,49 @@ function takeFromRack() {
   audio.ui('click');
   ui.log(`${items[0].name.toUpperCase()} IN HAND · LMB SETS IT DOWN (BY HAND NEAR, BY AIR FAR) · 1 PUTS IT AWAY`, 'ok');
 }
+// v1.2: the supply crate is a station like the rack: the lid opens, the camera looks in, and a stencilled
+// manifest lists what is inside (rockets live on the rack). A click (or 1-9) takes one into your hands.
+const CRATE_COLORS = { Fireworks: '#e2a52b', Conventional: '#b3261e', Nuclear: '#ffd23a' };
+const crateGroup = new Map(CATALOG.flatMap(g => g.items.map(i => [i.id, g.group])));
+function crateList() {
+  return ALL_ITEMS.filter(it => it.kind !== 'rocket' && eco.unlocked(it) && eco.stockOf(it) > 0);
+}
+function enterCrate() {
+  enterStation('crate');
+  bunker.openCrate(1e6);
+  $id('crateUI').classList.remove('hidden');
+  renderCrate();
+}
+function leaveCrate() {
+  $id('crateUI').classList.add('hidden');
+  bunker.crateT = 0.4;
+  leaveStation();
+}
+function renderCrate() {
+  const list = crateList(), grid = $id('crateGrid');
+  grid.innerHTML = '';
+  list.forEach((it, k) => {
+    const n = eco.stockOf(it), b = document.createElement('button');
+    b.className = 'crate-tile' + (it === selected ? ' on' : '');
+    b.style.setProperty('--c', CRATE_COLORS[crateGroup.get(it.id)] || '#8f8f80');
+    b.innerHTML = `<i class="ct-band"></i>${k < 9 ? `<kbd class="ct-k">${k + 1}</kbd>` : ''}<b class="ct-name">${it.name}</b>`
+      + `<span class="ct-yield">${P.fmtYield(it.yieldKg)}</span><span class="ct-n${n === Infinity ? ' free' : ''}">${n === Infinity ? (eco.sandbox ? '∞' : 'FREE') : '×' + n}</span>`;
+    b.onclick = () => takeFromCrate(it);
+    grid.appendChild(b);
+  });
+  if (!list.length) grid.innerHTML = '<div class="crate-empty">THE CRATE IS EMPTY<small>BUY DEVICES AT THE ORDNANCE COMPUTER · THEY ARRIVE HERE</small></div>';
+  const rk = bunker.rackCount();
+  $id('crateNote').innerHTML = rk ? `${rk} ROCKET${rk > 1 ? 'S' : ''} ON THE RACK →` : 'CLICK A DEVICE TO TAKE IT';
+}
+function takeFromCrate(it) {
+  leaveCrate();
+  select(it);
+  setTool('place');
+  audio.ui('click');
+  ui.log(`${it.name.toUpperCase()} IN HAND · LMB SETS IT DOWN (BY HAND NEAR, BY AIR FAR) · 1 PUTS IT AWAY`, 'ok');
+}
+$id('crateBack').onclick = leaveCrate;
+$id('crateOrder').onclick = () => { $id('crateUI').classList.add('hidden'); bunker.crateT = 0.4; station = null; enterPC(); };
 function deployFromRack() {
   const items = bunker.selected();
   if (!items.length) { audio.ui('deny'); return; }
@@ -1708,7 +1772,6 @@ function requestDeploy(x, z, yaw) {
   closeMap();
   if (!d) return;
   const items = d.ids.map(id => ({ id, elev: elevOf(itemById(id)) }));
-  setTool('det');
   audio.ui('radio');
   if (isClient()) { send({ t: 'deploy', items, x, z, yaw, g: devices.current }); return; }
   deployRack(items, x, z, yaw, devices.current, net.slot);
@@ -1792,7 +1855,6 @@ document.addEventListener('mousedown', e => {
       } else fireCurrent();
     }
   } else if (e.button === 2) {
-    if (tool !== 'det') { setTool('det'); }
     if (aimed) chainEdit({ t: 'link', id: aimed.id, g: devices.current });
     else if (devices.groups[devices.current].slots.length) chainEdit({ t: 'clearg', g: devices.current });
   }
@@ -1825,6 +1887,11 @@ addEventListener('keydown', e => {
     else if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $id('rackAll').click(); }
     return;
   }
+  if (station === 'crate') {
+    if (e.code === 'Escape') leaveCrate();
+    else if (/^Digit[1-9]$/.test(e.code) && !e.repeat) { const it = crateList()[+e.code.slice(5) - 1]; if (it) takeFromCrate(it); }
+    return;
+  }
   if (station) return;
   if (!$id('netGone').classList.contains('hidden')) return; // the host left: only its button goes on
   // the tactical map takes its own keys; a few range keys still work over it
@@ -1832,7 +1899,7 @@ addEventListener('keydown', e => {
     if (tmap.key(e)) return;
     if (e.repeat) return;
     switch (e.code) {
-      case 'Space': e.preventDefault(); if (!body.dead) fireCurrent(); break;
+      case 'Space': e.preventDefault(); fireKey(); break;
       case 'KeyP': setTimeIndex(timeScale === 0 ? TIME_SCALES.indexOf(1) : 0); break;
       case 'Comma': setTimeIndex(Math.max(1, timeIndex - 1)); break;
       case 'Period': setTimeIndex(timeIndex + 1); break;
@@ -1856,13 +1923,13 @@ addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.repeat) return;
   switch (e.code) {
-    case 'Space': e.preventDefault(); fireCurrent(); break;
+    case 'Space': e.preventDefault(); fireKey(); break;
     case 'KeyE': if (camMode === 'body') interact(); break;
     case 'KeyG': setView(camMode === 'free' ? 'eyes' : 'drone'); break;
     case 'Digit1': take('place'); break;
     case 'Digit2': take('det'); break;
     case 'KeyF': pickUp(); break;
-    case 'KeyN': { const g = devices.nextFreeGroup(); ui.log(`GROUP ${g.name} SELECTED`, 'ok'); setTool('det'); break; }
+    case 'KeyN': { const g = devices.nextFreeGroup(); ui.log(`GROUP ${g.name} SELECTED`, 'ok'); break; }
     case 'BracketLeft': case 'BracketRight': {
       if (selected.kind !== 'rocket') { ui.log('ELEVATION IS FOR ROCKETS', 'bad'); break; }
       elevById[selected.id] = Math.max(10, Math.min(90, elevOf(selected) + (e.code === 'BracketRight' ? 5 : -5)));
@@ -1911,7 +1978,9 @@ function interact() {
   }
   if (cAim) { if (cAim.id === 'reset') ui.log('HOLD THE MOUSE BUTTON ON FULL RESET', 'bad'); else useControl(cAim); return; }
   if (nearCounter(body.pos)) { tryShop(); return; }
-  if (j.pos.distanceTo(body.pos) < 3.6) { body.driving = true; cam.pitch = Math.min(cam.pitch, 0.1); ui.log('JEEP · W/S DRIVE · A/D STEER · SHIFT BOOST · E GET OUT', 'ok'); return; }
+  const ji = nearJeep();
+  if (ji >= 0) { jeepIdx = ji; jeeps[ji].target = null; body.driving = true; cam.pitch = Math.min(cam.pitch, 0.1); ui.log('JEEP · W/S DRIVE · A/D STEER · SHIFT BOOST · E GET OUT', 'ok'); return; }
+  if (jeeps.some(x => x.pos.distanceTo(body.pos) < 3.6)) ui.log('A FRIEND IS DRIVING THAT JEEP', 'bad');
 }
 // what E would do here (for the prompt under the crosshair)
 function interactHint() {
@@ -1919,8 +1988,7 @@ function interactHint() {
   if (body.driving) return Math.abs(myJeep().speed) < 6 ? 'GET OUT' : '';
   if (cAim || station) return '';
   if (nearCounter(body.pos)) return 'QUARTERMASTER · BUY AND CLEAR TIERS';
-  if (myJeep().pos.distanceTo(body.pos) < 3.6) return 'DRIVE YOUR JEEP';
-  for (const j of jeeps) if (j !== myJeep() && j.pos.distanceTo(body.pos) < 3.6) return '';
+  if (nearJeep() >= 0) return 'DRIVE THE JEEP';
   return '';
 }
 
@@ -2231,8 +2299,9 @@ function checkDeath() {
       if (e.shockR >= dj) {
         e.jeepDone = true;
         if (dj < e.B.redR * 0.8 && !insideFence(j.pos.x, j.pos.z)) {
-          wreckJeep(net.slot);
-          if (isClient()) send({ t: 'wreck' }); else hostSend({ t: 'wreck', s: net.slot });
+          const ji = jeeps.indexOf(j);
+          wreckJeep(ji);
+          if (isClient()) send({ t: 'wreck', j: ji }); else hostSend({ t: 'wreck', s: net.slot, j: ji });
         }
       }
     }
@@ -2384,7 +2453,7 @@ function tsarShow() {
   keys.clear(); stopHold();
   follow = null; followOn = false;
   if (osOn) powerOff();
-  if (station === 'rack') leaveRack(); else if (station) leaveStation();
+  if (station === 'rack') leaveRack(); else if (station === 'crate') leaveCrate(); else if (station) leaveStation();
   closeMap();
   tsEl.root.classList.remove('hidden');
   tsEl.end.classList.add('hidden');

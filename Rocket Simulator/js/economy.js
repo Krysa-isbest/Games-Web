@@ -3,22 +3,23 @@
 // Plain state in, plain state out (toJSON), so the save system and, later, the multiplayer host own it.
 import { ALL_ITEMS, itemById } from './catalog.js';
 
-export const START_MONEY = 500;
+export const START_MONEY = 800;
 export const SELL_BACK = 0.6;        // selling unused stock back
 export const SALVAGE = 0.5;          // a device wrecked by another blast without going off
 export const GRANT_FLOOR = 300;      // emergency funding tops the bank up to this
 export const GRANT_COOLDOWN = 300;   // seconds of play between grants
 export const FRESH_AFTER = 3;        // test this many other devices and a repeated one pays as new again
-export const repeatFactor = (n) => n < 1 ? 1.3 : Math.max(0.4, 1 - 0.2 * n);   // × the device price
+// × the device price: every test turns a profit, even watched from far away (v1.2: was 1.3, then 0.8 to 0.4)
+export const repeatFactor = (n) => n < 1 ? 1.8 : Math.max(1.15, 1.6 - 0.15 * n);
 
 // need: tests of devices from the tier below. fee: the clearance fee.
 export const TIERS = [
   { name: 'Free kit', fee: 0, need: 0, note: 'Always free, never runs out' },
   { name: 'Fireworks', fee: 0, need: 0, note: 'Cleared from the start' },
-  { name: 'Small charges', fee: 400, need: 4, note: 'Dynamite, C4, hobby rockets' },
-  { name: 'Demolition', fee: 3000, need: 4, note: 'Demolition charges and fuel' },
-  { name: 'Rockets', fee: 15000, need: 4, note: 'Artillery rockets and the first aircraft bomb' },
-  { name: 'Heavy ordnance', fee: 80000, need: 4, note: 'Heavy bombs, heavy rockets, a fuel tanker' },
+  { name: 'Small charges', fee: 300, need: 4, note: 'Dynamite, C4, hobby rockets' },
+  { name: 'Demolition', fee: 2000, need: 4, note: 'Demolition charges and fuel' },
+  { name: 'Rockets', fee: 10000, need: 4, note: 'Artillery rockets and the first aircraft bomb' },
+  { name: 'Heavy ordnance', fee: 60000, need: 4, note: 'Heavy bombs, heavy rockets, a fuel tanker' },
   { name: 'Missiles', fee: 600000, need: 4, note: 'Air-blast bomb and the ballistic missile' },
   { name: 'Tactical nuclear', fee: 4e6, need: 4, note: 'Kiloton class, and the largest conventional test' },
   { name: 'Strategic', fee: 40e6, need: 4, note: 'City-class fission and the nuclear missile' },
@@ -174,12 +175,12 @@ export class Economy {
     const lines = [];
     const add = (label, f, cls) => lines.push({ label, amount: Math.round(base * f), cls });
     // fresh data pays more; the same test again and again pays a little less than the device cost
-    // a fresh test pays 1.3× the device's price; repeats pay 0.8×, 0.6×, then 0.4× until three
+    // a fresh test pays 1.8× the device's price; repeats pay 1.45×, 1.3×, then 1.15× until three
     // other devices have been tested since (then it counts as fresh again)
     add(n < 1 ? 'TEST DATA' : `TEST DATA · REPEAT ×${n + 1}`, repeatFactor(n));
-    if (!this.ever.has(it.id)) add('FIRST TEST OF THIS DEVICE', 0.2, 'gold');
-    if (ctx.chainN > 1) add(`CHAIN OF ${ctx.chainN}`, 0.03 * Math.min(ctx.chainN - 1, 9));
-    if (ctx.kinds > 1) add(`MIXED CHAIN · ${ctx.kinds} TYPES`, 0.03 * Math.min(ctx.kinds - 1, 9));
+    if (!this.ever.has(it.id)) add('FIRST TEST OF THIS DEVICE', 0.5, 'gold');
+    if (ctx.chainN > 1) add(`CHAIN OF ${ctx.chainN}`, 0.06 * Math.min(ctx.chainN - 1, 9));
+    if (ctx.kinds > 1) add(`MIXED CHAIN · ${ctx.kinds} TYPES`, 0.06 * Math.min(ctx.kinds - 1, 9));
     if (ctx.sym) add('CHAIN REACTION', 0.3);
     if (ctx.range > 500) add(`DOWNRANGE ${(ctx.range / 1000).toFixed(1)} KM`, Math.min(0.6, 0.06 * ctx.range / 1000));
     if (ctx.zone === 'front') add('FRONT ROW OBSERVER', 0.25);
