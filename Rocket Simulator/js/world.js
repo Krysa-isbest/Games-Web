@@ -132,6 +132,24 @@ vec3 gEmis = vec3(0.0);
   vec3 sandA = vec3(0.74, 0.58, 0.40);
   vec3 sandB = vec3(0.83, 0.70, 0.52);
   vec3 sand = mix(sandA, sandB, n1 * 0.5 + 0.5);
+  // Build C: a richer desert. Darker gravel plains (desert pavement), a rusty iron tint, pale
+  // cracked caliche crusts, and pebbles close up.
+  float near = 1.0 - smoothstep(40.0, 160.0, camD);
+  float plain = smoothstep(0.15, 0.55, snoise(vec3(p * 0.0021, 21.0)));
+  sand = mix(sand, vec3(0.56, 0.45, 0.34) * (0.9 + 0.1 * n2), plain * 0.55);
+  float rust = smoothstep(0.2, 0.7, snoise(vec3(p * 0.0045, 31.0)));
+  sand = mix(sand, sand * vec3(1.06, 0.88, 0.76), rust * 0.5);
+  float crust = smoothstep(0.38, 0.62, snoise(vec3(p * 0.006, 11.0)));
+  if (crust > 0.0) {
+    vec3 cal = vec3(0.87, 0.81, 0.69) * (0.95 + 0.05 * n2);
+    // polygon cracks: thin lines where two noise fields cross zero
+    float k1 = abs(snoise(vec3(p * 0.45, 41.0))), k2 = abs(snoise(vec3(p * 0.9, 43.0)));
+    float crack = (1.0 - smoothstep(0.0, 0.05, k1)) + 0.6 * (1.0 - smoothstep(0.0, 0.04, k2));
+    cal *= 1.0 - 0.35 * clamp(crack, 0.0, 1.0) * near;
+    sand = mix(sand, cal, crust * 0.8);
+  }
+  float peb = snoise(vec3(p * 2.3, 51.0));
+  sand *= 1.0 - 0.28 * smoothstep(0.55, 0.75, peb) * near * (1.0 - crust * 0.6);
   sand *= 0.93 + 0.07 * n2 + 0.05 * n3;
   // far: rock in the mountains
   float rock = smoothstep(80.0, 600.0, vWPos.y);
@@ -149,6 +167,12 @@ vec3 gEmis = vec3(0.0);
       float s = 1.0 - smoothstep(c.w * 0.35, c.w, d * (1.0 + jag));
       float streak = 0.75 + 0.25 * snoise(vec3(atan(p.y - c.y, p.x - c.x) * 6.0, d / max(c.w, 1.0) * 3.0, float(i)));
       col *= mix(1.0, 0.30, s * streak);
+      // Build D: embers glowing in the fresh scorch, cooling over c2.w seconds
+      if (c2.w > 0.0 && s > 0.05 && c2.z < c2.w) {
+        float hot = 1.0 - c2.z / c2.w;
+        float em = smoothstep(0.5, 0.85, snoise(vec3(p * (12.0 / max(c.w, 1.0)), float(i) * 3.1 + c2.z * 0.15)));
+        gEmis += vec3(1.0, 0.3, 0.05) * em * s * hot * hot * 2.2;
+      }
     }
     // fused sand glass under a nuclear fireball
     if (c2.x > 0.0) {

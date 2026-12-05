@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import * as P from './physics.js';
 import { makeFireball } from './fx/fireball.js';
+import { makeFlash, makeWall, makeWilson, disposeFx } from './fx/blastfx.js';
 import { groundHeight } from './world.js';
 
 const LUX_TO_SCENE = 3.2 / 1.0e5; // sun = 3.2 in scene units = 100,000 lux in reality
@@ -25,13 +26,27 @@ export class Explosion {
     this.done = false;
     this.seed = Math.random() * 100;
     const q = this.q = sys.quality;
+    const fx = this.fx = sys.fx ?? 1;     // explosion detail: 0 low, 1 medium, 2 high
+    this.var = rnd(0.85, 1.2);             // no two blasts the same
     this.size = Math.min(1, Math.max(0, Math.log10(Math.max(B.W, 0.001)) / 10.7)); // 0 (1 g) .. 1 (50 Mt)
+    const nuc = B.kind === 'nuclear';
 
     // fireball
-    this.fb = makeFireball(sys.world, this.seed);
+    this.fb = makeFireball(sys.world, this.seed, fx);
     const u = this.fb.material.uniforms;
-    u.uTurb.value = B.kind === 'nuclear' ? 0.07 : B.kind === 'fuel' ? 0.32 : 0.2;
+    u.uTurb.value = (nuc ? 0.07 : B.kind === 'fuel' ? 0.32 : 0.2) * (fx >= 1 ? rnd(0.9, 1.15) : 1);
     this.fbAlive = true;
+
+    // Build D layers: the flash star, the dust wall on the shock, the condensation cloud
+    this.flash = makeFlash(sys.world);
+    this.flash.material.uniforms.uRot.value = Math.random() * Math.PI;
+    this.flashT = nuc ? Math.max(0.35, B.t2max * 1.2) : B.kind === 'fuel' ? Math.min(0.9, 0.12 + 0.05 * Math.cbrt(B.W)) : Math.min(0.6, 0.05 + 0.035 * Math.cbrt(B.W));
+    this.flashI = nuc ? 60 : B.kind === 'fuel' ? 12 : 26;
+    this.wall = fx >= 1 && B.W >= 2 && (!B.airburst || nuc) ? makeWall(sys.world, this.seed) : null;
+    this.wallEnd = Math.max(B.fbRmax * 2.5, P.radiusForPressure(B, nuc ? 4 : 8));
+    if (this.wall && B.kind === 'fuel') this.wall.material.uniforms.uCol.value.setRGB(0.62, 0.55, 0.46);
+    this.wilson = fx >= 1 && (nuc || (B.kind === 'he' && B.W >= (fx >= 2 ? 200 : 2000))) ? makeWilson(sys.world, this.seed) : null;
+    this.fire = null;     // the fire light this blast casts on smoke (main.js gathers them)
 
     // light from the pool
     this.light = sys.lights.acquire();
@@ -91,7 +106,7 @@ export class Explosion {
     // hot fragments and embers
     if (B.kind === 'he') {
       const cb = Math.cbrt(B.W);
-      const n = Math.round(Math.min(400, 25 + 60 * Math.log10(1 + B.W)) * q);
+      const n = Math.round(Math.min(400, 25 + 60 * Math.log10(1 + B.W)) * q * (this.fx >= 2 ? 1.4 : 1));
       for (let k = 0; k < n; k++) {
         const dir = randDir(0.05);
         const v = this.item.frag ? rnd(500, 1500) : rnd(25, 140) * Math.min(3, 0.6 + cb * 0.3);
@@ -119,6 +134,60 @@ export class Explosion {
           size: R * rnd(0.35, 0.6), grow: R * 0.25 / Math.max(B.fbLife, 0.3), life: rnd(4, 9) * (1 + this.size * 6),
           alpha: 0.6, r: 0.76, g: 0.64, b: 0.48, drag: 1.8, buoy: 0.1, shade: 0.25 });
       }
+    }
+    // Build D: dirt fountains, burning chunks, embers drifting up
+    if (this.fx >= 1) {
+      if (B.kind === 'he' && !B.airburst && B.W >= 0.2) this.spawnJets();
+      if (B.kind === 'fuel' || (B.kind === 'he' && B.W >= 1)) this.spawnBurning();
+      if (B.kind === 'fuel' || (B.kind === 'he' && B.W >= 50)) this.spawnEmbers();
+    }
+  }
+
+  // jets of dirt thrown up out of the crater in a steep cone, falling back as dust
+  spawnJets() {
+    const { B, pos, sys, q } = this;
+    const R = B.fbRmax;
+    const nj = Math.max(3, Math.round(Math.min(14, 5 + 3 * Math.log10(1 + B.W)) * (this.fx >= 2 ? 1.3 : 1) * this.var * Math.min(1.3, 0.6 + 0.4 * q)));
+    const per = this.fx >= 2 ? 9 : 6;
+    const drag = 1.6 / Math.sqrt(Math.max(1, R / 10));
+    for (let j = 0; j < nj; j++) {
+      const a = Math.random() * Math.PI * 2, el = rnd(0.95, 1.45);
+      const dx = Math.cos(el) * Math.cos(a), dy = Math.sin(el), dz = Math.cos(el) * Math.sin(a);
+      const v0 = Math.sqrt(2 * 9.81 * R * rnd(1.4, 3.2)) * 1.3;
+      const tone = rnd(0.48, 0.78);
+      for (let k = 0; k < per; k++) {
+        const f = (k + 1) / per;
+        const v = v0 * (0.3 + 0.7 * f) * rnd(0.9, 1.1);
+        const s0 = R * 0.16 * (1.3 - 0.6 * f) * rnd(0.8, 1.2);
+        sys.smoke.spawn({ x: pos.x + dx * R * 0.15, y: this.gy + s0 * 0.4, z: pos.z + dz * R * 0.15,
+          vx: dx * v, vy: dy * v, vz: dz * v, size: s0, grow: s0 * rnd(0.5, 0.9), life: rnd(3, 6) * (1 + this.size * 4),
+          alpha: 0.8, fadeIn: 0.04, r: tone, g: tone * 0.84, b: tone * 0.64, drag, buoy: -5, shade: 0.35, spin: 0.4 });
+      }
+    }
+  }
+  // burning chunks: glow, trail smoke, smoulder where they land (debris.js)
+  spawnBurning() {
+    const { B, pos, sys, q } = this;
+    const fuel = B.kind === 'fuel';
+    const n = Math.round(Math.min(40, 5 + 9 * Math.log10(1 + B.W)) * (this.fx >= 2 ? 1.5 : 1) * Math.min(1.5, q));
+    const vk = Math.min(3, 0.7 + Math.cbrt(B.W) * 0.15);
+    for (let k = 0; k < n; k++) {
+      const dir = randDir(fuel ? 0.4 : 0.2);
+      const v = rnd(10, 35) * vk * (fuel ? 0.6 : 1);
+      sys.debris.spawn({ x: pos.x + dir.x * 0.3, y: this.gy + 0.5, z: pos.z + dir.z * 0.3, vx: dir.x * v, vy: dir.y * v, vz: dir.z * v,
+        size: Math.min(1.2, 0.06 + 0.04 * Math.cbrt(B.W)) * rnd(0.6, 1.4), color: [0.08, 0.065, 0.05], burn: rnd(2.5, 6) * (fuel ? 1.5 : 1) });
+    }
+  }
+  // glowing embers that float up out of the fire and drift off
+  spawnEmbers() {
+    const { B, pos, sys, q } = this;
+    const R = B.fbRmax;
+    const n = Math.round(Math.min(160, 30 + 35 * Math.log10(1 + B.W)) * q * (this.fx >= 2 ? 1.4 : 1));
+    for (let k = 0; k < n; k++) {
+      const d = randDir(-1), rr = R * 0.7 * Math.cbrt(Math.random());
+      sys.sparks.spawn({ x: pos.x + d.x * rr, y: this.gy + R * 0.4 + Math.abs(d.y) * rr, z: pos.z + d.z * rr,
+        vx: rnd(-2, 2), vy: rnd(1, 5), vz: rnd(-2, 2), r: rnd(3, 6), g: rnd(1, 1.8), b: 0.25,
+        life: rnd(3, 8), drag: 0.9, grav: -0.8, len: 0.03, flicker: 0.12 });
     }
   }
 
@@ -153,10 +222,12 @@ export class Explosion {
         const f = t / B.fbLife;
         u.uSoot.value = Math.min(0.85, 0.25 + 0.45 * f);
         u.uOpacity.value = 1 - smooth01((f - 0.85) / 0.5);
+        u.uVein.value = 1.6 * (1 - smooth01((f - 0.7) / 0.6));
       } else {
         const f = t / B.fbLife;
         u.uSoot.value = Math.min(0.92, f * 1.15);
         u.uOpacity.value = 1 - smooth01((f - 0.55) / 0.6);
+        u.uVein.value = 1.2 * smooth01(f * 3) * (1 - smooth01((f - 0.5) / 0.6));
       }
       if (t > 0.05 && u.uOpacity.value < 0.004) {
         this.fbAlive = false;
@@ -179,6 +250,36 @@ export class Explosion {
     this.cd = cd;
     this.fbPos = fbPos;
 
+    // ----- Build D: the flash star (the first instant) -----
+    if (this.flash) {
+      const k = t / this.flashT;
+      if (k > 3) { disposeFx(sys.world, this.flash); this.flash = null; }
+      else {
+        const fu = this.flash.material.uniforms;
+        fu.uPos.value.copy(fbPos);
+        fu.uSize.value = Math.max(B.fbRmax, 0.3) * (B.kind === 'nuclear' ? 6 : 4) * (0.6 + 0.6 * Math.min(1, k));
+        const rgb = P.blackbodyRGB(Math.max(fs.T, B.kind === 'fuel' ? 2600 : 4000));
+        fu.uColor.value.setRGB(rgb[0] ** 2.2, rgb[1] ** 2.2, rgb[2] ** 2.2);
+        fu.uI.value = this.flashI * Math.exp(-k * 2.2) * Math.min(1, t / 0.01 + 0.25);
+      }
+    }
+
+    // ----- fire light on the smoke: the fireball, then a fuel fire or a glowing cloud -----
+    this.fire = null;
+    const op = this.fbAlive ? this.fb.material.uniforms.uOpacity.value : 0;
+    if (op > 0.02 && fs.T > 1000) {
+      const rgb = P.blackbodyRGB(fs.T);
+      const I = Math.min(4, 0.6 + (fs.T - 1000) / 900) * op * (1 - 0.5 * this.fb.material.uniforms.uSoot.value);
+      this.fire = { x: fbPos.x, y: fbPos.y, z: fbPos.z, R: Math.max(fs.R, 0.3) * 1.8, r: rgb[0] ** 2.2 * I, g: rgb[1] ** 2.2 * I, b: rgb[2] ** 2.2 * I, w: I * fs.R };
+    } else if (this.fireT > 0 && t < this.fireT) {
+      const I = 1.6 * (1 - t / this.fireT);
+      const R = B.fbRmax * 0.6;
+      this.fire = { x: this.pos.x, y: this.gy + R * 0.4, z: this.pos.z, R, r: 1 * I, g: 0.38 * I, b: 0.08 * I, w: I * R };
+    } else if (B.kind === 'nuclear' && this.cap.length) {
+      const I = 2.2 * Math.exp(-t / Math.max(B.t2max * 25, 3));
+      if (I > 0.05) this.fire = { x: this.pos.x + this.drift.x, y: this.gy + cs.h, z: this.pos.z + this.drift.z, R: cs.capR * 1.2, r: 1 * I, g: 0.45 * I, b: 0.2 * I, w: I * cs.capR };
+    }
+
     // ----- shock front -----
     const rS = P.shockRadius(B, t);
     this.shockR = rS;
@@ -192,6 +293,37 @@ export class Explosion {
       const ps = P.overpressureAt(B, dist);
       const td = P.positivePhaseAt(B, dist);
       sys.onHeard(this, { ps, td, dist, size: this.size, kind: B.kind });
+    }
+
+    // ----- Build D: the dust wall the shock kicks up, racing out along the ground -----
+    if (this.wall) {
+      const h0 = B.airburst ? Math.max(0, this.pos.y - this.gy) : 0;
+      const rg = rS > h0 ? Math.sqrt(rS * rS - h0 * h0) : 0;   // where the front meets the ground
+      const E = this.wallEnd;
+      if (rg > E * 1.5) { disposeFx(sys.world, this.wall); this.wall = null; }
+      else {
+        const ps = this.shockPs;
+        const s = smooth01((rg - B.fbRmax * 0.85) / (B.fbRmax * 0.5)) * Math.min(1, ps / (ps + 18) * 1.6) * (1 - smooth01((rg - E) / (E * 0.5)));
+        const H = Math.max(0.4, Math.min(rg * 0.07, B.fbRmax * 1.2 + rg * 0.02));
+        this.wall.position.set(this.pos.x, this.gy - 0.2, this.pos.z);
+        this.wall.scale.set(Math.max(rg, 0.01), H, Math.max(rg, 0.01));
+        const wu = this.wall.material.uniforms;
+        wu.uStrength.value = s * 0.9; wu.uTime.value = t; wu.uBright.value = Math.min(1, ps / 50);
+        this.wall.visible = s > 0.003;
+      }
+    }
+    // ----- Build D: the condensation (Wilson) cloud riding the shock just after a big blast -----
+    if (this.wilson) {
+      const x = (rS / B.fbRmax - 1.05) / (B.kind === 'nuclear' ? 2.2 : 1.6);
+      if (x > 1) { disposeFx(sys.world, this.wilson); this.wilson = null; }
+      else {
+        const s = x <= 0 ? 0 : Math.pow(Math.sin(Math.PI * x), 0.7);
+        this.wilson.position.copy(this.pos);
+        this.wilson.scale.setScalar(Math.max(rS, 0.01));
+        const wu = this.wilson.material.uniforms;
+        wu.uStrength.value = s * (B.kind === 'nuclear' ? 0.75 : 0.55); wu.uTime.value = t; wu.uGround.value = this.gy;
+        this.wilson.visible = s > 0.003;
+      }
     }
 
     // ----- dust skirt riding behind the shock -----
@@ -245,7 +377,7 @@ export class Explosion {
     }
 
     // ----- the end -----
-    if (t > this.endT && !this.fbAlive && !this.light) this.finish();
+    if (t > this.endT && !this.fbAlive && !this.light && ((!this.wall && !this.wilson) || t > this.endT * 2)) this.finish();
   }
 
   spawnSmokePuff(fs) {
@@ -367,6 +499,8 @@ export class Explosion {
     this.cap.length = 0; this.stem.length = 0;
     if (this.light) { this.sys.lights.release(this.light); this.light = null; }
     if (this.fbAlive) { this.sys.world.scene.remove(this.fb); this.fb.material.dispose(); this.fbAlive = false; }
+    for (const k of ['flash', 'wall', 'wilson']) { disposeFx(this.sys.world, this[k]); this[k] = null; }
+    this.fire = null;
   }
 
   dispose() { this.finish(); }

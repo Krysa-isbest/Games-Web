@@ -186,6 +186,47 @@ const GAMES = [
     desc: 'Test real explosives on a desert military range, from a firecracker to a 50-megaton bomb. Blasts follow real physics: fireballs, shock waves, craters and mushroom clouds at true scale. Place devices by hand or order them flown out by helicopter or cargo plane, link them into timed chains, watch from the bunker, earn money from every test and clear new tiers at the Quartermaster. Drive your jeep around the base, and stay out of the red ring.',
     mp: null, mpNote: 'Online with up to 6 players: one hosts a room (J in the game) and friends join with its 5-letter code.', lang: 'English', genre: 'Simulation · First person',
     updating: true, changelog: [
+      { version: '1.0', date: '2026-12-05', notes: [
+        'Version 1.0: the whole game is in, from the first firecracker to the Tsar Bomba ending. Next updates are polish.',
+        'Jeeps: drive into a wall or the fence at an angle and the jeep scrapes along it now, instead of bouncing back and getting stuck there with the throttle held.',
+        'Jeeps steer like a real car at speed: the tyres\' grip limits how sharply it can turn, so it no longer swings round wildly at 50 km/h.',
+        'Your soldier sits in the driver\'s seat when you drive (before, the chase camera showed an empty jeep).',
+        'No more stutter on the first explosion: the shaders it needs were thrown away right after loading, so the first blast built them all again. The loading also builds each shader once now instead of twice.',
+        'The safety card under the top bar no longer covers the message log, the clock and the wind no longer break into two lines on smaller screens, and the browser tab has a rocket icon.'
+      ] },
+      { version: '0.10', date: '2026-12-05', notes: [
+        'Better explosions, and less lag. Smoke is much cheaper to draw now, so big mushroom clouds and dust storms should stutter far less.',
+        'Every blast opens with a white-hot flash star. The fireball boils and rolls, and fire glows through cracks in the smoke.',
+        'Big blasts kick up a dust wall that races out along the ground with the shock. Nuclear and very large bombs show a white condensation cloud for a moment.',
+        'Explosives throw jets of dirt high into the air. Burning chunks fly out trailing smoke and smoulder where they land, and embers drift up out of fuel fires.',
+        'Smoke and dust near a fire are lit orange from inside, and scorched ground glows with embers for a while before it cools.',
+        'The shock hits harder: stronger camera shake, a quick lens punch, and the glow flares after a bright flash.',
+        'New setting: Graphics → Explosion detail (Low, Medium, High). Low keeps the old look and is the fastest.',
+      ] },
+      { version: '0.9', date: '2026-12-05', notes: [
+        'New 3D models for the whole base: the bunker, the Quartermaster, the radar with a turning dish, the hangar, the fuel farm, the towers and the rest, with weathered walls and blinking beacons. A lamp now lights the bunker inside.',
+        'The jeeps, helicopters, cargo planes, parachutes and supply crates have new models too, and so does the Tsar Bomba.',
+        'Friends on your range are soldiers in their crew colour now. They walk, run and sit in their jeep when they drive.',
+        'The desert looks richer: gravel plains, cracked salt crusts, pebbles, rocks and dry scrub. Blasts clear the rocks and scrub, and resetting the ground brings them back.',
+        'Out on the range, a marker shows where Bunker 1 is and how far away it is.',
+        'The ending: setting off the Tsar Bomba starts a countdown with a siren, then a cutscene with the flash, the shock front flattening the base and the cloud seen from 100 km. At the end comes a final report. The host chooses to rebuild the base and play on, or to start over. Space skips the cutscene.',
+      ] },
+      { version: '0.8', date: '2026-12-05', notes: [
+        'Bunker 1 has a firing console on the desk: real buttons for time, map, clear, reset (hold), link group, fuse and FIRE. Aim at one to see what it does, then click it.',
+        'Ordnance computer: click it to zoom in to RANGE-OS and buy from the store. Purchases are delivered to the supply crate in the bunker. Power off zooms back out.',
+        'Rocket rack: drag a box over the rockets you want, press DEPLOY, then click a spot on the map. They are placed there at once, linked into your group and ready to fire.',
+        'Air deliveries are instant by default (Settings, Controls: Instant air delivery).',
+        'A wall monitor in the bunker shows the last blast. The screen is more compact now, and F1 shows the full readout and every key.',
+        'You can host a range straight from the start card.',
+      ] },
+      { version: '0.7', date: '2026-12-05', notes: [
+        'Rockets always go off now (before, with many blasts at once, some never exploded).',
+        'Craters that overlap merge into one hole instead of cutting through each other.',
+        'Rocket fuse (T): impact makes a crater, airburst goes off in the air at the best height. Nuclear warheads start on airburst.',
+        'Spent launchers can\'t be picked up and sink away after a minute.',
+        'RESET GROUND (X) clears craters, scorch, smoke and debris but keeps your devices. FULL RESET: hold the button or press Shift+X twice.',
+        'New pay: a fresh test pays 1.3× the price, and repeats pay less each time until you test 3 other devices. Watching from the bunker close to the blast pays a bonus too.',
+      ] },
       { version: '0.6', date: '2026-12-04', notes: [
         'First release: explosions, placing and chains, rockets, saves, the shop and tiers, online co-op, the base with jeeps, air deliveries, the tactical map (M) and the danger warnings.',
       ] },

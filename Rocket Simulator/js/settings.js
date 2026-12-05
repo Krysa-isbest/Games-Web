@@ -3,10 +3,10 @@
 const KEY = 'rocketsim.settings.v2';
 
 export const PRESETS = {
-  low:    { renderScale: 0.75, aa: 0, shadows: 'off',    shadowSoft: false, shadowDist: 80,  bloom: true,  bloomStrength: 0.4,  bloomRadius: 0.4,  distortion: true,  particles: 0.5, groundDetail: false },
-  medium: { renderScale: 1,    aa: 4, shadows: 'medium', shadowSoft: true,  shadowDist: 120, bloom: true,  bloomStrength: 0.55, bloomRadius: 0.55, distortion: true,  particles: 1,   groundDetail: true },
-  high:   { renderScale: 1,    aa: 4, shadows: 'high',   shadowSoft: true,  shadowDist: 180, bloom: true,  bloomStrength: 0.6,  bloomRadius: 0.6,  distortion: true,  particles: 1.4, groundDetail: true },
-  ultra:  { renderScale: 1.5,  aa: 8, shadows: 'high',   shadowSoft: true,  shadowDist: 300, bloom: true,  bloomStrength: 0.65, bloomRadius: 0.65, distortion: true,  particles: 2,   groundDetail: true },
+  low:    { renderScale: 0.75, aa: 0, shadows: 'off',    shadowSoft: false, shadowDist: 80,  bloom: true,  bloomStrength: 0.4,  bloomRadius: 0.4,  distortion: true,  particles: 0.5, groundDetail: false, fx: 'low' },
+  medium: { renderScale: 1,    aa: 4, shadows: 'medium', shadowSoft: true,  shadowDist: 120, bloom: true,  bloomStrength: 0.55, bloomRadius: 0.55, distortion: true,  particles: 1,   groundDetail: true,  fx: 'medium' },
+  high:   { renderScale: 1,    aa: 4, shadows: 'high',   shadowSoft: true,  shadowDist: 180, bloom: true,  bloomStrength: 0.6,  bloomRadius: 0.6,  distortion: true,  particles: 1.4, groundDetail: true,  fx: 'high' },
+  ultra:  { renderScale: 1.5,  aa: 8, shadows: 'high',   shadowSoft: true,  shadowDist: 300, bloom: true,  bloomStrength: 0.65, bloomRadius: 0.65, distortion: true,  particles: 2,   groundDetail: true,  fx: 'high' },
 };
 
 export const DEFAULTS = {
@@ -28,6 +28,7 @@ export const DEFAULTS = {
   flash: 1,
   shake: 1,
   uiScale: 1,
+  instantDelivery: true,
 };
 
 // type: select | range | toggle. preset: true = part of the graphics preset (editing it switches to Custom)
@@ -38,6 +39,7 @@ export const SCHEMA = [
   { tab: 'Graphics', key: 'shadows', label: 'Shadows ◆', type: 'select', options: [['off', 'Off'], ['low', 'Low (1024)'], ['medium', 'Medium (2048)'], ['high', 'High (4096)']], preset: true },
   { tab: 'Graphics', key: 'shadowSoft', label: 'Soft shadows ◆', type: 'toggle', preset: true },
   { tab: 'Graphics', key: 'shadowDist', label: 'Shadow distance ◆', type: 'range', min: 40, max: 400, step: 10, fmt: v => v + ' m', preset: true },
+  { tab: 'Graphics', key: 'fx', label: 'Explosion detail ◆', type: 'select', options: [['low', 'Low · fastest'], ['medium', 'Medium'], ['high', 'High · every effect']], preset: true, note: 'Flash, dust wall, condensation cloud, dirt jets, burning debris, fire-lit smoke. Low keeps the classic look, only faster' },
   { tab: 'Graphics', key: 'particles', label: 'Particle density ◆', type: 'range', min: 0.25, max: 2, step: 0.05, fmt: v => Math.round(v * 100) + ' %', preset: true, note: 'Smoke, dust, debris and sparks per blast' },
   { tab: 'Graphics', key: 'bloom', label: 'Bloom ◆', type: 'toggle', preset: true },
   { tab: 'Graphics', key: 'bloomStrength', label: 'Bloom strength ◆', type: 'range', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2), preset: true },
@@ -58,6 +60,7 @@ export const SCHEMA = [
   { tab: 'Audio', key: 'ambience', label: 'Desert wind', type: 'range', min: 0, max: 2, step: 0.05, fmt: v => Math.round(v * 100) + ' %' },
   { tab: 'Controls', key: 'sensitivity', label: 'Mouse sensitivity', type: 'range', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) + '×' },
   { tab: 'Controls', key: 'invertY', label: 'Invert mouse Y', type: 'toggle' },
+  { tab: 'Controls', key: 'instantDelivery', label: 'Instant air delivery', type: 'toggle', note: 'Ordered devices are on the ground at once. Off: watch the helicopter or the cargo plane fly them out (online the host\'s setting counts)' },
   { tab: 'Comfort', key: 'flash', label: 'Flash intensity', type: 'range', min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + ' %', note: 'The white-out when a fireball is brighter than the sun' },
   { tab: 'Comfort', key: 'shake', label: 'Camera shake', type: 'range', min: 0, max: 1.5, step: 0.05, fmt: v => Math.round(v * 100) + ' %' },
 ];

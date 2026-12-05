@@ -238,9 +238,28 @@ function runwayTexture() {
   }, 64, 1024);
 }
 
-export function buildBase(scene) {
+// which Blender model stands for each building kind (assets.js); a missing one keeps the procedural look
+const GLB_FOR = { shop: 'quartermaster', command: 'command', radar: 'radar', atc: 'atc', hall: 'messhall', office: 'hq', barracks: 'barracks',
+  hangar: 'hangar', workshop: 'workshop', tanks: 'fuelfarm', watertower: 'watertower', mast: 'mast', shed: 'generators', igloo: 'magazine', booth: 'gatebooth' };
+
+// A: the loaded models (assets.js), or nothing for the procedural base. weather(obj): grime for a model.
+export function buildBase(scene, A = null, weather = null) {
   const group = new THREE.Group();
   group.name = 'base';
+  const blds = [];              // models that can fall down (the Tsar ending): { obj, x, z, h, t, tx, tz }
+  const glowMats = new Set();   // their beacon materials, blinked with the mast's
+  let dish = null;              // the radar's turning dish (model)
+  const addGlb = (name, x, z, h, ry = 0, falls = true) => {
+    const o = A?.has(name) ? A.clone(name) : null;
+    if (!o) return null;
+    o.position.set(x, 0, z);
+    o.rotation.y = ry;
+    group.add(o);
+    weather?.(o);
+    o.traverse(c => { if (c.isMesh) for (const m of Array.isArray(c.material) ? c.material : [c.material]) if (/^beacon/i.test(m.name || '')) glowMats.add(m); });
+    if (falls) blds.push({ obj: o, x, z, h, t: -1, tx: 0, tz: 0 });
+    return o;
+  };
   const B = { con: new Batch(), met: new Batch(), win: new Batch(), lit: new Batch(), gnd: new Batch() };
   const C = {
     concrete: 0xb9b19c, concreteDark: 0x8f8875, sand: 0xc6a77a, bag: 0xc9b48c, earth: 0xa8895e,
@@ -249,7 +268,8 @@ export function buildBase(scene) {
   };
 
   // ----- bunker 1 -----
-  {
+  if (addGlb('bunker', 0, 0, 3.5, 0, false)) { /* the model */ }
+  else {
     const b = B.con;
     blk(b, -6.8, 6.8, 0, 1.35, -4.3, -3.5, C.concrete);           // front wall below the slit
     blk(b, -6.8, 6.8, 1.95, 2.8, -4.3, -3.5, C.concrete);         // above the slit
@@ -282,6 +302,11 @@ export function buildBase(scene) {
   // ----- buildings -----
   for (const bd of BUILDINGS) {
     const { x, z, w, d, h } = bd, x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2;
+    const model = addGlb(GLB_FOR[bd.kind], x, z, h);
+    if (model) {
+      if (bd.kind === 'radar') model.traverse(o => { if (o.name === 'Dish') dish = o; });
+      continue;
+    }
     const b = B.con;
     switch (bd.kind) {
       case 'shop': {
@@ -413,6 +438,7 @@ export function buildBase(scene) {
 
   // ----- watchtowers -----
   for (const [x, z] of WATCHTOWERS) {
+    if (addGlb('watchtower', x, z, 10)) continue;
     for (const [lx, lz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) cylY(B.met, x + lx, 0, 7, z + lz, 0.12, C.steel, G.cyl8);
     blk(B.con, x - 2.2, x + 2.2, 7, 7.3, z - 2.2, z + 2.2, C.concreteDark);
     blk(B.con, x - 2.2, x + 2.2, 7.3, 8.3, z - 2.2, z - 2.05, C.wall); blk(B.con, x - 2.2, x + 2.2, 7.3, 8.3, z + 2.05, z + 2.2, C.wall);
@@ -491,7 +517,7 @@ export function buildBase(scene) {
 
   // ----- moving parts: radar dish, windsock, mast beacons -----
   const radar = new THREE.Group();
-  {
+  if (!dish) {
     const r = BUILDINGS.find(b => b.id === 'radar');
     radar.position.set(r.x, 9.4, r.z);
     const m = new THREE.MeshStandardMaterial({ color: 0xd9d7cf, roughness: 0.4, metalness: 0.5, side: THREE.DoubleSide });
@@ -519,19 +545,61 @@ export function buildBase(scene) {
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2010, emissiveIntensity: 2 });
   for (const y of [30, 60.4]) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), beaconMat); m.position.set(mast.x, y, mast.z); group.add(m); }
 
+  // a warm lamp inside Bunker 1, so the room (and its console) can be seen
+  const lamp = new THREE.PointLight(0xffdcae, 9, 10, 2);
+  lamp.position.set(0, 2.45, -0.4);
+  group.add(lamp);
+  // and a tall marker mast on the bunker roof with a flashing light, so it is easy to find from the range
+  {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 9, 8), new THREE.MeshStandardMaterial({ color: 0xd8d4c8, metalness: 0.6, roughness: 0.4 }));
+    pole.position.set(5.6, 3.5 + 4.5, 3.6);
+    pole.castShadow = true;
+    const flagM = new THREE.MeshStandardMaterial({ color: 0xff6a10, emissive: 0x802000, side: THREE.DoubleSide, roughness: 0.8 });
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.0), flagM);
+    flag.position.set(5.6 + 0.82, 11.9, 3.6);
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), beaconMat);
+    top.position.set(5.6, 12.6, 3.6);
+    group.add(pole, flag, top);
+  }
   scene.add(group);
 
+  const sm = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
   return {
     group,
+    buildings: blds,
+    // the Tsar ending: every model the shock front (centred on gx, gz) has passed falls down, away from it.
+    // onFall(b): once per building as it starts (main puts up the dust)
+    collapse(gx, gz, shockR, onFall) {
+      for (const b of blds) {
+        if (b.t >= 0) continue;
+        const d = Math.hypot(b.x - gx, b.z - gz);
+        if (shockR < d) continue;
+        b.t = 0;
+        const k = 0.35 + 0.25 * Math.random();
+        b.tx = -(b.z - gz) / d * k; b.tz = (b.x - gx) / d * k;   // the top leans away from ground zero
+        onFall?.(b);
+      }
+    },
+    restore() { for (const b of blds) { b.t = -1; b.obj.position.y = 0; b.obj.rotation.x = 0; b.obj.rotation.z = 0; b.obj.visible = true; } },
     // wind: { dir: Vector2, speed }
     update(dt, time, wind) {
-      radar.rotation.y += dt * 0.9;
+      if (dish) dish.rotation.y += dt * 0.9;
+      else radar.rotation.y += dt * 0.9;
+      for (const b of blds) {
+        if (b.t < 0) continue;
+        b.t += dt;
+        const e = sm(b.t / 2.6);
+        b.obj.position.y = -b.h * 0.8 * e;
+        b.obj.rotation.x = b.tx * e; b.obj.rotation.z = b.tz * e;
+        if (b.t > 6) b.obj.visible = false;
+      }
       const arm = sock.userData.arm;
       const want = Math.atan2(-wind.dir.y, wind.dir.x);            // the sock streams downwind
       let dy = want - arm.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       arm.rotation.y += dy * Math.min(1, dt * 1.5) + Math.sin(time * 3.1) * 0.004;
       arm.rotation.z = -1.2 / (1 + wind.speed * 0.35) + Math.sin(time * 2.3) * 0.03; // limp in light wind
       beaconMat.emissiveIntensity = (Math.sin(time * 3) > 0.2) ? 3 : 0.15;
+      for (const m of glowMats) m.emissiveIntensity = beaconMat.emissiveIntensity;
     },
   };
 }

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rocket Simulator · Test Range</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9A%80%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Saira+Condensed:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -84,10 +85,12 @@
       <div><span>Launch elevation <kbd>[</kbd><kbd>]</kbd></span><b id="selElev">—</b></div>
       <div><span>Predicted impact</span><b id="selRange">—</b></div>
       <div><span>Flight time</span><b id="selFlight">—</b></div>
+      <div><span>Fuse <kbd>T</kbd></span><b id="selFuse">—</b></div>
     </div>
     <div class="sel-actions">
       <button class="btn" id="autoBtn" title="Put the device down at a safe distance ahead (R): by hand when it is close, by air when it is far">PLACE AHEAD <kbd>R</kbd></button>
-      <button class="btn ghost" id="clearBtn" title="Remove all devices, craters, debris and smoke (X)">CLEAR <kbd>X</kbd></button>
+      <button class="btn ghost" id="clearBtn" title="Reset the ground (X): craters, scorch, debris, smoke and spent launchers go; devices waiting to fire stay">RESET GROUND <kbd>X</kbd></button>
+      <button class="btn ghost danger hold" id="resetBtn" title="Hold to reset everything (Shift+X twice): devices go back to stock, the range is as new"><i></i>HOLD · FULL RESET</button>
     </div>
   </div>
 </aside>
@@ -165,8 +168,10 @@
 <div id="floats"></div>
 <div id="banner" class="hidden"><div class="banner-stripe"></div><small id="bannerKicker">CLEARANCE GRANTED</small><b id="bannerTitle"></b><span id="bannerSub"></span></div>
 <div id="hint">
+  <span class="f1"><kbd>F1</kbd> full readout and every key</span>
   <span><kbd>Mouse</kbd> look · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk / drive · <kbd>Shift</kbd> run / boost</span>
-  <span><kbd>E</kbd> jeep, Quartermaster · <kbd>M</kbd> tactical map</span>
+  <span><kbd>E</kbd> jeep, Quartermaster · <kbd>M</kbd> tactical map · <kbd>LMB</kbd> bunker console, computer, rack</span>
+  <span><kbd>T</kbd> rocket fuse · <kbd>X</kbd> reset ground · <kbd>Shift</kbd><kbd>X</kbd> twice: full reset</span>
   <span><kbd>1</kbd> place: <kbd>LMB</kbd> by hand (near) or by air (far)</span>
   <span><kbd>2</kbd> detonator: <kbd>RMB</kbd> link, <kbd>LMB</kbd> launch</span>
   <span><kbd>F</kbd> pick up · <kbd>N</kbd> new group · <kbd>R</kbd> place ahead</span>
@@ -179,6 +184,32 @@
 <!-- Part 6: danger strip, prompt, killed in action -->
 <div id="danger" class="hidden" data-l="lethal"><i></i><div><b id="dangerTitle"></b><span id="dangerText"></span></div></div>
 <div id="prompt" class="hidden"><kbd>E</kbd><span id="promptText"></span></div>
+<div id="bunkerTag" class="hidden"><div class="bt-chip"><i></i><span>BUNKER 1 · <b id="bunkerDist">0 m</b></span></div><div class="bt-pin"></div></div>
+<!-- Build C: the Tsar Bomba ending (countdown, the shots, the final report) -->
+<div id="tsar" class="hidden" aria-live="polite">
+  <div class="ts-bar top"></div><div class="ts-bar bottom"></div>
+  <div class="ts-count" id="tsCount">
+    <div class="ts-kicker">AN602 · TSAR BOMBA · 50 MEGATONS</div>
+    <div class="ts-num" id="tsNum">10</div>
+    <div class="ts-sub">ALL CREWS TO THE BUNKER · THIS IS NOT A DRILL</div>
+  </div>
+  <div class="ts-caption" id="tsCaption"></div>
+  <div class="ts-skip" id="tsSkip"><kbd>SPACE</kbd> SKIP</div>
+  <div class="ts-end hidden" id="tsEnd">
+    <div class="ts-card">
+      <div class="ts-stripe"></div>
+      <div class="ts-kicker">RANGE 7 · FINAL REPORT</div>
+      <h1>THE BASE IS GONE</h1>
+      <p class="ts-line" id="tsLine"></p>
+      <div class="ts-stats" id="tsStats"></div>
+      <div class="ts-btns" id="tsBtns">
+        <button class="btn big" id="tsContinue">CONTINUE · REBUILD THE BASE</button>
+        <button class="btn ghost" id="tsOver">START OVER</button>
+      </div>
+      <div class="ts-wait hidden" id="tsWait">THE HOST DECIDES WHAT HAPPENS NEXT…</div>
+    </div>
+  </div>
+</div>
 <div id="kia" class="hidden">
   <div class="kia-card">
     <div class="kia-stripe"></div>
@@ -195,9 +226,43 @@
   </div>
 </div>
 
+<!-- Bunker 1: the rocket rack station -->
+<div id="rackUI" class="hidden">
+  <div class="rack-card">
+    <div class="rack-head"><span class="tag">R</span><b>ROCKET RACK</b><span>DRAG A BOX OVER ROCKETS · <kbd>Shift</kbd> ADDS · CLICK ONE TO TOGGLE</span></div>
+    <div class="rack-sel" id="rackSel">NOTHING SELECTED</div>
+    <div class="rack-btns">
+      <button class="btn ghost" id="rackBack">BACK <kbd>Esc</kbd></button>
+      <button class="btn ghost" id="rackAll">ALL <kbd>Ctrl</kbd><kbd>A</kbd></button>
+      <button class="btn" id="rackDeploy">DEPLOY ON THE MAP <kbd>Enter</kbd></button>
+    </div>
+  </div>
+  <div id="rackBox" class="hidden"></div>
+</div>
+
+<!-- Bunker 1: the ordnance computer -->
+<div id="os" class="hidden">
+  <div class="os-wall">RANGE-OS</div>
+  <div class="os-icons">
+    <button class="os-icon" data-app="shop"><i class="ic-shop"></i>ORDNANCE<br>STORE</button>
+    <button class="os-icon" data-app="saves"><i class="ic-logs"></i>RANGE<br>LOGS</button>
+    <button class="os-icon" data-app="online"><i class="ic-radio"></i>RADIO</button>
+    <button class="os-icon" data-app="settings"><i class="ic-sys"></i>SYSTEM</button>
+  </div>
+  <div class="os-win">
+    <div class="os-title"><i></i><span id="osTitle">ORDNANCE STORE</span><em>PURCHASES ARE DELIVERED TO THE SUPPLY CRATE · BUNKER 1</em></div>
+    <div class="os-body" id="osBody"></div>
+  </div>
+  <div class="os-bar">
+    <button class="os-power" id="osPower">⏻ POWER OFF <kbd>Esc</kbd></button>
+    <span class="os-task">RANGE-OS 7.2 · ORDNANCE REQUISITION TERMINAL</span>
+  </div>
+</div>
+
 <!-- tactical map -->
 <div id="tmap" class="hidden">
   <canvas id="tmapCanvas"></canvas>
+  <div class="tm-deploy hidden" id="tmDeploy"></div>
   <div class="tm-head"><span class="tag">07</span><b>TACTICAL MAP</b><span class="tm-sub">RANGE 7 · GRID NORTH UP · THE RANGE LIES NORTH OF THE BUNKER</span><button class="icon-btn close" id="tmClose" aria-label="Close the map">✕</button></div>
   <aside class="tm-side panel" id="tmapSide">
     <div class="panel-head"><span class="tag">AIR</span>DELIVERY ORDER</div>
@@ -303,11 +368,12 @@
 <div id="boot">
   <div class="boot-card">
     <div class="boot-stripe"></div>
-    <div class="boot-kicker">PART 6 · RANGE 7 BASE</div>
+    <div class="boot-kicker">RANGE 7 · BUNKER 1</div>
     <h1>ROCKET SIMULATOR</h1>
-    <p>A desert test range with a military base. The army pays for <b>test data</b>: buy devices at the <b>Quartermaster</b>, set them up by hand or have a <b>helicopter</b> fly them out from the <b>tactical map</b> (M), link up to ten into a chain and launch it. Drive out in your <b>jeep</b>, and watch from <b>Bunker 1</b>: inside the red ring you die. <b>Sandbox</b> has everything unlocked and free.</p>
+    <p>A desert test range with a military base. The army pays for <b>test data</b>. In <b>Bunker 1</b>, buy devices on the <b>ordnance computer</b>, pick rockets from the <b>rack</b> and deploy them on the <b>map</b>, then fire from the <b>console</b>. You can also set devices up by hand or drive out in your <b>jeep</b>. Inside the red ring you die. <b>Sandbox</b> has everything unlocked and free.</p>
     <div class="boot-actions" id="bootActions"></div>
     <div class="boot-join"><input id="bootCode" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off"><button class="btn" id="bootJoin">JOIN A FRIEND</button></div>
+    <button class="btn boot-host" id="bootHost" title="Open your newest range (or a new career) to friends: they join with the 5-letter code">HOST A RANGE · PLAY WITH FRIENDS</button>
     <div class="boot-load" id="bootLoad">LOADING RANGE…</div>
   </div>
 </div>

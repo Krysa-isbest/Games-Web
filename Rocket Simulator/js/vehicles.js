@@ -10,6 +10,7 @@ export const PLANE_SPEED = 150;
 export const PLANE_FROM = 12000;   // further than this from the helipads, a cargo plane drops it by parachute
 export const CHUTE_V = 9;          // m/s under the canopy
 export const DROP_ALT = 450;
+const GRIP = 13;                   // m/s² the jeep's tyres hold sideways in a turn
 export const RUNWAY_BUSY = 60;     // seconds before the next cargo plane can roll
 export const MAX_PLANES = 3;
 
@@ -37,9 +38,46 @@ const box = (w, h, d, m, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), m, x, 
 function cylX(r, len, m, x, y, z, seg = 16) { const o = mesh(new THREE.CylinderGeometry(r, r, len, seg), m, x, y, z); o.rotation.z = Math.PI / 2; return o; }
 function cylZ(r1, r2, len, m, x, y, z, seg = 16) { const o = mesh(new THREE.CylinderGeometry(r2, r1, len, seg), m, x, y, z); o.rotation.x = Math.PI / 2; return o; }
 
+// ---------- the Blender models (assets.js); each one falls back to the procedural model ----------
+let A = null;
+export function useVehicleModels(assets) { A = assets; }
+// the crew colour on a model's Stripe / Pennant materials (cloned, so each jeep has its own)
+function tint(root, re, col, glow) {
+  root.traverse(o => {
+    if (!o.isMesh || !re.test(o.material?.name || '')) return;
+    o.material = o.material.clone();
+    o.material.color.copy(col);
+    o.material.emissive = col.clone();
+    o.material.emissiveIntensity = glow;
+  });
+}
+function findMat(root, re) { let f = null; root.traverse(o => { if (!f && o.isMesh && re.test(o.material?.name || '')) f = o; }); return f; }
+function glbJeep(slot) {
+  const m = A?.has('jeep') ? A.clone('jeep') : null;
+  if (!m) return null;
+  tint(m, /^(stripe|pennant)/i, new THREE.Color(jeepColor(slot)), 0.3);
+  const wheels = [];
+  for (const [tag, front] of [['FL', true], ['FR', true], ['RL', false], ['RR', false]]) {
+    const w = m.getObjectByName('Wheel' + tag);
+    if (!w) return null;
+    // hub (steers about y) > spin (rolls about x) > the wheel itself, at the axle
+    const hub = new THREE.Group(), spin = new THREE.Group();
+    hub.position.copy(w.position);
+    w.parent.add(hub);
+    hub.add(spin);
+    w.position.set(0, 0, 0);
+    spin.add(w);
+    wheels.push({ hub, spin, front });
+  }
+  m.userData.wheels = wheels;
+  return m;
+}
+
 // ---------- the jeep ----------
 // 3.9 m long, 1.8 m wide; faces -Z like everything else
 function buildJeep(slot) {
+  const glb = glbJeep(slot);
+  if (glb) return glb;
   const g = new THREE.Group();
   const col = new THREE.Color(jeepColor(slot));
   const O = MT.olive(), D = MT.oliveDark();
@@ -123,7 +161,10 @@ export class Jeep {
       if (this.speed > maxF) this.speed = Math.max(maxF, this.speed - 6 * h); // boost off: ease back down
       const maxSteer = 0.55 * (1 - Math.min(0.7, Math.abs(this.speed) / 38));
       this.steer += ((input.steer || 0) * maxSteer - this.steer) * Math.min(1, h * 6);
-      this.yaw += this.speed / 2.44 * Math.tan(this.steer) * h;
+      // the wheels set the turning circle, the tyres' grip caps it (Part E: about 1.3 g sideways,
+      // it used to swing 120 degrees a second at 50 km/h)
+      const cap = GRIP / Math.max(1, Math.abs(this.speed));
+      this.yaw += Math.max(-cap, Math.min(cap, this.speed / 2.44 * Math.tan(this.steer))) * h;
       this.pos.x += -Math.sin(this.yaw) * this.speed * h;
       this.pos.z += -Math.cos(this.yaw) * this.speed * h;
       // terrain: sit on the four contact points
@@ -134,13 +175,36 @@ export class Jeep {
       this.roll = Math.atan2(hr - hl, 1.72);
       this.pos.y = (hf + hb + hl + hr) / 4;
       this.speed -= 9.8 * Math.sin(this.pitch) * h * 0.7; // hills slow you down
-      if (baseCollide(this.pos, 1.7)) { this.speed *= -0.25; hit = true; }
+      const px = this.pos.x, pz = this.pos.z;
+      if (baseCollide(this.pos, 1.7) && this.scrape(px, pz)) hit = true;
       const r = Math.hypot(this.pos.x, this.pos.z);
       if (r > limitR) { this.pos.x *= limitR / r; this.pos.z *= limitR / r; this.speed *= 0.5; }
     }
     this.spinAngle -= this.speed * dt / 0.4;
     this.sync();
     return hit;
+  }
+  // Hit a wall or the fence (collide pushed the jeep from px, pz back out). Head-on it bounces back;
+  // at an angle it turns along the wall and scrapes on with the speed that runs along it (Part E:
+  // it used to bounce every time, so with the throttle held it rammed the fence and stuck there).
+  // Returns true for a real knock (the thud), not for the scraping after it.
+  scrape(px, pz) {
+    let nx = this.pos.x - px, nz = this.pos.z - pz;
+    const nl = Math.hypot(nx, nz);
+    if (nl < 1e-6) return false;
+    nx /= nl; nz /= nl;
+    const s = Math.sign(this.speed), fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const into = -(fx * nx + fz * nz) * s;        // 1 straight into the wall, 0 along it
+    if (into <= 0) return false;
+    const knock = Math.abs(this.speed) * into > 4;
+    if (into > 0.9) { this.speed *= -0.3; return knock; }
+    // facing along the wall: the forward direction without its part into the wall
+    const d = fx * nx + fz * nz, tx = fx - d * nx, tz = fz - d * nz;
+    let dy = Math.atan2(-tx, -tz) - this.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    this.yaw += dy * (into < 0.3 ? 1 : 0.6);     // nearly along it: straight along it (no endless brushing)
+    this.speed *= Math.sqrt(1 - into * into) * (1 - 0.3 * into);
+    return knock;
   }
 
   // a pose from the network (smoothed in update)
@@ -188,7 +252,32 @@ export class Jeep {
 const _f = new THREE.Vector3(), _l = new THREE.Vector3(), _g = new THREE.Vector3();
 
 // ---------- aircraft models ----------
+// the sling under a helicopter: a line and the crate hanging off it
+function addSling(g) {
+  const sling = new THREE.Group();
+  const line = mesh(new THREE.CylinderGeometry(0.03, 0.03, 6, 5), MT.dark(), 0, -3, 0); line.castShadow = false;
+  const crate = buildCrate(); crate.position.y = -6 - 0.8;
+  sling.add(line, crate);
+  sling.position.y = 1;
+  g.add(sling);
+  return { sling, crate };
+}
+function glbHeli() {
+  const m = A?.has('helicopter') ? A.clone('helicopter') : null;
+  if (!m) return null;
+  const rotor = m.getObjectByName('Rotor'), tail = m.getObjectByName('TailRotor');
+  if (!rotor || !tail) return null;
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(7.8, 40), MT.blur());
+  disc.rotation.x = -Math.PI / 2; disc.position.y = 0.1; disc.castShadow = false;
+  rotor.add(disc);
+  const bcn = findMat(m, /^beacon/i) || mesh(new THREE.SphereGeometry(0.1, 8, 6), MT.red(), 0, 4.3, 0.9);
+  if (!bcn.parent) m.add(bcn);
+  m.userData = { rotor, tail, disc, bcn, ...addSling(m) };
+  return m;
+}
 function buildHeli() {
+  const glb = glbHeli();
+  if (glb) return glb;
   const g = new THREE.Group();
   const O = MT.olive(), D = MT.oliveDark();
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.25, 4.2, 6, 16), O);
@@ -217,17 +306,12 @@ function buildHeli() {
   g.add(tail);
   // beacons
   const bcn = mesh(new THREE.SphereGeometry(0.1, 8, 6), MT.red(), 0, 4.3, 0.9); g.add(bcn);
-  // sling and crate
-  const sling = new THREE.Group();
-  const line = mesh(new THREE.CylinderGeometry(0.03, 0.03, 6, 5), MT.dark(), 0, -3, 0); line.castShadow = false;
-  const crate = buildCrate(); crate.position.y = -6 - 0.8;
-  sling.add(line, crate);
-  sling.position.y = 1;
-  g.add(sling);
-  g.userData = { rotor, tail, disc, sling, crate, bcn };
+  g.userData = { rotor, tail, disc, bcn, ...addSling(g) };
   return g;
 }
 function buildCrate() {
+  const glb = A?.has('crate') ? A.clone('crate') : null;
+  if (glb) return glb;
   const g = new THREE.Group();
   g.add(box(1.6, 1.6, 1.6, MT.olive(), 0, 0, 0));
   for (const y of [-0.55, 0.55]) g.add(box(1.66, 0.12, 1.66, MT.oliveDark(), 0, y, 0));
@@ -235,6 +319,9 @@ function buildCrate() {
   return g;
 }
 function buildChute() {
+  const glb = A?.has('parachute') ? A.clone('parachute') : null;
+  const canopyG = glb?.getObjectByName('Canopy');
+  if (canopyG) { glb.userData = { canopy: canopyG, crate: glb, sy: 1 }; return glb; }
   const g = new THREE.Group();
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(6, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2.6), MT.chute());
   canopy.position.y = 9; canopy.scale.y = 0.6; canopy.castShadow = true;
@@ -246,10 +333,21 @@ function buildChute() {
   const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x333333 }));
   const crate = buildCrate();
   g.add(canopy, ring, lines, crate);
-  g.userData = { canopy, crate };
+  g.userData = { canopy, crate, sy: 0.6 };
   return g;
 }
+function glbPlane() {
+  const m = A?.has('cargoplane') ? A.clone('cargoplane') : null;
+  if (!m) return null;
+  const props = [0, 1, 2, 3].map(i => m.getObjectByName('Prop' + i));
+  if (props.some(p => !p)) return null;
+  for (const p of props) { const disc = new THREE.Mesh(new THREE.CircleGeometry(2.1, 24), MT.blur()); disc.castShadow = false; p.add(disc); }
+  m.userData = { props, bcn: findMat(m, /^beacon/i) };
+  return m;
+}
 function buildPlane() {
+  const glb = glbPlane();
+  if (glb) return glb;
   const g = new THREE.Group();
   const O = MT.grey(), D = MT.dark();
   g.add(cylZ(2.2, 2.2, 22, O, 0, 3.2, 0, 18));                        // fuselage
@@ -432,7 +530,7 @@ export class Fleet {
         d.chute.position.set(d.x, y - 0.8, d.z);
         d.chute.rotation.y = d.t * 0.2;
         const open = Math.min(1, (d.t - d.plan.releaseT) / 2.5);
-        d.chute.userData.canopy.scale.set(0.2 + open * 0.8, 0.6 * (0.3 + open * 0.7), 0.2 + open * 0.8);
+        d.chute.userData.canopy.scale.set(0.2 + open * 0.8, d.chute.userData.sy * (0.3 + open * 0.7), 0.2 + open * 0.8);
       }
       if (!d.dropped && was < d.plan.dropT && d.t >= d.plan.dropT) {
         d.dropped = true;

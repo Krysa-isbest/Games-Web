@@ -40,7 +40,8 @@ export function launchStart(spec, groundPos, yaw, elev) {
 }
 
 // Predict the whole flight from the rail. Returns { points (every 0.25 s), impact, time, apex }
-export function predictFlight(spec, groundPos, yaw, elev) {
+// hob: airburst fuse height above the ground (0 = impact fuse)
+export function predictFlight(spec, groundPos, yaw, elev, hob = 0) {
   const s = { p: launchStart(spec, groundPos, yaw, elev), v: new THREE.Vector3(), dir0: launchDir(yaw, elev), t: 0, travelled: 0 };
   const points = [s.p.clone()];
   let apex = s.p.y, every = 0;
@@ -49,18 +50,32 @@ export function predictFlight(spec, groundPos, yaw, elev) {
     apex = Math.max(apex, s.p.y);
     every += STEP;
     if (every >= 0.25) { every = 0; points.push(s.p.clone()); }
-    if (s.t > 0.3 && s.p.y < 4000) {
-      const g = groundHeight(s.p.x, s.p.z);
-      if (s.p.y <= g) { s.p.y = g; break; }
-    }
+    if (fuseDue(s, hob)) break;
   }
   points.push(s.p.clone());
   return { points, impact: s.p.clone(), time: s.t, apex };
 }
 
+// The fuse: the ground (impact), or on the way down at hob metres above it (airburst; one that never
+// climbs that high goes off right after its apex). Puts an impact on the ground surface.
+function fuseDue(s, hob) {
+  if (s.t <= 0.3 || s.p.y >= 4000 + hob) return false;
+  const g = groundHeight(s.p.x, s.p.z);
+  if (s.p.y <= g) { s.p.y = g; return true; }
+  if (!(hob > 0 && s.t > 1 && s.v.y < 0 && s.p.y - g <= hob)) return false;
+  // back up along the path to the exact burst height (a fast warhead drops several metres a step)
+  s.p.addScaledVector(s.v, -Math.min(STEP, (hob - (s.p.y - g)) / -s.v.y));
+  return true;
+}
+
+// Airburst height for a warhead: about the height that spreads the blast widest
+// (~200 m per cube root of a kiloton), never under 15 m so it is clearly in the air
+export function burstHeightFor(yieldKg) { return Math.round(Math.max(15, 2 * Math.cbrt(yieldKg || 1))); }
+
 export class Rocket {
-  // body: the rocket's mesh (already in the scene), nozzle at its local -Z end
-  constructor(sys, item, groundPos, yaw, elev, body, onImpact) {
+  // body: the rocket's mesh (already in the scene), nozzle at its local -Z end; hob: airburst height (0 = impact)
+  constructor(sys, item, groundPos, yaw, elev, body, onImpact, hob = 0) {
+    this.hob = hob;
     this.sys = sys; this.item = item; this.spec = item.rocket;
     this.body = body;
     this.onImpact = onImpact;
@@ -90,10 +105,8 @@ export class Rocket {
     while (this.acc >= STEP && n < 3000) {
       this.acc -= STEP; n++;
       stepState(s, spec, STEP);
-      if (s.t > 0.3 && s.p.y < 4000) {
-        const g = groundHeight(s.p.x, s.p.z);
-        if (s.p.y <= g) { s.p.y = g; this.impact(); return; }
-      }
+      // (a backup timer: no flight lasts 15 minutes, the warhead always goes off)
+      if (fuseDue(s, this.hob) || s.t > 900) { this.impact(); return; }
     }
     // orient the body along its velocity (or the rail at first)
     const speed = s.v.length();

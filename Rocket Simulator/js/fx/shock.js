@@ -42,7 +42,7 @@ export function makeShockPass() {
           float below = smoothstep(s2.y - w, s2.y + w * 3.0, px.y) ;
           float k = shell * s.w * mix(0.25, 1.0, below);
           off += (d / max(r, 1.0)) * k * w * 0.6;
-          lift += shell * s.w * 0.06 * below;
+          lift += shell * s.w * 0.09 * below;   // Build D: the compressed shell catches a little more light
         }
         vec4 c = texture2D(tDiffuse, (px - off) / uRes);
         c.rgb *= 1.0 + lift;

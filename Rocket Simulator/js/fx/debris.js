@@ -1,10 +1,14 @@
 // Ejecta chunks (ballistic, with drag, bounce and settle on the crater/ground) and sparks
 // (hot fragments and firework stars drawn as motion-blurred streaks, additive, HDR for bloom).
 import * as THREE from 'three';
+import { upload } from './smoke.js';
+
+const rnd = (a, b) => a + Math.random() * (b - a);
 
 export class Debris {
   constructor(world, craters, smoke, capacity = 1600) {
     this.world = world; this.craters = craters; this.smoke = smoke;
+    this.sparks = null;   // main.js hands the sparks over: burning chunks glow and trail smoke
     this.cap = capacity;
     const geo = new THREE.IcosahedronGeometry(1, 0);
     // break the regular shape: squash and jitter
@@ -26,11 +30,12 @@ export class Debris {
     this._p = new THREE.Vector3(); this._c = new THREE.Color(); this._ax = new THREE.Vector3();
   }
 
-  // o: { x,y,z, vx,vy,vz, size, color:[r,g,b] }
+  // o: { x,y,z, vx,vy,vz, size, color:[r,g,b], burn (s, optional: a burning chunk) }
   spawn(o) {
     const i = this.next; this.next = (this.next + 1) % this.cap;
     const it = this.items[i] || (this.items[i] = {});
     Object.assign(it, o);
+    it.burn = o.burn || 0; it.trT = 0;
     it.q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
     it.w = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(14);
     it.settled = false;
@@ -57,7 +62,9 @@ export class Debris {
     let dirty = false;
     for (let i = 0; i < this.items.length; i++) {
       const it = this.items[i];
-      if (!it || it.settled) continue;
+      if (!it) continue;
+      if (it.burn > 0) this.burning(it, dt);
+      if (it.settled) continue;
       dirty = true;
       for (let s = 0; s < steps; s++) {
         // quadratic air drag, stronger for small chunks
@@ -92,6 +99,19 @@ export class Debris {
       this.write(i);
     }
     if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+  // a burning chunk: a glowing ember on it and a smoke trail while it flies, then it smoulders
+  burning(it, dt) {
+    it.burn -= dt;
+    it.trT -= dt;
+    if (it.trT > 0) return;
+    it.trT = it.settled ? 0.4 : 0.05;
+    const hot = Math.min(1, it.burn / 2);
+    this.smoke.spawn({ x: it.x, y: it.y, z: it.z, vx: it.vx * 0.05, vy: 0.8, vz: it.vz * 0.05,
+      size: it.size * 2.2 + 0.2, grow: it.size * 1.6 + 0.35, life: rnd(1.4, 2.8) * (it.settled ? 1.6 : 1), alpha: it.settled ? 0.4 : 0.6,
+      r: 0.09, g: 0.085, b: 0.08, heat: it.settled ? 0 : 1150 * (0.7 + 0.3 * hot), heatK: 3.5, drag: 1.2, buoy: 0.6, spin: 0.6, shade: 0.3 });
+    this.sparks?.spawn({ x: it.x, y: it.y + it.size * 0.3, z: it.z, vx: 0, vy: 0.4, vz: 0, r: 7 * hot + 1, g: 2.4 * hot + 0.3, b: 0.5 * hot,
+      life: it.settled ? 0.45 : 0.12, drag: 0, grav: 0, len: 0, flicker: 0.25 });
   }
 }
 
@@ -180,6 +200,7 @@ export class Sparks {
     }
     this.lines.geometry.setDrawRange(0, n * 2);
     this.ptsGeo.setDrawRange(0, n);
-    this.pos.needsUpdate = this.col.needsUpdate = this.ptsPos.needsUpdate = this.ptsCol.needsUpdate = true;
+    // only the live part goes to the GPU
+    upload(this.pos, n * 6); upload(this.col, n * 6); upload(this.ptsPos, n * 3); upload(this.ptsCol, n * 3);
   }
 }

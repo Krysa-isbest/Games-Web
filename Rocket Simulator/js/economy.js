@@ -8,7 +8,8 @@ export const SELL_BACK = 0.6;        // selling unused stock back
 export const SALVAGE = 0.5;          // a device wrecked by another blast without going off
 export const GRANT_FLOOR = 300;      // emergency funding tops the bank up to this
 export const GRANT_COOLDOWN = 300;   // seconds of play between grants
-export const DECAY_S = 180;          // test data on one device goes stale: one test forgotten per 3 min
+export const FRESH_AFTER = 3;        // test this many other devices and a repeated one pays as new again
+export const repeatFactor = (n) => n < 1 ? 1.3 : Math.max(0.4, 1 - 0.2 * n);   // × the device price
 
 // need: tests of devices from the tier below. fee: the clearance fee.
 export const TIERS = [
@@ -70,17 +71,19 @@ export class Economy {
     if (this.mode === 'sandbox') this.tier = TIERS.length - 1;
     this.stock = {};
     for (const [id, n] of Object.entries(ok ? p.stock || {} : {})) if (itemById(id) && n > 0) this.stock[id] = Math.floor(n);
-    this.tests = { ...(ok ? p.tests || {} : {}) };
+    this.tests = {};
+    for (const [id, n] of Object.entries(ok ? p.tests || {} : {})) if (Math.round(n) > 0) this.tests[id] = Math.round(n);
+    this.since = {};
+    for (const [id, a] of Object.entries(ok ? p.since || {} : {})) if (this.tests[id] && Array.isArray(a)) this.since[id] = new Set(a);
     this.ever = new Set(ok ? p.ever || [] : []);
     this.research = TIERS.map((_, i) => (ok && p.research && +p.research[i]) || 0);
     this.stats = { ...f.stats, ...(ok ? p.stats || {} : {}) };
     this.grantAt = ok ? p.grantAt ?? null : null;
   }
   toJSON() {
-    const r2 = (v) => Math.round(v * 100) / 100;
-    const tests = {};
-    for (const [id, n] of Object.entries(this.tests)) if (n > 0.01) tests[id] = r2(n);
-    return { mode: this.mode, money: Math.round(this.money), tier: this.tier, stock: { ...this.stock }, tests, ever: [...this.ever], research: [...this.research], stats: { ...this.stats }, grantAt: this.grantAt };
+    const since = {};
+    for (const [id, s] of Object.entries(this.since)) if (this.tests[id] && s.size) since[id] = [...s];
+    return { mode: this.mode, money: Math.round(this.money), tier: this.tier, stock: { ...this.stock }, tests: { ...this.tests }, since, ever: [...this.ever], research: [...this.research], stats: { ...this.stats }, grantAt: this.grantAt };
   }
   get sandbox() { return this.mode === 'sandbox'; }
 
@@ -171,13 +174,16 @@ export class Economy {
     const lines = [];
     const add = (label, f, cls) => lines.push({ label, amount: Math.round(base * f), cls });
     // fresh data pays more; the same test again and again pays a little less than the device cost
-    add(n < 0.5 ? 'TEST DATA' : `TEST DATA · REPEAT ×${Math.round(n) + 1}`, 0.85 + 0.65 * Math.pow(0.7, n));
-    if (!this.ever.has(it.id)) add('FIRST TEST OF THIS DEVICE', 0.5, 'gold');
+    // a fresh test pays 1.3× the device's price; repeats pay 0.8×, 0.6×, then 0.4× until three
+    // other devices have been tested since (then it counts as fresh again)
+    add(n < 1 ? 'TEST DATA' : `TEST DATA · REPEAT ×${n + 1}`, repeatFactor(n));
+    if (!this.ever.has(it.id)) add('FIRST TEST OF THIS DEVICE', 0.2, 'gold');
     if (ctx.chainN > 1) add(`CHAIN OF ${ctx.chainN}`, 0.03 * Math.min(ctx.chainN - 1, 9));
     if (ctx.kinds > 1) add(`MIXED CHAIN · ${ctx.kinds} TYPES`, 0.03 * Math.min(ctx.kinds - 1, 9));
     if (ctx.sym) add('CHAIN REACTION', 0.3);
     if (ctx.range > 500) add(`DOWNRANGE ${(ctx.range / 1000).toFixed(1)} KM`, Math.min(0.6, 0.06 * ctx.range / 1000));
     if (ctx.zone === 'front') add('FRONT ROW OBSERVER', 0.25);
+    if (ctx.bunker > 0.02) add('CLOSE OBSERVATION · BUNKER', 0.25 * Math.min(1, ctx.bunker));
     if (ctx.zone === 'lethal') lines.push({ label: 'OBSERVER IN THE LETHAL ZONE', amount: 0, cls: 'bad' });
     const total = lines.reduce((s, l) => s + l.amount, 0);
     return { lines, total };
@@ -191,7 +197,15 @@ export class Economy {
     this.research[t] = (this.research[t] || 0) + 1;
     if (this.sandbox) { this.onChange(); return { lines: [], total: 0, record: rec, sandbox: true }; }
     const a = this.appraise(it, ctx);
+    // every other repeated device notes this one; three different others and it is fresh again
+    for (const id of Object.keys(this.tests)) {
+      if (id === it.id) continue;
+      const s = this.since[id] || (this.since[id] = new Set());
+      s.add(it.id);
+      if (s.size >= FRESH_AFTER) { delete this.tests[id]; delete this.since[id]; }
+    }
     this.tests[it.id] = (this.tests[it.id] || 0) + 1;
+    this.since[it.id] = new Set();
     this.ever.add(it.id);
     this.money += a.total;
     this.stats.earned += a.total;
@@ -199,11 +213,8 @@ export class Economy {
     return { ...a, record: rec };
   }
 
-  // stale test data recovers with time
-  tick(dt) {
-    const k = dt / DECAY_S;
-    for (const id in this.tests) { this.tests[id] -= k; if (this.tests[id] <= 0) delete this.tests[id]; }
-  }
+  // (repeats no longer wear off with time: only testing other devices makes one fresh again)
+  tick() {}
 
   // Never stuck: a bank too low to buy anything, with nothing paid in stock or on the range, gets topped up
   // (also the free kit is always there).

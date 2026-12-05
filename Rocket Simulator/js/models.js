@@ -4,6 +4,10 @@
 // the launch rail stays behind.
 import * as THREE from 'three';
 
+// the loaded Blender models (assets.js); without them everything stays procedural
+let A = null;
+export function useModels(assets) { A = assets; }
+
 const M = {};
 function mat(key, opts) { return M[key] || (M[key] = new THREE.MeshStandardMaterial(opts)); }
 const MAT = {
@@ -212,6 +216,8 @@ export function buildModel(item) {
       radius = 0.6; height = 2.05; break;
     }
     case 'n15mt': case 'n50mt': {
+      // the Tsar Bomba has its Blender model (on its cradle, nose toward -z)
+      if (id === 'n50mt' && A?.has('tsar')) { add(A.clone('tsar')); radius = 4.8; height = 2.75; break; }
       const L = id === 'n15mt' ? 5.5 : 8.0, R = id === 'n15mt' ? 0.8 : 1.05;
       const b = bombBody(L, R, id === 'n50mt' ? MAT.white() : MAT.olive(), 0.2, 0.25); b.position.y = R + 0.6;
       add(b);

@@ -185,7 +185,7 @@ export function createUI(h, settings) {
     const st = eco.stats;
     $('shopFoot').innerHTML = eco.sandbox ? '<span>Sandbox: everything is free, nothing is paid. Start a career from the boot screen for the shop.</span>'
       : `<span>Earned <b>${fmtMoney(st.earned)}</b></span><span>Spent <b>${fmtMoney(st.spent)}</b></span><span>Tests <b>${st.blasts}</b></span><span>Biggest <b>${st.biggest ? P.fmtYield(st.biggest) : '—'}</b></span>
-         <span>Picking up or clearing a device puts it back in stock. Unused stock sells back at ${Math.round(SELL_BACK * 100)} %. Fresh tests pay best: the same device again pays less until a few minutes pass.</span>`;
+         <span>Picking up or clearing a device puts it back in stock. Unused stock sells back at ${Math.round(SELL_BACK * 100)} %. A fresh test pays 1.3× the price; the same device again pays less each time, until you have tested 3 other devices.</span>`;
   }
 
   // ----- test reports, floating money, tier banner -----
@@ -236,6 +236,20 @@ export function createUI(h, settings) {
 
   $('autoBtn').onclick = () => h.onAuto();
   $('clearBtn').onclick = () => h.onClear();
+  // full reset: hold the button for 1.2 s (the bar fills), let go early and nothing happens
+  {
+    const b = $('resetBtn');
+    let t0 = 0, raf = 0;
+    const stop = () => { cancelAnimationFrame(raf); t0 = 0; b.style.setProperty('--hold', '0'); };
+    const step = () => {
+      const k = (performance.now() - t0) / 1200;
+      b.style.setProperty('--hold', Math.min(1, k).toFixed(3));
+      if (k >= 1) { stop(); h.onFullReset(); return; }
+      raf = requestAnimationFrame(step);
+    };
+    b.onpointerdown = (e) => { e.preventDefault(); t0 = performance.now(); raf = requestAnimationFrame(step); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+  }
   $('fireBtn').onclick = () => h.onFire();
 
   // ----- tools -----
@@ -316,6 +330,9 @@ export function createUI(h, settings) {
     $('selElev').textContent = info.elev + '°';
     $('selRange').textContent = P.fmtDist(info.range) + ' · apex ' + P.fmtDist(info.apex);
     $('selFlight').textContent = P.fmtTime(info.time);
+    const f = $('selFuse');
+    f.textContent = info.hob > 0 ? `AIRBURST · ${P.fmtDist(info.hob)} UP` : 'IMPACT · CRATER';
+    f.className = info.hob > 0 ? 'air' : '';
   }
 
   // ----- views -----

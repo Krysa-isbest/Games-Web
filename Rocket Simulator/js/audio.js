@@ -56,8 +56,8 @@ export class Audio {
     if (!this.ctx) return;
     const ctx = this.ctx, now = ctx.currentTime + 0.01;
     const notes = kind === 'tier' ? [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.38]] : kind === 'deny' ? [[220, 0], [180, 0.1]]
-      : kind === 'alarm' ? [[880, 0], [660, 0.2], [880, 0.4], [660, 0.6]] : kind === 'radio' ? [[1200, 0], [900, 0.07]] : [[1568, 0], [2093, 0.06]];
-    const len = kind === 'tier' ? 0.5 : kind === 'alarm' ? 0.18 : 0.12;
+      : kind === 'alarm' ? [[880, 0], [660, 0.2], [880, 0.4], [660, 0.6]] : kind === 'radio' ? [[1200, 0], [900, 0.07]] : kind === 'click' ? [[340, 0], [180, 0.025]] : [[1568, 0], [2093, 0.06]];
+    const len = kind === 'tier' ? 0.5 : kind === 'alarm' ? 0.18 : kind === 'click' ? 0.035 : 0.12;
     for (const [f, t] of notes) {
       const o = ctx.createOscillator();
       o.type = kind === 'deny' || kind === 'alarm' ? 'square' : 'triangle';
@@ -70,6 +70,26 @@ export class Audio {
       // straight to the compressor: not muffled by blast deafness, so the UI always answers
       o.connect(g).connect(this.comp);
       o.start(now + t); o.stop(now + t + len + 0.05);
+    }
+  }
+
+  // Build C: an air-raid siren wail (the Tsar countdown), straight to the compressor like the UI tones
+  siren(len = 2.4) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, now = ctx.currentTime + 0.01, peak = 0.07 * this.volume + 0.0002;
+    for (const [type, mul] of [['sawtooth', 1], ['square', 1.5]]) {
+      const o = ctx.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(300 * mul, now);
+      o.frequency.linearRampToValueAtTime(760 * mul, now + len * 0.55);
+      o.frequency.linearRampToValueAtTime(320 * mul, now + len);
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1700;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(peak / mul, now + 0.25);
+      g.gain.setValueAtTime(peak / mul, now + len - 0.4);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + len);
+      o.connect(f).connect(g).connect(this.comp);
+      o.start(now); o.stop(now + len + 0.05);
     }
   }
 

@@ -10,6 +10,7 @@ export const MAX_DEVICES = 40;
 export const GROUP_COLORS = ['#ff7a1a', '#3ec7ff', '#ff4fd8', '#9be33a', '#ffd23a', '#a27bff'];
 export const GROUP_NAMES = 'ABCDEF';
 export const DEFAULT_DELAY = 0.5;
+export const SPENT_LIFE = 60;   // s of game time a spent launcher stays on the range
 
 function beaconTexture() {
   const c = document.createElement('canvas');
@@ -83,11 +84,25 @@ export class Devices {
   // a fired device: its beacon goes, the model may stay (spent tubes, empty rails)
   spend(dev, keepModel) {
     dev.fired = true;
+    dev.spentAge = 0;
     this.unlink(dev, true);
     this.world.scene.remove(dev.beacon);
     if (!keepModel) this.world.scene.remove(dev.model);
     this.refresh();
   }
+  // spent devices: an empty rail or tube stays SPENT_LIFE s of game time, then sinks into the sand
+  // and leaves the list (it can never be picked up: aim() skips fired devices)
+  ageSpent(dt) {
+    for (const d of [...this.list]) {
+      if (!d.fired || d.spentAge == null) continue;
+      d.spentAge += dt;
+      const k = (d.spentAge - SPENT_LIFE) / 2;
+      if (k > 0) d.model.position.y = d.pos.y - k * (d.model.userData.height + 0.5);
+      if (k >= 1) this.remove(d);
+    }
+  }
+  // the ground is reset: every spent model goes now
+  dropSpent() { for (const d of [...this.list]) if (d.fired) this.remove(d); }
   clearAll() {
     for (const d of [...this.list]) { this.world.scene.remove(d.model, d.beacon); d.beacon.material.dispose(); }
     this.list.length = 0;

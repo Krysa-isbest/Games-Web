@@ -13,16 +13,20 @@ import { Debris, Sparks } from './fx/debris.js';
 import { CraterField } from './fx/crater.js';
 import { makeShockPass, MAX_SHOCKS } from './fx/shock.js';
 import { makeFireball } from './fx/fireball.js';
+import { warmBlastFx } from './fx/blastfx.js';
 import { Explosion } from './explosion.js';
 import { Firework } from './fireworks.js';
-import { Rocket, predictFlight } from './rocket.js';
+import { Rocket, predictFlight, burstHeightFor } from './rocket.js';
+import { Bunker } from './bunker.js';
 import { Devices, MAX_DEVICES } from './devices.js';
 import { buildBase, collide, inBunker, noBuild, noCrater, nearCounter, insideFence, spawnPoint, HAND_REACH } from './base.js';
-import { Jeep, Fleet, kindFor, etaFor } from './vehicles.js';
+import { Jeep, Fleet, kindFor, etaFor, useVehicleModels } from './vehicles.js';
+import { loadAssets, weather } from './assets.js';
+import { Scatter } from './scatter.js';
 import { createMap, fmtClock } from './tmap.js';
-import { buildModel, poseRocket, ghostOf } from './models.js';
+import { buildModel, poseRocket, ghostOf, useModels } from './models.js';
 import { Audio } from './audio.js';
-import { itemById, blastItem } from './catalog.js';
+import { itemById, blastItem, ALL_ITEMS } from './catalog.js';
 import { createUI, TIME_SCALES } from './ui.js';
 import { loadSettings, saveSettings, setSetting, DEFAULTS } from './settings.js';
 import { snapshotRange, rebuildRange } from './range.js';
@@ -32,7 +36,7 @@ import { Crew, CREW_COLORS } from './crew.js';
 import { listSaves, readSave, writeSave, renameSave, deleteSave, nextName, exportSave, importSave, fmtPlayed, fmtWhen } from './save.js';
 
 const settings = loadSettings();
-const MAX_ACTIVE = 16;
+const MAX_ACTIVE = 32;
 const SHADOW_SIZE = { low: 1024, medium: 2048, high: 4096 };
 const TONE = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping, reinhard: THREE.ReinhardToneMapping, cineon: THREE.CineonToneMapping };
 const pixelRatio = () => Math.min(devicePixelRatio * settings.renderScale, 3);
@@ -55,13 +59,26 @@ const { scene, camera } = world;
 world.sun.castShadow = settings.shadows !== 'off';
 
 const smoke = new SmokeSystem(world, 12000);
+smoke.bake(renderer);          // Build D: the puff shapes are baked once instead of computed per pixel
 const craters = new CraterField(world);
 const debris = new Debris(world, craters, smoke);
 const sparks = new Sparks(world);
+debris.sparks = sparks;        // burning chunks glow
 const devices = new Devices(world);
 const audio = new Audio();
 // Part 6: the base, the delivery fleet and a jeep for each crew slot
-const base = buildBase(scene);
+// Build C: the Blender models load first (each one that fails keeps its procedural look)
+const A = await loadAssets((n, t) => { const el = document.getElementById('bootLoad'); if (el) el.textContent = `LOADING MODELS ${n}/${t}`; });
+useVehicleModels(A);
+useModels(A);
+const base = buildBase(scene, A, weather);
+// rocks and scrub: a crater (and its scorch) clears them, clearing the ground brings them back
+const scatter = new Scatter(scene);
+for (const k of ['add', 'restore']) {
+  const f = craters[k].bind(craters);
+  craters[k] = (B, x, z, ...rest) => { const c = f(B, x, z, ...rest); scatter.clearAround(x, z, Math.max((B.craterR || 0) * 2.5, (B.scorchR || 0) * 0.8)); return c; };
+}
+{ const f = craters.clear.bind(craters); craters.clear = (...a) => { scatter.restore(); return f(...a); }; }
 const fleet = new Fleet(scene);
 const jeeps = Array.from({ length: 6 }, (_, s) => new Jeep(scene, s));
 const wrecks = [];        // burnt jeeps: { obj, t }
@@ -74,7 +91,8 @@ const lights = {
   acquire() { const l = this.list.find(x => !x.userData.used); if (!l) return null; l.userData.used = true; return l; },
   release(l) { if (!l) return; l.userData.used = false; l.intensity = 0; },
 };
-for (let i = 0; i < 6; i++) {
+// Build D: 4, not 6. Every point light costs every lit pixel on screen, even switched off.
+for (let i = 0; i < 4; i++) {
   const l = new THREE.PointLight(0xffffff, 0, 0, 2);
   l.userData.used = false;
   scene.add(l);
@@ -181,6 +199,7 @@ let follow = null;       // rocket the camera follows
 let followOn = false;
 let lastRocket = null;
 const shakes = [];
+let punch = 0;           // Build D: the lens kick when a shock hits (0..1, decays)
 let exposureAdapt = 1;
 let flashLevel = 0;
 let lastObs = null;      // scope data of the newest event at the observer
@@ -188,13 +207,16 @@ let lastObs = null;      // scope data of the newest event at the observer
 const sys = {
   world, smoke, debris, sparks, craters, audio, lights, camera, noCrater,
   get quality() { return settings.particles; },
+  get fx() { return settings.fx === 'low' ? 0 : settings.fx === 'high' ? 2 : 1; },
   later(delay, fn) { queue.push({ at: gameTime + delay, fn }); },
   onHeard(e, d) {
     audio.blast(d);
     const r = P.observerReport(e.B, d.dist);
     e.obs = { ps: d.ps, td: d.td, at: gameTime, label: e.item.name.toUpperCase() };
-    const amp = Math.min(1.4, Math.max(0, Math.log10(d.ps * 20 + 1) / 2.4)) * settings.shake;
+    // Build D: a harder hit (stronger shake, and a quick lens punch when the shock arrives)
+    const amp = Math.min(1.8, Math.max(0, Math.log10(d.ps * 20 + 1) / 2.4) * 1.3) * settings.shake;
     if (amp > 0.02) shakes.push({ amp, t: 0, dur: 0.35 + d.td * 4 + d.size * 5 });
+    if (amp > 0.1) punch = Math.max(punch, Math.min(1, amp * 0.8));
     const cls = r.status === 'LETHAL' || r.status === 'INJURY' ? 'bad' : '';
     ui.log(`SHOCK AT OBSERVER · ${P.fmtPressure(d.ps)} · ${Math.round(r.spl)} dB · ${r.status}`, cls);
   },
@@ -283,6 +305,24 @@ scene.add(traj);
 let ghostFlight = null, ghostKey = '', ghostPoseKey = '', ghostPredT = 0;
 
 function elevOf(item) { return elevById[item.id] ?? item.rocket?.elev ?? 45; }
+// The fuse per rocket type, a team setting: impact (a crater) or airburst. Nuclear warheads default to air.
+const fuseById = {};
+function airFuse(item) { return fuseById[item.id] ?? item.payload?.kind === 'nuclear'; }
+function hobOf(item) { return item.kind === 'rocket' && airFuse(item) ? burstHeightFor(item.payload?.yieldKg ?? item.yieldKg) : 0; }
+function toggleFuse() {
+  if (selected.kind !== 'rocket') { ui.log('THE FUSE IS FOR ROCKETS', 'bad'); return; }
+  if (isClient()) { send({ t: 'fuse', id: selected.id, air: !airFuse(selected) }); return; }
+  setFuse(selected.id, !airFuse(selected));
+}
+function setFuse(id, air) {
+  fuseById[id] = !!air;
+  hostSend({ t: 'fuses', f: { ...fuseById } });
+  applyFuses();
+  const it = itemById(id);
+  if (it) sayAll(`${it.name.toUpperCase()} · FUSE ${air ? `AIRBURST AT ${P.fmtDist(hobOf(it))}` : 'IMPACT'}`, 'ok');
+  markDirty();
+}
+function applyFuses() { ghostKey = ''; showRocketInfo(selected); }
 function rebuildGhost() {
   scene.remove(ghost);
   ghost = ghostOf(buildModel(selected));
@@ -338,8 +378,8 @@ function updateGhost() {
     if (key !== ghostKey && (realTime - ghostPredT > 0.12 || !ghostFlight || ghostKey === '')) {
       ghostKey = key;
       ghostPredT = realTime;
-      ghostFlight = predictFlight(selected.rocket, p, cam.yaw, e);
-      ui.setRocketInfo({ elev: e, range: Math.hypot(ghostFlight.impact.x - p.x, ghostFlight.impact.z - p.z), apex: ghostFlight.apex - p.y, time: ghostFlight.time });
+      ghostFlight = predictFlight(selected.rocket, p, cam.yaw, e, hobOf(selected));
+      ui.setRocketInfo({ elev: e, range: Math.hypot(ghostFlight.impact.x - p.x, ghostFlight.impact.z - p.z), apex: ghostFlight.apex - p.y, time: ghostFlight.time, hob: hobOf(selected) });
     }
   } else ghostFlight = null;
 }
@@ -356,8 +396,8 @@ function select(it) {
 // range, apex and flight time from the rocket's own flight model (from flat ground)
 function showRocketInfo(it) {
   if (it.kind !== 'rocket') { ui.setRocketInfo(null); return; }
-  const f = predictFlight(it.rocket, new THREE.Vector3(), 0, elevOf(it));
-  ui.setRocketInfo({ elev: elevOf(it), range: Math.hypot(f.impact.x, f.impact.z), apex: f.apex, time: f.time });
+  const f = predictFlight(it.rocket, new THREE.Vector3(), 0, elevOf(it), hobOf(it));
+  ui.setRocketInfo({ elev: elevOf(it), range: Math.hypot(f.impact.x, f.impact.z), apex: f.apex, time: f.time, hob: hobOf(it) });
 }
 function setTool(t) { tool = t; ui.setTool(t); }
 
@@ -388,6 +428,15 @@ function orderAt(x, z, yaw, item = selected, elev = elevOf(item)) {
 function orderDelivery(item, x, z, yaw, elev, by) {
   if (Math.hypot(x, z) > WORLD_R * 0.6) { tell(by, 'OUTSIDE THE RANGE', 'bad', true); return; }
   if (noBuild(x, z)) { tell(by, NO_GO, 'bad', true); return; }
+  // instant delivery (the default; the host's setting): it is on the ground at once
+  if (settings.instantDelivery) {
+    const r = placeDevice(item, new THREE.Vector3(x, groundHeight(x, z), z), yaw, elev, by, 0, { canBuy: true });
+    if (r.error) { tell(by, r.error, 'bad', true); return; }
+    tell(by, `DELIVERED · ${item.name.toUpperCase()} IS ON THE GROUND`, 'ok');
+    if (by === net.slot) { audio.ui('radio'); placedByMe(r.dev, r.bought); }
+    else sendTo(by, { t: 'radio' });
+    return;
+  }
   const kind = kindFor(x, z);
   const busy = fleet.canOrder(kind);
   if (busy) { tell(by, `${busy.error} · NEXT IN ${fmtClock(busy.wait)}`, 'bad', true); return; }
@@ -459,8 +508,15 @@ function logAhead(dev, d) {
   ui.log(`${dev.item.name.toUpperCase()} PLACED ${P.fmtDist(d)} AHEAD${where}`, 'ok');
 }
 
+// Too many at once: the oldest blast or firework is cut short. A rocket in flight is never dropped
+// (that left warheads that never went off); with only rockets in the air the list may run over.
 function addActive(e) {
-  while (active.length >= MAX_ACTIVE) { active[0].dispose(); active.shift(); }
+  while (active.length >= MAX_ACTIVE) {
+    const i = active.findIndex(a => !(a instanceof Rocket) && a !== e);
+    if (i < 0) break;
+    active[i].dispose();
+    active.splice(i, 1);
+  }
   e.t0 = gameTime;
   active.push(e);
   ui.setRange('hot');
@@ -477,19 +533,23 @@ function blastAt(item, pos) {
 // One device goes: rockets launch, fireworks start, everything else explodes in place.
 // On the host this is also sent to everyone, who run the same device locally (the blast, the crater,
 // a rocket's flight: the flight model is deterministic, so it lands in the same spot on every screen).
-function activate(dev) {
+// hob: the airburst height the host launched it with (online every screen uses the host's fuse)
+function activate(dev, hob = hobOf(dev.item)) {
   if (dev.fired) return;
-  hostSend({ t: 'act', id: dev.id });
   const item = dev.item;
+  // the Tsar Bomba is the ending: the host counts it down first (everyone sees the countdown)
+  if (item.id === TSAR_ID && !dev.tsarGo && !isClient()) { dev.tsarGo = true; tsarCountdown(dev); return; }
+  hostSend({ t: 'act', id: dev.id, hob });
   if (item.kind === 'rocket') {
     const body = dev.model.userData.body;
     scene.attach(body);
     const r = new Rocket(sys, item, dev.pos, dev.yaw, dev.elev, body, (p) => {
-      const e = blastAt(blastItem(item), p);
-      pay(dev, item, p, { range: Math.hypot(p.x - dev.pos.x, p.z - dev.pos.z) });
-      ui.log(`IMPACT · ${item.name.toUpperCase()} · ${P.fmtYield(item.yieldKg)} · ${P.fmtDist(camera.position.distanceTo(p))} FROM YOU`);
+      const air = hob > 0 && p.y - groundHeight(p.x, p.z) > 1;
+      const e = blastAt(air ? { ...blastItem(item), burstHeight: p.y - groundHeight(p.x, p.z) } : blastItem(item), p);
+      pay(dev, item, p, { range: Math.hypot(p.x - dev.pos.x, p.z - dev.pos.z) }, air ? e.B : null);
+      ui.log(`${air ? 'AIRBURST' : 'IMPACT'} · ${item.name.toUpperCase()} · ${P.fmtYield(item.yieldKg)} · ${P.fmtDist(camera.position.distanceTo(p))} FROM YOU`);
       if (follow === r) { follow = null; lookAt(p.clone().add(new THREE.Vector3(0, e.B.fbRmax * 2, 0))); }
-    });
+    }, hob);
     addActive(r);
     lastRocket = r;
     if (followOn) follow = r;
@@ -503,7 +563,8 @@ function activate(dev) {
     markDirty();
     pay(dev, item, dev.pos.clone().add(new THREE.Vector3(0, item.burstHeight || 8, 0)));
   } else {
-    blastAt(item, dev.pos.clone());
+    const e = blastAt(item, dev.pos.clone());
+    if (item.id === TSAR_ID) tsarBlast(e);
     devices.spend(dev, false);
     pay(dev, item, dev.pos);
     ui.log(`DETONATION · ${item.name.toUpperCase()} · ${P.fmtYield(item.yieldKg)}`);
@@ -557,6 +618,7 @@ function pickUp() {
   pickUpDevice(aimed, net.slot);
 }
 function pickUpDevice(dev, by) {
+  if (dev.fired) { tell(by, 'SPENT · NOTHING LEFT TO PICK UP', 'bad'); return; }
   if (dev.pending) { tell(by, 'TOO LATE · IT IS ARMED', 'bad'); return; }
   tell(by, `PICKED UP ${dev.item.name.toUpperCase()}${isFree(dev.item) || eco.sandbox ? '' : ' · BACK IN STOCK'}`, 'ok');
   removeDevice(dev);
@@ -612,11 +674,34 @@ function sympathetic() {
 // a rocket set off on its rail: the warhead goes where it stands
 function railBlast(d) { blastAt(blastItem(d.item), d.pos.clone()); devices.spend(d, false); }
 
-// X / CLEAR: clients ask the host, the host clears for everyone
+// FULL RESET (hold the button, or Shift+X twice): clients ask the host, the host clears for everyone
+let resetArm = -1;
 function requestClear() {
   if (isClient()) { send({ t: 'clear' }); return; }
   clearRange();
   hostSend({ t: 'clear' });
+}
+function fullResetKey() {
+  if (realTime - resetArm < 3) { resetArm = -1; requestClear(); return; }
+  resetArm = realTime;
+  ui.log('FULL RESET? PRESS SHIFT+X AGAIN · DEVICES GO BACK TO STOCK', 'bad');
+}
+// X / RESET GROUND: craters, scorch, debris, smoke, wrecks and spent launchers go; waiting devices
+// and rockets in the air stay. The host resets for everyone.
+function requestGround() {
+  if (isClient()) { send({ t: 'ground' }); return; }
+  resetGround();
+  hostSend({ t: 'ground' });
+}
+function resetGround() {
+  for (let i = active.length - 1; i >= 0; i--) if (!(active[i] instanceof Rocket)) { active[i].dispose(); active.splice(i, 1); }
+  for (const w of wrecks) scene.remove(w.obj);
+  wrecks.length = 0;
+  devices.dropSpent();
+  craters.clear(); debris.clear(); smoke.clear(); sparks.clear();
+  lastObs = null; shakes.length = 0;
+  if (!active.length) ui.setRange(devices.list.length ? 'armed' : 'clear');
+  ui.log('GROUND RESET', 'ok');
 }
 // keepFlights: aircraft out on a delivery fly home empty (instead of vanishing)
 function clearRange(quiet, keepFlights = !quiet) {
@@ -636,7 +721,7 @@ function clearRange(quiet, keepFlights = !quiet) {
   shakes.length = 0;
   ui.setRange('clear');
   ui.setArmed(false);
-  if (!quiet) ui.log('RANGE CLEARED', 'ok');
+  if (!quiet) ui.log('FULL RESET · THE RANGE IS AS NEW', 'ok');
 }
 // time is shared online: clients ask, the host sets it for everyone
 function setTimeIndex(i) {
@@ -668,19 +753,23 @@ useEconomy(Economy.fresh('career'));
 // Payouts close together (a chain) are summed into one report.
 let payAcc = null;
 const _pv = new THREE.Vector3();
-function pay(dev, item, pos, extra = {}) {
+// Bover: the blast as it really went off (an airburst), when it differs from the device's own
+function pay(dev, item, pos, extra = {}, Bover = null) {
   if (isClient()) return; // the host pays, and sends the payout to everyone
-  const B = dev?.B || P.makeBlast(blastItem(item));
+  const B = Bover || dev?.B || P.makeBlast(blastItem(item));
   // every player on the range counts: anyone in the yellow ring earns the front-row bonus; anyone
-  // in the red ring earns nothing (and is killed when the shock gets there, on their own screen)
-  let zone = null, lethal = false;
+  // in the red ring earns nothing (and is killed when the shock gets there, on their own screen).
+  // The bunker shelters: watching from it close up earns the bunker bonus (full inside the yellow
+  // ring, fading out at three times its radius).
+  let zone = null, lethal = false, bunker = 0;
   for (const [, p] of crewSpots()) {
     const d = p.distanceTo(pos);
+    if (inBunker(p)) { bunker = Math.max(bunker, Math.min(1, Math.max(0, 1.5 - d / (2 * B.yellowR)))); continue; }
     if (d < B.redR) lethal = true;
     else if (d < B.yellowR) zone = 'front';
   }
   if (!zone && lethal) zone = 'lethal';
-  const r = eco.record(item, { chainN: dev?.chain?.n || 1, kinds: dev?.chain?.kinds || 1, sym: !!dev?.sym, zone, ...extra });
+  const r = eco.record(item, { chainN: dev?.chain?.n || 1, kinds: dev?.chain?.kinds || 1, sym: !!dev?.sym, zone, bunker, ...extra });
   if (r.sandbox) return;
   const ev = { t: 'pay', x: pos.x, y: pos.y + Math.min(B.fbRmax * 1.5, 400), z: pos.z, total: r.total, lines: r.lines, name: item.name, rec: r.record };
   hostSend(ev);
@@ -807,6 +896,8 @@ function openMap() {
 function closeMap() {
   if (!tmap || !tmap.isOpen()) return;
   tmap.close();
+  deploy = null;
+  $id('tmDeploy').classList.add('hidden');
   document.body.classList.remove('map-open');
   if (booted) canvas.requestPointerLock?.();
 }
@@ -827,6 +918,7 @@ function serialize() {
     camera: { x: r(camera.position.x), y: r(camera.position.y), z: r(camera.position.z), yaw: r(cam.yaw), pitch: r(cam.pitch), speed: r(cam.speed) },
     selected: selected.id,
     elev: { ...elevById },
+    fuse: { ...fuseById },
     tool,
     ...snapshotRange(devices, craters),
     progress: eco.toJSON(),
@@ -848,6 +940,8 @@ function restore(d) {
   if (legacy && booted) ui.log('A SAVE FROM BEFORE THE SHOP · OPENED AS A SANDBOX', 'ok');
   Object.keys(elevById).forEach(k => delete elevById[k]);
   Object.assign(elevById, d.elev || {});
+  Object.keys(fuseById).forEach(k => delete fuseById[k]);
+  for (const [k, v] of Object.entries(d.fuse || {})) if (typeof v === 'boolean') fuseById[k] = v;
   const made = rebuildRange(devices, craters, d);
   // orders that were still in the air when the range was saved have arrived
   for (const o of Array.isArray(d.deliveries) ? d.deliveries : []) {
@@ -941,7 +1035,8 @@ addEventListener('beforeunload', () => { if (!isClient() && (activeId || saveDir
 const ui = createUI({
   onSelect: select,
   onAuto: placeAhead,
-  onClear: requestClear,
+  onClear: requestGround,
+  onFullReset: requestClear,
   onFire: () => fireCurrent(),
   onView: setView,
   onTime: setTimeIndex,
@@ -1005,7 +1100,7 @@ tmap = createMap({
     selected, selB, eco, elevOf, current: devices.current,
     itemName: (id) => itemById(id)?.name || String(id),
   }),
-  onOrder: (x, z, yaw) => { if (!body.dead) orderAt(x, z, yaw); },
+  onOrder: (x, z, yaw) => { if (body.dead) return; if (deploy) requestDeploy(x, z, yaw); else orderAt(x, z, yaw); },
   onLink: (dev) => chainEdit({ t: 'link', id: dev.id, g: devices.current }),
   onRecall: (dev) => { if (isClient()) send({ t: 'pickup', id: dev.id }); else pickUpDevice(dev, net.slot); },
   onGroup: (i) => devices.setCurrent(i),
@@ -1025,7 +1120,7 @@ function trade(kind, it, n, by = net.slot) {
   const r = kind === 'buy' ? eco.buy(it, n) : eco.sell(it, n);
   if (r.error) { tell(by, r.error, 'bad', true); return; }
   const who = by === net.slot ? '' : ` (${nameOf(by)})`;
-  sayAll(kind === 'buy' ? `BOUGHT ${r.n}× ${it.name.toUpperCase()} · −${fmtMoney(r.cost)}${who}` : `SOLD ${r.n}× ${it.name.toUpperCase()} · +${fmtMoney(r.back)}${who}`, 'ok');
+  sayAll(kind === 'buy' ? `BOUGHT ${r.n}× ${it.name.toUpperCase()} · −${fmtMoney(r.cost)} · IN THE BUNKER CRATE${who}` : `SOLD ${r.n}× ${it.name.toUpperCase()} · +${fmtMoney(r.back)}${who}`, 'ok');
 }
 // link group edits, run by the host (or solo). m: { t: link | unlink | delay | move | clearg, ... }
 function chainEdit(m, by = net.slot) {
@@ -1044,7 +1139,7 @@ function chainEdit(m, by = net.slot) {
 // requests (place, link, fire, buy...) and mirrors the host: the same devices with the same ids, the
 // same chains, the bank, the time scale. Blasts and rocket flights run on every screen from the same
 // start, so they look the same; only the host decides chain reactions and pays.
-const crew = new Crew(scene);
+const crew = new Crew(scene, A);
 const NAME_KEY = 'rocketsim.name';
 let myName = '';
 try { myName = (localStorage.getItem(NAME_KEY) || '').slice(0, 16); } catch { /* storage blocked */ }
@@ -1073,7 +1168,7 @@ function crewSpots() {
 // a friend's position: [eye x, y, z, yaw, jeep x, y, z, yaw, pitch, roll, flags (1 driving, 2 dead)]
 function applyPose(slot, p) {
   const flags = p.length > 10 ? p[10] | 0 : 0;
-  crew.pose(slot, nameOf(slot), p[0], p[1], p[2], p[3], !!(flags & 3));
+  crew.pose(slot, nameOf(slot), p[0], p[1], p[2], p[3], !!(flags & 3), flags & 1 && !(flags & 2) ? jeeps[slot % jeeps.length] : null);
   if (p.length > 9 && slot !== net.slot) jeeps[slot % jeeps.length].setPose(p[4], p[5], p[6], p[7], p[8], p[9]);
 }
 function myPose() {
@@ -1093,10 +1188,12 @@ const r2 = (v) => Math.round(v * 100) / 100;
 // everything a friend needs to see the host's range
 function syncMsg() {
   return { t: 'sync', range: snapshotRange(devices, craters, true), eco: eco.toJSON(), time: timeIndex,
-    armed: devices.list.filter(d => d.pending && !d.fired).map(d => d.id), fleet: fleet.snapshot(), wind: { ...windState }, flight: nextFlight };
+    armed: devices.list.filter(d => d.pending && !d.fired).map(d => d.id), fleet: fleet.snapshot(), wind: { ...windState }, flight: nextFlight, fuse: { ...fuseById } };
 }
 function applySync(m) {
   clearRange(true);
+  Object.keys(fuseById).forEach(k => delete fuseById[k]);
+  for (const [k, v] of Object.entries(m.fuse || {})) if (typeof v === 'boolean') fuseById[k] = v;
   useEconomy(m.eco);
   ui.refreshEconomy();
   const made = rebuildRange(devices, craters, m.range || {});
@@ -1160,6 +1257,9 @@ function onHostMsg(slot, m) {
     case 'fire': fireCurrent(Number.isInteger(m.g) && m.g >= 0 && m.g < devices.groups.length ? m.g : 0, m.last, slot); break;
     case 'fireat': { const d = devices.byId(m.id); if (d && !d.fired) fireAt(d, slot); break; }
     case 'clear': clearRange(); hostSend({ t: 'clear' }); break;
+    case 'ground': resetGround(); hostSend({ t: 'ground' }); break;
+    case 'fuse': { const it = itemById(m.id); if (it && it.kind === 'rocket') setFuse(it.id, !!m.air); break; }
+    case 'deploy': deployRack(m.items, m.x, m.z, m.yaw, m.g, slot); break;
     case 'time': if (Number.isInteger(m.i)) setTimeIndex(m.i); break;
     case 'buy': case 'sell': { const it = itemById(m.item); if (it) trade(m.t, it, Math.max(1, Math.min(50, m.n | 0)), slot); break; }
     case 'unlock': unlockTier(slot); break;
@@ -1186,12 +1286,22 @@ function onClientMsg(m) {
       d.fired = true;
       break;
     }
-    case 'act': { const d = devices.byId(m.id); if (d) activate(d); break; }
+    case 'act': { const d = devices.byId(m.id); if (d) activate(d, Number.isFinite(m.hob) ? m.hob : 0); break; }
+    case 'tsar': { const d = devices.byId(m.id); if (d) tsarCountdown(d); break; }
+    case 'tsarEnd': tsarFinish(!!m.over); break;
+    case 'tsarAbort': tsarAbort(); break;
+    case 'ground': resetGround(); break;
+    case 'fuses': {
+      Object.keys(fuseById).forEach(k => delete fuseById[k]);
+      for (const [k, v] of Object.entries(m.f || {})) if (typeof v === 'boolean') fuseById[k] = v;
+      applyFuses();
+      break;
+    }
     case 'rail': { const d = devices.byId(m.id); if (d && !d.fired) railBlast(d); break; }
     case 'armed': for (const id of m.ids || []) { const d = devices.byId(id); if (d) d.pending = true; } break;
     case 'groups': devices.setGroups(m.g || []); break;
     case 'eco': eco.load(m.s); ui.refreshEconomy(); break;
-    case 'clear': clearRange(true, true); ui.log('RANGE CLEARED', 'ok'); break;
+    case 'clear': clearRange(true, true); ui.log('FULL RESET · THE RANGE IS AS NEW', 'ok'); break;
     case 'fly': if (!fleet.byId(m.id)) fleet.start(m); break;
     case 'drop': { const d = fleet.byId(m.id); if (d && !d.dropped) { d.dropped = true; fleet.hideCargo(d); } break; }
     case 'wind': setWind(m, true); break;
@@ -1220,6 +1330,8 @@ net.onPlayers = (list) => {
 };
 net.onStatus = (t) => setNetStatus(t);
 net.onGone = () => {
+  tsarAbort();
+  base.restore();
   leaveRoom();
   crew.clear();
   remotePose.clear();
@@ -1353,13 +1465,273 @@ $id('netCopy').onclick = () => {
 $id('netGoneBtn').onclick = () => { $id('netGone').classList.add('hidden'); backToOwn(); renderOnline(); };
 renderOnline();
 
+// ---------- Bunker 1: the firing console, the ordnance computer, the rack and the crate (Build B) ----------
+// The console's buttons on the desk under the slit (x, z on the tilted plate, metres)
+const CONSOLE = [
+  { id: 'slow', label: 'SLOWER', x: -1.15, z: -0.05, color: 0x8f8f80 },
+  { id: 'pause', label: 'PAUSE', x: -0.81, z: -0.05, color: 0xe6e4dc },
+  { id: 'fast', label: 'FASTER', x: -0.47, z: -0.05, color: 0x8f8f80 },
+  { id: 'map', label: 'MAP', x: -0.13, z: -0.05, color: 0x3ec7ff },
+  { id: 'ground', label: 'CLEAR', x: 0.08, z: -0.05, color: 0xd8a21c },
+  { id: 'reset', label: 'RESET', x: 0.29, z: -0.05, color: 0xb3261e, hold: true },
+  { id: 'group', label: 'GROUP', x: 0.6, z: -0.05, color: 0xff7a1a },
+  { id: 'fuse', label: 'FUSE', x: 0.8, z: -0.05, color: 0x9be33a },
+  { id: 'fire', label: 'FIRE', x: 1.08, z: -0.05, r: 0.07, color: 0xe53a24, big: true },
+];
+const ROCKET_COLORS = { rmodel: '#e6e4dc', rhobby: '#ff7a1a', rtac: '#d8a21c', rheavy: '#b3261e', rbm: '#3ec7ff', rnuke: '#ffd23a' };
+const HOLD_S = 1.2;
+const bunker = new Bunker(scene, CONSOLE);
+const BUNKER_C = new THREE.Vector3(0, 1.4, 0);
+let station = null;       // 'pc' | 'rack': the camera is at a station, the cursor is free
+let cAim = null;          // the bunker control under the crosshair
+let holdT = 0;            // how long FULL RESET has been held
+let deploy = null;        // rockets picked from the rack, waiting for a spot on the map
+let osOn = false;
+const timeText = () => timeScale === 0 ? 'PAUSED' : '×' + (timeScale >= 1 ? Math.round(timeScale) : timeScale);
+
+function crateText() {
+  if (eco.sandbox) return 'SANDBOX · EVERYTHING IS ON HAND';
+  const parts = Object.entries(eco.stock).filter(([, n]) => n > 0).map(([id, n]) => `${n}× ${(itemById(id)?.name || id).toUpperCase()}`);
+  return parts.length ? 'SUPPLY CRATE · ' + parts.join(' · ') : 'SUPPLY CRATE EMPTY · BUY AT THE ORDNANCE COMPUTER';
+}
+// what a control does, for the label under the crosshair: [title, detail html]
+function controlInfo(t) {
+  const g = devices.groups[devices.current];
+  switch (t.id) {
+    case 'slow': return ['TIME · SLOWER', `now ${timeText()} · <kbd>,</kbd>`];
+    case 'pause': return [timeScale === 0 ? 'TIME · RUN' : 'TIME · PAUSE', `now ${timeText()} · <kbd>P</kbd>`];
+    case 'fast': return ['TIME · FASTER', `now ${timeText()} · <kbd>.</kbd>`];
+    case 'map': return ['TACTICAL MAP', 'order devices out, see the rings · <kbd>M</kbd>'];
+    case 'ground': return ['RESET GROUND', 'craters, smoke and spent launchers go · devices stay · <kbd>X</kbd>'];
+    case 'reset': return ['FULL RESET', holdT > 0 ? `HOLD… ${Math.round(Math.min(1, holdT / HOLD_S) * 100)} %` : 'hold the button: everything goes, devices back to stock'];
+    case 'group': return [`LINK GROUP ${g.name}`, `${g.slots.length}/10 devices · click for the next group · <kbd>N</kbd>`];
+    case 'fuse': return selected.kind === 'rocket'
+      ? [`FUSE · ${selected.name.toUpperCase()}`, hobOf(selected) ? `airburst at ${P.fmtDist(hobOf(selected))} · click for impact · <kbd>T</kbd>` : 'impact, makes a crater · click for airburst · <kbd>T</kbd>']
+      : ['FUSE', 'select a rocket first'];
+    case 'fire': return [`FIRE · GROUP ${g.name}`, g.slots.length ? `${g.slots.length} device${g.slots.length > 1 ? 's' : ''} in the chain · <kbd>Space</kbd>` : 'the last device placed · <kbd>Space</kbd>'];
+    case 'pc': return ['ORDNANCE COMPUTER', 'click to log in · buy devices, they come to the crate'];
+    case 'rack': { const n = bunker.rackCount(); return ['ROCKET RACK', n ? `${n} rocket${n > 1 ? 's' : ''} · click to pick and deploy` : 'empty · buy rockets at the computer']; }
+    case 'crate': return ['SUPPLY CRATE', crateText().replace(/^SUPPLY CRATE( · )?/, '') || 'empty'];
+    case 'monitor': return ['OBSERVER MONITOR', 'the last blast as measured here · click or <kbd>F1</kbd> for the full readout'];
+  }
+  return ['', ''];
+}
+function useControl(t) {
+  audio.start();
+  audio.ui('click');
+  bunker.press(t);
+  switch (t.id) {
+    case 'slow': setTimeIndex(Math.max(1, timeIndex - 1)); break;
+    case 'pause': setTimeIndex(timeScale === 0 ? TIME_SCALES.indexOf(1) : 0); break;
+    case 'fast': setTimeIndex(timeIndex + 1); break;
+    case 'map': openMap(); break;
+    case 'ground': requestGround(); break;
+    case 'reset': t.held = true; holdT = 1e-4; break;
+    case 'group': devices.setCurrent((devices.current + 1) % devices.groups.length); setTool('det'); break;
+    case 'fuse': toggleFuse(); break;
+    case 'fire': fireCurrent(); break;
+    case 'pc': enterPC(); break;
+    case 'rack': enterRack(); break;
+    case 'crate': bunker.openCrate(4); ui.log(crateText(), 'ok'); break;
+    case 'monitor': document.body.classList.toggle('details'); break;
+  }
+}
+function stopHold() { holdT = 0; const b = bunker.buttons.get('reset'); if (b) b.held = false; }
+
+// every frame: the console's lamps and labels, the rack, the crate, the screens (4 times a second, nearby)
+let bunkerT = 0, rackKey = '';
+function bunkerTick(dt) {
+  bunker.update(dt, realTime);
+  if (holdT > 0) {
+    if (!cAim || cAim.id !== 'reset') stopHold();
+    else if ((holdT += dt) >= HOLD_S) { stopHold(); requestClear(); }
+  }
+  if (osOn && !$id('osBody').querySelector('.modal:not(.hidden)')) powerOff();
+  if ((bunkerT += dt) < 0.25 || camera.position.distanceToSquared(BUNKER_C) > 900) return;
+  bunkerT = 0;
+  const g = devices.groups[devices.current];
+  const live = devices.list.filter(d => !d.fired).length;
+  bunker.setSub('pause', timeText());
+  bunker.setSub('group', `${g.name} · ${g.slots.length}`);
+  bunker.setSub('fuse', selected.kind === 'rocket' ? (hobOf(selected) ? 'AIR' : 'IMPACT') : '—');
+  bunker.setSub('fire', live ? 'ARMED' : 'SAFE');
+  bunker.setLit('fire', live > 0, true);
+  bunker.setLit('pause', timeScale === 0, true);
+  bunker.setLit('group', g.slots.length > 0);
+  bunker.setLit('fuse', selected.kind === 'rocket' && hobOf(selected) > 0);
+  // the rack: the rockets in stock (two of each when they are free)
+  const list = ALL_ITEMS.filter(i => i.kind === 'rocket' && eco.unlocked(i)).map(item => { const n = eco.stockOf(item); return { item, n: n === Infinity ? 2 : n }; }).filter(o => o.n > 0);
+  const key = list.map(o => o.item.id + o.n).join();
+  if (key !== rackKey) { rackKey = key; bunker.setRack(list, (it) => ROCKET_COLORS[it.id] || '#b3261e'); }
+  let n = 0;
+  for (const v of Object.values(eco.stock)) n += v;
+  bunker.setCrate(n);
+  bunker.drawPC(eco.sandbox ? 'SANDBOX · EVERYTHING FREE' : 'BANK ' + fmtMoney(eco.money), realTime);
+  const tx = (id) => $id(id)?.textContent || '—';
+  bunker.drawMonitor('OBSERVER · BUNKER 1', tx('rangeState'), [
+    ['Observer', tx('obsStatusText')],
+    ['Distance to ground zero', tx('iDist')],
+    ['Peak overpressure', tx('iPs')],
+    ['Shock arrival', tx('iArr')],
+    ['Fireball', tx('iFb')],
+    ['Cloud height', tx('iCloud')],
+    ['Crater', tx('iCrater')],
+  ], `GROUP ${g.name} ${g.slots.length}/10 · ${live} ON THE RANGE · TIME ${timeText()} · F1 FULL READOUT`);
+}
+
+// a station: the camera moves to it and the cursor is free
+function enterStation(name) {
+  station = name;
+  keys.clear();
+  stopHold();
+  if (isLocked()) document.exitPointerLock();
+  bunker.zoomTo(name);
+  document.body.classList.add('at-station');
+}
+function leaveStation() {
+  station = null;
+  bunker.zoomOut();
+  document.body.classList.remove('at-station');
+  canvas.requestPointerLock?.();
+}
+// the ordnance computer: zoom in, then RANGE-OS opens with the store; POWER OFF zooms back out
+const OS_APPS = { shop: 'ORDNANCE STORE', saves: 'RANGE LOGS', online: 'RADIO', settings: 'SYSTEM' };
+function enterPC() {
+  enterStation('pc');
+  setTimeout(() => { if (station === 'pc') openOS('shop'); }, 480);
+}
+function openOS(app) {
+  osOn = true;
+  $id('os').classList.remove('hidden');
+  osApp(app);
+}
+function osApp(app) {
+  const el = $id(app);
+  if (!el) return;
+  el.classList.add('hidden', 'in-os');
+  $id('osBody').appendChild(el);
+  $id('osTitle').textContent = OS_APPS[app] || app.toUpperCase();
+  document.querySelectorAll('#os .os-icon').forEach(b => b.classList.toggle('on', b.dataset.app === app));
+  if (app === 'shop') ui.openShop();
+  else if (app === 'saves') { if (ui.openModal('saves', true)) ui.renderSaves(); }
+  else if (app === 'online') { ui.openModal('online', true); renderOnline(); }
+  else if (app === 'settings') { if (ui.openModal('settings', true)) ui.renderSettings(); }
+}
+function powerOff() {
+  if (!osOn) return;
+  osOn = false;
+  for (const el of [...$id('osBody').children]) { el.classList.remove('in-os'); el.classList.add('hidden'); document.body.appendChild(el); }
+  $id('os').classList.add('hidden');
+  audio.ui('click');
+  if (station === 'pc') leaveStation();
+}
+document.querySelectorAll('#os .os-icon').forEach(b => { b.onclick = () => osApp(b.dataset.app); });
+$id('osPower').onclick = powerOff;
+
+// the rack: drag a box over rockets (Shift adds), DEPLOY opens the map, a click there puts them down
+function enterRack() {
+  bunker.clearSelection();
+  enterStation('rack');
+  $id('rackUI').classList.remove('hidden');
+  rackInfo();
+}
+function leaveRack() {
+  $id('rackUI').classList.add('hidden');
+  bunker.clearSelection();
+  leaveStation();
+}
+function rackInfo() {
+  const sel = bunker.selected();
+  const by = new Map();
+  for (const it of sel) by.set(it.name, (by.get(it.name) || 0) + 1);
+  $id('rackSel').textContent = sel.length ? [...by].map(([n, k]) => `${k}× ${n.toUpperCase()}`).join(' · ') : bunker.rackCount() ? 'NOTHING SELECTED' : 'THE RACK IS EMPTY · BUY ROCKETS AT THE COMPUTER';
+  $id('rackDeploy').disabled = !sel.length;
+}
+function deployFromRack() {
+  const items = bunker.selected();
+  if (!items.length) { audio.ui('deny'); return; }
+  $id('rackUI').classList.add('hidden');
+  bunker.clearSelection();
+  station = null;
+  bunker.zoomOut();
+  document.body.classList.remove('at-station');
+  select(items[0]);
+  openMap();
+  deploy = { ids: items.map(i => i.id) };
+  $id('tmDeploy').textContent = `DEPLOY ${items.length} ROCKET${items.length > 1 ? 'S' : ''} · CLICK WHERE THEY GO · ESC CANCELS`;
+  $id('tmDeploy').classList.remove('hidden');
+}
+function requestDeploy(x, z, yaw) {
+  const d = deploy;
+  closeMap();
+  if (!d) return;
+  const items = d.ids.map(id => ({ id, elev: elevOf(itemById(id)) }));
+  setTool('det');
+  audio.ui('radio');
+  if (isClient()) { send({ t: 'deploy', items, x, z, yaw, g: devices.current }); return; }
+  deployRack(items, x, z, yaw, devices.current, net.slot);
+}
+// the host: the rockets go down side by side across the heading, linked into the group, ready to fire
+function deployRack(items, x, z, yaw, g, by) {
+  if (!Array.isArray(items) || !items.length || ![x, z, yaw].every(Number.isFinite)) return;
+  if (Math.hypot(x, z) > WORLD_R * 0.6) { tell(by, 'OUTSIDE THE RANGE', 'bad', true); return; }
+  if (!Number.isInteger(g) || g < 0 || g >= devices.groups.length) g = 0;
+  const n = Math.min(items.length, 16);
+  const sx = Math.cos(yaw), sz = -Math.sin(yaw);
+  let ok = 0, err = '';
+  for (let k = 0; k < n; k++) {
+    const it = itemById(items[k]?.id);
+    if (!it || it.kind !== 'rocket') continue;
+    const off = (k - (n - 1) / 2) * 6;
+    const px = x + sx * off, pz = z + sz * off;
+    if (noBuild(px, pz)) { err = NO_GO; continue; }
+    const elev = Math.max(10, Math.min(90, Number.isFinite(items[k].elev) ? items[k].elev : elevOf(it)));
+    const r = placeDevice(it, new THREE.Vector3(px, groundHeight(px, pz), pz), yaw, elev, by);
+    if (r.error) { err = r.error; continue; }
+    if (by === net.slot) placedByMe(r.dev, r.bought);
+    devices.link(r.dev, g);
+    ok++;
+  }
+  if (ok) tell(by, `DEPLOYED ${ok} ROCKET${ok > 1 ? 'S' : ''} · IN THE DETONATOR · GROUP ${devices.groups[g].name} · FIRE WHEN READY${err ? ' · ' + err : ''}`, 'ok');
+  else tell(by, err || 'NOTHING DEPLOYED', 'bad', true);
+}
+{
+  const ui2 = $id('rackUI'), boxEl = $id('rackBox');
+  let drag = null;
+  ui2.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    drag = { x: e.clientX, y: e.clientY, add: e.shiftKey };
+    boxEl.style.cssText = `left:${e.clientX}px;top:${e.clientY}px;width:0;height:0`;
+    boxEl.classList.remove('hidden');
+  });
+  addEventListener('mousemove', (e) => {
+    if (!drag) return;
+    boxEl.style.left = Math.min(drag.x, e.clientX) + 'px'; boxEl.style.top = Math.min(drag.y, e.clientY) + 'px';
+    boxEl.style.width = Math.abs(e.clientX - drag.x) + 'px'; boxEl.style.height = Math.abs(e.clientY - drag.y) + 'px';
+  });
+  addEventListener('mouseup', (e) => {
+    if (!drag) return;
+    bunker.boxSelect(camera, innerWidth, innerHeight, drag.x, drag.y, e.clientX, e.clientY, drag.add || e.shiftKey);
+    drag = null;
+    boxEl.classList.add('hidden');
+    audio.ui('click');
+    rackInfo();
+  });
+  $id('rackDeploy').onclick = deployFromRack;
+  $id('rackAll').onclick = () => { for (const s of bunker.slots) if (s.item) s.sel = true; bunker.paintRack(); rackInfo(); };
+  $id('rackBack').onclick = leaveRack;
+}
+
 // ---------- input ----------
 const isLocked = () => document.pointerLockElement === canvas;
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-canvas.addEventListener('click', () => { if (!isLocked() && booted && !anyModal()) canvas.requestPointerLock?.(); });
+canvas.addEventListener('click', () => { if (!isLocked() && booted && !anyModal() && !station && !osOn) canvas.requestPointerLock?.(); });
+addEventListener('mouseup', (e) => { if (e.button === 0) stopHold(); });
 document.addEventListener('pointerlockchange', () => { ui.setLocked(isLocked()); ui.setLockHint(!isLocked()); });
 document.addEventListener('mousedown', e => {
-  if (!isLocked() || body.dead) return;
+  if (!isLocked() || body.dead || tsar.on) return;
+  // a bunker control under the crosshair takes the click
+  if (cAim) { if (e.button === 0) useControl(cAim); return; }
   if (e.button === 0) {
     if (tool === 'place') {
       const p = crosshairGround();
@@ -1380,7 +1752,7 @@ document.addEventListener('mousedown', e => {
   }
 });
 addEventListener('mousemove', e => {
-  if (!isLocked()) return;
+  if (!isLocked() || tsar.on) return;
   const k = 0.0022 * settings.sensitivity;
   cam.yaw -= e.movementX * k;
   cam.pitch = Math.max(-1.52, Math.min(1.52, cam.pitch - e.movementY * k * (settings.invertY ? -1 : 1)));
@@ -1394,6 +1766,19 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); if (!e.repeat && booted) saveNow(true); return; }
   if (e.target.closest && e.target.closest('input, select')) return;
   if (!booted) return;
+  // the Tsar ending takes every key: Space / Escape skip to the final report
+  if (tsar.on) { if ((e.code === 'Space' || e.code === 'Escape') && !e.repeat) { e.preventDefault(); tsarSkip(); } return; }
+  // F1: the full readout and every key (the screen is kept compact without it)
+  if (e.code === 'F1') { e.preventDefault(); if (!e.repeat) document.body.classList.toggle('details'); return; }
+  // at a station only its own keys work
+  if (osOn) { if (e.code === 'Escape') { e.preventDefault(); powerOff(); } return; }
+  if (station === 'rack') {
+    if (e.code === 'Escape') leaveRack();
+    else if ((e.code === 'Enter' || e.code === 'KeyE') && !e.repeat) deployFromRack();
+    else if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $id('rackAll').click(); }
+    return;
+  }
+  if (station) return;
   if (!$id('netGone').classList.contains('hidden')) return; // the host left: only its button goes on
   // the tactical map takes its own keys; a few range keys still work over it
   if (tmap.isOpen() && !anyModal()) {
@@ -1406,7 +1791,7 @@ addEventListener('keydown', e => {
       case 'Period': setTimeIndex(timeIndex + 1); break;
       case 'Slash': setTimeIndex(TIME_SCALES.indexOf(1)); break;
       case 'KeyN': { const g = devices.nextFreeGroup(); ui.log(`GROUP ${g.name} SELECTED`, 'ok'); break; }
-      case 'KeyX': case 'Backspace': requestClear(); break;
+      case 'KeyX': case 'Backspace': if (e.shiftKey) fullResetKey(); else requestGround(); break;
     }
     return;
   }
@@ -1443,7 +1828,8 @@ addEventListener('keydown', e => {
       ui.log(followOn ? (follow ? 'FOLLOWING THE ROCKET · G BACK TO YOUR EYES' : 'WILL FOLLOW THE NEXT ROCKET') : 'FOLLOW CAMERA OFF', 'ok');
       break;
     case 'KeyR': placeAhead(); break;
-    case 'KeyX': case 'Backspace': requestClear(); break;
+    case 'KeyT': toggleFuse(); break;
+    case 'KeyX': case 'Backspace': if (e.shiftKey) fullResetKey(); else requestGround(); break;
     case 'KeyP': setTimeIndex(timeScale === 0 ? TIME_SCALES.indexOf(1) : 0); break;
     case 'Comma': setTimeIndex(Math.max(1, timeIndex - 1)); break;
     case 'Period': setTimeIndex(timeIndex + 1); break;
@@ -1470,6 +1856,7 @@ function interact() {
     j.speed = 0;
     return;
   }
+  if (cAim) { if (cAim.id === 'reset') ui.log('HOLD THE MOUSE BUTTON ON FULL RESET', 'bad'); else useControl(cAim); return; }
   if (nearCounter(body.pos)) { tryShop(); return; }
   if (j.pos.distanceTo(body.pos) < 3.6) { body.driving = true; cam.pitch = Math.min(cam.pitch, 0.1); ui.log('JEEP · W/S DRIVE · A/D STEER · SHIFT BOOST · E GET OUT', 'ok'); return; }
 }
@@ -1477,6 +1864,7 @@ function interact() {
 function interactHint() {
   if (body.dead || camMode !== 'body') return '';
   if (body.driving) return Math.abs(myJeep().speed) < 6 ? 'GET OUT' : '';
+  if (cAim || station) return '';
   if (nearCounter(body.pos)) return 'QUARTERMASTER · BUY AND CLEAR TIERS';
   if (myJeep().pos.distanceTo(body.pos) < 3.6) return 'DRIVE YOUR JEEP';
   for (const j of jeeps) if (j !== myJeep() && j.pos.distanceTo(body.pos) < 3.6) return '';
@@ -1590,9 +1978,25 @@ function applyCamera(realT) {
     if (k <= 0) { shakes.splice(i, 1); continue; }
     A += s.amp * k * k;
   }
-  A = Math.min(A, 1.6);
+  A = Math.min(A, 2);
   const yo = noise1(realT * 22, 1) * A * 0.035, po = noise1(realT * 25, 7) * A * 0.03, ro = noise1(realT * 18, 13) * A * 0.02;
   camera.rotation.set(cam.pitch + po, cam.yaw + yo, ro, 'YXZ');
+  // the lens punch: the view jumps a few percent tighter and eases back
+  if (punch > 0.001 || camera.fov !== settings.fov) {
+    punch *= Math.exp(-5 * dtLast);
+    if (punch < 0.001) punch = 0;
+    camera.fov = settings.fov * (1 - 0.06 * punch);
+    camera.updateProjectionMatrix();
+  }
+}
+
+// Build D: the fire light on the smoke (the strongest few fires near anything)
+const _fires = [];
+function updateFires() {
+  _fires.length = 0;
+  if (sys.fx >= 1) for (const e of active) if (e.fire) _fires.push(e.fire);
+  if (_fires.length > 1) _fires.sort((a, b) => b.w - a.w);
+  smoke.setFires(_fires);
 }
 
 function updateShocks() {
@@ -1640,11 +2044,26 @@ function updateExposure(dtReal) {
   const f = Math.min(0.95, Math.max(0, Math.log10(Math.max(direct, 1) / 2e5) / 2.2)) * settings.flash;
   flashLevel = f > flashLevel ? f : flashLevel + (f - flashLevel) * Math.min(1, 1.6 * dtReal);
   document.getElementById('flash').style.opacity = flashLevel.toFixed(3);
+  // Build D: the glow blooms harder for a moment after a bright flash
+  bloom.strength = settings.bloomStrength * (1 + 1.4 * Math.min(1, flashLevel * 1.5 + Math.min(0.5, direct / 4e6)));
 }
 
 // crosshair labels, danger rings and the predicted path for whatever is in focus
 let etaKey = '', etaText = '';
 function updateAim() {
+  // in the bunker the crosshair can rest on a control (it then shows what the control does)
+  cAim = (!station && !osOn && camMode === 'body' && !body.driving && !body.dead && !follow && inBunker(body.pos) && isLocked())
+    ? bunker.aim(camera.position, viewDir()) : null;
+  if (!cAim) bunker.aimed = null;
+  if (cAim || station) {
+    aimed = null;
+    ghost.visible = false;
+    world.shared.uMarkerOn.value = 0;
+    showTrajectory(null);
+    if (cAim) { const [a, b] = controlInfo(cAim); ui.setAim(a, b, true); }
+    else ui.setAim('', '', false);
+    return;
+  }
   aimed = devices.aim(camera.position, viewDir());
   devices.update(realTime, aimed);
   const g = devices.groups[devices.current];
@@ -1808,7 +2227,7 @@ function updateDanger(dtReal) {
   dangerT += dtReal; alarmT -= dtReal;
   if (dangerT < 0.15) return;
   dangerT = 0;
-  if (!booted || body.dead) { ui.setDanger(null); return; }
+  if (!booted || body.dead || tsar.on) { ui.setDanger(null); return; }
   const eye = eyePos(_dp);
   const sheltered = !body.driving && inBunker(body.pos);
   let best = null;
@@ -1873,9 +2292,192 @@ function updateEngines() {
 // the E prompt under the crosshair
 let promptText = '';
 function updatePrompt() {
-  const t = booted && !tmap.isOpen() && !anyModal() ? interactHint() : '';
+  const t = booted && !tsar.on && !tmap.isOpen() && !anyModal() ? interactHint() : '';
   if (t !== promptText) { promptText = t; ui.setPrompt(t); }
 }
+
+// ---------- the bunker marker ----------
+// out on the range a small tag shows where the bunker is (at the screen edge when it is behind you)
+const bunkerTagEl = $id('bunkerTag'), bunkerDistEl = $id('bunkerDist');
+const _bt = new THREE.Vector3();
+let bunkerTagOn = null;
+function updateBunkerTag() {
+  const d = Math.hypot(camera.position.x, camera.position.z);
+  const show = booted && !tsar.on && !station && !tmap.isOpen() && !body.dead && d > 25;
+  if (show !== bunkerTagOn) { bunkerTagOn = show; bunkerTagEl.classList.toggle('hidden', !show); }
+  if (!show) return;
+  _bt.set(0, 4.2, 0).project(camera);
+  const behind = _bt.z > 1;
+  let x = _bt.x, y = _bt.y;
+  if (behind) { x = -x; y = -y; }
+  const edge = behind || Math.abs(x) > 0.94 || Math.abs(y) > 0.9;
+  if (edge) { const k = Math.max(Math.abs(x) / 0.94, Math.abs(y) / 0.9, 1e-6); x /= k; y /= k; if (behind) y = Math.min(y, -0.6); }
+  bunkerTagEl.style.left = ((x + 1) / 2 * innerWidth).toFixed(1) + 'px';
+  bunkerTagEl.style.top = ((1 - y) / 2 * innerHeight + (edge ? 18 : 0)).toFixed(1) + 'px';
+  bunkerTagEl.classList.toggle('edge', edge);
+  bunkerDistEl.textContent = P.fmtDist(d);
+}
+
+// ---------- Build C: the Tsar Bomba ending ----------
+// Countdown (10 s, siren), the flash from far away, the shock front reaching the base (time is steered
+// so it arrives in about 12 s, the buildings fall), the cloud from 100 km at fast-forward, then the
+// final report. Nobody dies in it; Space skips; the host decides: rebuild the base or start over.
+const TSAR_ID = 'n50mt';
+const tsar = { on: false, phase: '', t: 0, dev: null, e: null, gz: new THREE.Vector3(), u: new THREE.Vector3(), side: new THREE.Vector3(), dBase: 0, fell: 0, sirenT: 0, hit: false };
+const tsEl = { root: $id('tsar'), count: $id('tsCount'), num: $id('tsNum'), cap: $id('tsCaption'), skip: $id('tsSkip'), end: $id('tsEnd'),
+  line: $id('tsLine'), stats: $id('tsStats'), btns: $id('tsBtns'), wait: $id('tsWait'), title: document.querySelector('#tsEnd h1') };
+function tsarShow() {
+  tsar.on = true;
+  keys.clear(); stopHold();
+  follow = null; followOn = false;
+  if (osOn) powerOff();
+  if (station === 'rack') leaveRack(); else if (station) leaveStation();
+  closeMap();
+  tsEl.root.classList.remove('hidden');
+  tsEl.end.classList.add('hidden');
+  tsEl.skip.classList.remove('hidden');
+  ui.setDanger(null);
+}
+function tsarCountdown(dev) {
+  tsarShow();
+  Object.assign(tsar, { phase: 'count', t: 0, dev, e: null, fell: 0, sirenT: 0, hit: false });
+  tsar.gz.copy(dev.pos);
+  tsEl.count.classList.remove('hidden');
+  tsEl.cap.innerHTML = '';
+  if (!isClient()) { hostSend({ t: 'tsar', id: dev.id }); sayAll('TSAR BOMBA ARMED · 10 SECONDS', 'bad'); }
+}
+// the blast is in (host: the countdown ended; a friend: the host's 'act' arrived)
+function tsarBlast(e) {
+  e.deathDone = true; e.jeepDone = true;   // the ending kills nobody
+  if (!tsar.on) tsarShow();
+  Object.assign(tsar, { phase: 'flash', t: 0, e });
+  tsar.gz.copy(e.pos);
+  const dx = -e.pos.x, dz = -e.pos.z;
+  tsar.dBase = Math.hypot(dx, dz);
+  tsar.u.set(dx, 0, dz).divideScalar(tsar.dBase || 1);     // from ground zero toward the base
+  if (tsar.dBase < 1) tsar.u.set(0, 0, 1);
+  tsar.side.set(-tsar.u.z, 0, tsar.u.x);
+  tsar.hit = tsar.dBase < e.B.redR * 1.5;
+  tsEl.count.classList.add('hidden');
+  timeScale = 1;
+  tsarCaption('T+0', `AN602 · ${P.fmtYield(e.item.yieldKg)} · FIREBALL ${P.fmtDist(e.B.fbRmax * 2)} ACROSS`);
+}
+function tsarCaption(big, text) { tsEl.cap.innerHTML = `<b>${big}</b>${text}`; }
+function tsarCam(pos, look) {
+  camera.position.copy(pos);
+  const gy = groundHeight(pos.x, pos.z) + 2;
+  if (camera.position.y < gy) camera.position.y = gy;
+  lookAt(look);
+}
+const _tp = new THREE.Vector3(), _tl = new THREE.Vector3();
+function tsarTick(dt) {
+  const T = tsar, e = T.e;
+  T.t += dt;
+  if (T.phase === 'count') {
+    // gone (the range was cleared) before it went off
+    if (!devices.list.includes(T.dev) || T.dev.fired && !e) { if (!isClient()) { tsarAbort(); hostSend({ t: 'tsarAbort' }); } return; }
+    const left = Math.max(0, 10 - T.t);
+    tsEl.num.textContent = Math.ceil(left);
+    if ((T.sirenT -= dt) <= 0) { audio.siren(2.4); T.sirenT = 2.5; }
+    const a = T.t * 0.12, r = 26 - T.t * 1.2;
+    tsarCam(_tp.copy(T.gz).add(_tl.set(Math.cos(a) * r, 5 + T.t * 0.4, Math.sin(a) * r)), _tl.copy(T.gz).setY(T.gz.y + 1.6));
+    if (left <= 0 && !isClient() && !T.dev.fired) activate(T.dev);
+    return;
+  }
+  if (!e) return;
+  const B = e.B;
+  if (T.phase === 'flash') {
+    // from far off to the side: the fireball swells over the horizon
+    const D = Math.min(60000, Math.max(4000, B.fbRmax * 8));
+    tsarCam(_tp.copy(T.gz).addScaledVector(T.side, D).addScaledVector(T.u, D * 0.35).setY(T.gz.y + 40), _tl.copy(T.gz).setY(T.gz.y + B.fbRmax * 0.7));
+    if (T.t > 4.5) { T.phase = 'shock'; T.t = 0; }
+    return;
+  }
+  if (T.phase === 'shock') {
+    // behind the base, looking toward ground zero: the front comes in over the buildings
+    tsarCam(_tp.copy(T.u).multiplyScalar(110).setY(20), _tl.copy(T.u).multiplyScalar(-60).setY(9));
+    const arrive = e.t0 + P.observerReport(B, Math.max(1, T.dBase - 120)).tArr - gameTime;
+    timeScale = arrive > 0 ? Math.max(1, Math.min(400, arrive / Math.max(0.5, 11 - T.t))) : 1;
+    const secs = Math.max(0, gameTime - e.t0);
+    tsarCaption(`T+${secs < 120 ? Math.round(secs) + ' s' : (secs / 60).toFixed(1) + ' min'}`, arrive > 0
+      ? `THE SHOCK FRONT · ${P.fmtDist(Math.max(0, T.dBase - (e.shockR || 0)))} TO THE BASE`
+      : T.hit ? 'THE SHOCK FRONT REACHES THE BASE' : 'THE SHOCK FRONT PASSES · THE BASE HOLDS');
+    if (T.hit && e.shockR != null) base.collapse(T.gz.x, T.gz.z, e.shockR, (b) => {
+      T.fell++;
+      for (let k = 0; k < 4; k++) {
+        const s = 5 + Math.random() * 8;
+        smoke.spawn({ x: b.x + (Math.random() - 0.5) * 8, y: s * 0.4, z: b.z + (Math.random() - 0.5) * 8, vx: T.u.x * 6, vy: 1.5, vz: T.u.z * 6,
+          size: s, grow: 1.2, life: 50, alpha: 0.6, r: 0.62, g: 0.55, b: 0.45, drag: 0.5, buoy: 0.1 });
+      }
+    });
+    if (arrive <= 0 && (T.holdT = (T.holdT || 0) + dt) > 6) { T.phase = 'cloud'; T.t = 0; T.holdT = 0; }
+    return;
+  }
+  if (T.phase === 'cloud') {
+    // pull back to see the whole cloud, minutes passing in seconds
+    timeScale = 40;
+    const k = Math.min(1, T.t / 10), D = 30000 + 70000 * k;
+    tsarCam(_tp.copy(T.gz).addScaledVector(T.side, D).addScaledVector(T.u, -D * 0.2).setY(T.gz.y + 1500 + 5000 * k), _tl.copy(T.gz).setY(T.gz.y + Math.min(30000, D * 0.25)));
+    tsarCaption(`T+${((gameTime - e.t0) / 60).toFixed(0)} min`, 'THE CLOUD PUNCHES INTO THE STRATOSPHERE · SEEN FROM 100 KM');
+    if (T.t > 10) tsarReport();
+    return;
+  }
+  if (T.phase === 'end') {
+    // the report is up: the cloud view drifts slowly behind it
+    const D = 100000;
+    tsarCam(_tp.copy(T.gz).addScaledVector(T.side, D).addScaledVector(T.u, -D * 0.2 + T.t * 200).setY(T.gz.y + 6500), _tl.copy(T.gz).setY(T.gz.y + 25000));
+  }
+}
+function tsarSkip() {
+  const T = tsar;
+  if (T.phase === 'count') { if (!isClient() && T.dev && !T.dev.fired) { T.t = 10; } return; }
+  if (T.phase === 'end' || !T.e) return;
+  if (T.hit) base.collapse(T.gz.x, T.gz.z, 1e9);
+  tsarReport();
+}
+function tsarReport() {
+  const T = tsar, e = T.e;
+  T.phase = 'end'; T.t = 0;
+  applyTime(timeIndex);
+  tsEl.cap.innerHTML = '';
+  tsEl.skip.classList.add('hidden');
+  tsEl.end.classList.remove('hidden');
+  document.exitPointerLock?.();
+  tsEl.title.textContent = T.hit ? 'THE BASE IS GONE' : 'THE BASE HOLDS';
+  tsEl.line.textContent = T.hit
+    ? `${P.fmtYield(e.item.yieldKg)} at ${P.fmtDist(T.dBase)} from Bunker 1. Every building is down; the crews in the bunker walked out into the dust.`
+    : `${P.fmtYield(e.item.yieldKg)}, set off ${P.fmtDist(T.dBase)} away: far enough. The windows rattled, and that was all.`;
+  const s = eco?.stats || {};
+  const cell = (k, v) => `<div><small>${k}</small><b>${v}</b></div>`;
+  tsEl.stats.innerHTML = cell('EARNED', fmtMoney(s.earned || 0)) + cell('SPENT', fmtMoney(s.spent || 0)) + cell('BLASTS', s.blasts || 0)
+    + cell('BIGGEST', P.fmtYield(Math.max(s.biggest || 0, e.item.yieldKg))) + cell('DEVICES TESTED', eco?.ever?.size ?? 0) + cell('TIME ON RANGE', fmtPlayed(played));
+  tsEl.btns.classList.toggle('hidden', isClient());
+  tsEl.wait.classList.toggle('hidden', !isClient());
+}
+// the host's choice (friends get it as 'tsarEnd')
+function tsarChoose(over) {
+  if (isClient()) return;
+  if (over) { newRange(eco?.mode || 'career'); hostSend(syncMsg()); }
+  hostSend({ t: 'tsarEnd', over });
+  tsarFinish(over);
+}
+function tsarFinish(over) {
+  base.restore();
+  tsarAbort();
+  toSpawn();
+  setView('eyes');
+  camera.position.copy(eyePos());
+  ui.log(over ? 'A NEW RANGE · BUNKER 1 IS STANDING AGAIN' : 'THE BASE IS REBUILT · RANGE 7 IS OPEN AGAIN', 'ok');
+  canvas.requestPointerLock?.();
+}
+function tsarAbort() {
+  if (!tsar.on) return;
+  Object.assign(tsar, { on: false, phase: '', dev: null, e: null, holdT: 0 });
+  tsEl.root.classList.add('hidden');
+  applyTime(timeIndex);
+}
+$id('tsContinue').onclick = () => tsarChoose(false);
+$id('tsOver').onclick = () => tsarChoose(true);
 
 // ---------- loop ----------
 let dtLast = 0, realTime = 0, booted = false, lastFrameMs = performance.now();
@@ -1900,10 +2502,12 @@ function frame(now) {
   for (let i = active.length - 1; i >= 0; i--) if (active[i].done) active.splice(i, 1);
   if (!isClient()) sympathetic(); // online the host decides what sets off what
 
+  updateFires();
   smoke.update(dt, camera);
   debris.update(dt);
   sparks.update(dt);
   craters.update(dt);
+  devices.ageSpent(dt);
   world.update(dtReal, realTime);
 
   // Part 6: the aircraft (on game time), the base, the weather, the jeeps
@@ -1915,11 +2519,15 @@ function frame(now) {
   const mineJ = myJeep();
   for (const j of jeeps) if (j !== mineJ) j.updateRemote(dtReal);
 
-  moveCamera(dtReal);
-  checkDeath();
+  if (!tsar.on) moveCamera(dtReal);
+  if (!tsar.on) checkDeath();
   tickDead(dtReal);
+  if (tsar.on) tsarTick(dtReal);
   applyCamera(realTime);
+  if (!tsar.on) bunker.applyView(camera, dtReal);
+  updateBunkerTag();
   camera.updateMatrixWorld();
+  bunkerTick(dtReal);
   updateGhost();
   updateAim();
   updateShocks();
@@ -1935,26 +2543,35 @@ function frame(now) {
   updateEngines();
   if (booted) { tickSave(dtReal); flushReport(); netTick(dtReal); }
   crew.update(dtReal, camera);
+  crew.driver(net.slot || 0, body.driving && !body.dead ? myJeep() : null, dtReal);
   fpsN++; fpsT += dtReal;
   if (fpsT > 0.5) {
     ui.setFps(Math.round(fpsN / fpsT)); fpsN = 0; fpsT = 0;
     if (settings.showStats) {
       const i = renderer.info.render;
-      ui.setStats(`${i.calls} CALLS · ${(i.triangles / 1000).toFixed(0)}K TRIS · ${smoke.count ?? 0} SMOKE · ${Math.round(innerWidth * pixelRatio())}×${Math.round(innerHeight * pixelRatio())}`);
+      // two short lines (one long one squeezed the T+ clock into two lines at 1280 px)
+      ui.setStats(`${i.calls} CALLS · ${(i.triangles / 1000).toFixed(0)}K TRIS\n${smoke.count ?? 0} SMOKE · ${Math.round(innerWidth * pixelRatio())}×${Math.round(innerHeight * pixelRatio())}`);
     }
   }
 }
 
 // ---------- boot ----------
+// settings first (shadows, MSAA, tone mapping), so the compile below builds every shader once, in its final form
+applySettings();
 // compile every shader now (fireball, crater, debris colours), so the first blast does not stutter
 {
-  const warm = makeFireball(world, 0);
+  const warm = makeFireball(world, 0, sys.fx);
+  const unwarm = warmBlastFx(world);
   craters.add(P.makeBlast({ kind: 'he', yieldKg: 1 }), 0, -1e5);
+  // into the composer's target, like every frame (Part E: compiled for the screen, three built the
+  // tone-mapped sRGB variants the frames never use, and compiled every shader again on the first blast)
+  renderer.setRenderTarget(composer.readBuffer);
   renderer.compile(scene, camera);
-  scene.remove(warm); warm.material.dispose();
+  renderer.setRenderTarget(null);
+  scene.remove(warm);            // its material stays alive, so its program stays compiled (see warmBlastFx)
+  unwarm();
   craters.clear();
 }
-applySettings();
 select(selected);
 setTimeIndex(timeIndex);
 setSpeed(10);
@@ -2028,6 +2645,12 @@ function enter(after, lock = true) {
     if (!/^[A-Z]{5}$/.test(code)) { codeIn.focus(); $id('bootLoad').textContent = 'A ROOM CODE IS 5 LETTERS'; return; }
     enter(() => joinGame(code).then(ok => { if (!ok) { backToOwn(); openOnline(); } }));
   };
+  // host straight from the boot card: the newest range (or a new career) opens to friends
+  $id('bootHost').onclick = () => enter(() => {
+    if (!(saves.length && loadSave(saves[0].id))) newRange('career');
+    openOnline();
+    hostGame().then(() => renderOnline(), () => {});
+  }, false);
   const q = new URLSearchParams(location.search).get('join');
   if (q && /^[A-Za-z]{5}$/.test(q)) {
     codeIn.value = q.toUpperCase();
