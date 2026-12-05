@@ -9,8 +9,10 @@ export const SALVAGE = 0.5;          // a device wrecked by another blast withou
 export const GRANT_FLOOR = 300;      // emergency funding tops the bank up to this
 export const GRANT_COOLDOWN = 300;   // seconds of play between grants
 export const FRESH_AFTER = 3;        // test this many other devices and a repeated one pays as new again
-// × the device price: every test turns a profit, even watched from far away (v1.2: was 1.3, then 0.8 to 0.4)
-export const repeatFactor = (n) => n < 1 ? 1.8 : Math.max(1.15, 1.6 - 0.15 * n);
+// × the device price. v1.3 (the user): a fresh test never loses money, even watched from far away; the same
+// device again and again does: 1.8× fresh, 1.2× the second time, then 0.85× and 0.6× (a loss) until three other
+// devices have been tested. The shop warns when the next test of a device would lose money.
+export const repeatFactor = (n) => n < 1 ? 1.8 : n === 1 ? 1.2 : n === 2 ? 0.85 : 0.6;
 
 // need: tests of devices from the tier below. fee: the clearance fee.
 export const TIERS = [
@@ -175,7 +177,7 @@ export class Economy {
     const lines = [];
     const add = (label, f, cls) => lines.push({ label, amount: Math.round(base * f), cls });
     // fresh data pays more; the same test again and again pays a little less than the device cost
-    // a fresh test pays 1.8× the device's price; repeats pay 1.45×, 1.3×, then 1.15× until three
+    // a fresh test pays 1.8× the device's price; repeats pay 1.2×, 0.85×, then 0.6× until three
     // other devices have been tested since (then it counts as fresh again)
     add(n < 1 ? 'TEST DATA' : `TEST DATA · REPEAT ×${n + 1}`, repeatFactor(n));
     if (!this.ever.has(it.id)) add('FIRST TEST OF THIS DEVICE', 0.5, 'gold');
@@ -188,6 +190,12 @@ export class Economy {
     if (ctx.zone === 'lethal') lines.push({ label: 'OBSERVER IN THE LETHAL ZONE', amount: 0, cls: 'bad' });
     const total = lines.reduce((s, l) => s + l.amount, 0);
     return { lines, total };
+  }
+  // What the next test of a device pays for its data (× price), how many times in a row it has been tested,
+  // and how many other devices still have to be tested before it is fresh again
+  nextTest(it) {
+    const n = this.tests[it.id] || 0;
+    return { n, factor: repeatFactor(n), loses: !isFree(it) && repeatFactor(n) < 1, others: Math.max(0, FRESH_AFTER - (this.since[it.id]?.size || 0)) };
   }
   // A test happened: pay it (career only) and count it toward research
   record(it, ctx = {}) {

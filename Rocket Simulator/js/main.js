@@ -197,6 +197,18 @@ let aimed = null;        // device under the crosshair
 let lastPlaced = null;
 let follow = null;       // rocket the camera follows
 let followOn = false;
+// the chase camera's orbit around the followed rocket (mouse, wheel), and its smoothed offset
+const fOrbit = { yaw: 0, pitch: 0.3, dist: 1 };
+let followOff = null;
+const _fo = new THREE.Vector3();
+// start following a rocket: the drone camera, cut straight to it
+function startFollow(r) {
+  follow = r;
+  followOff = null;
+  fOrbit.yaw = 0; fOrbit.pitch = 0.3;
+  camMode = 'free';
+  ui.setView('drone');
+}
 let lastRocket = null;
 const shakes = [];
 let punch = 0;           // Build D: the lens kick when a shock hits (0..1, decays)
@@ -407,7 +419,7 @@ function showRocketInfo(it) {
   const f = predictFlight(it.rocket, new THREE.Vector3(), 0, elevOf(it), hobOf(it));
   ui.setRocketInfo({ elev: elevOf(it), range: Math.hypot(f.impact.x, f.impact.z), apex: f.apex, time: f.time, hob: hobOf(it) });
 }
-function setTool(t) { tool = t; ui.setTool(t); document.body.classList.toggle('hand', t !== 'none'); }
+function setTool(t) { tool = t; ui.setTool(t); document.body.classList.toggle('hand', t !== 'none'); if (t === 'place') tutStep('take'); }
 // §25 (clean screen): 1 / 2 take the device / the detonator, the same key again puts it away. Putting a
 // device down empties your hands. Empty hands: no ghost, no rings, no chain panel, no LAUNCH button.
 function take(t) { setTool(tool === t ? 'none' : t); }
@@ -504,6 +516,7 @@ function placedByMe(dev, bought) {
   lastPlaced = dev;
   ui.setArmed(true);
   if (!active.length) ui.setRange('armed');
+  tutStep('place');
 }
 // ahead: a note for the log once the host has placed it. Close to you: by hand; further: by air.
 function placeAt(p, ahead) {
@@ -583,11 +596,20 @@ function activate(dev, hob = hobOf(dev.item)) {
       const e = blastAt(air ? { ...blastItem(item), burstHeight: p.y - groundHeight(p.x, p.z) } : blastItem(item), p);
       pay(dev, item, p, { range: Math.hypot(p.x - dev.pos.x, p.z - dev.pos.z) }, air ? e.B : null);
       ui.log(`${air ? 'AIRBURST' : 'IMPACT'} · ${item.name.toUpperCase()} · ${P.fmtYield(item.yieldKg)} · ${P.fmtDist(camera.position.distanceTo(p))} FROM YOU`);
-      if (follow === r) { follow = null; lookAt(p.clone().add(new THREE.Vector3(0, e.B.fbRmax * 2, 0))); }
+      // the chase camera ends: pull back to a safe watching distance along the way it looked, then watch the blast
+      if (follow === r) {
+        follow = null;
+        const back = (followOff || new THREE.Vector3(0, 0.3, 1)).clone().setY(0);
+        if (back.lengthSq() < 1e-4) back.set(0, 0, 1);
+        back.normalize();
+        const R = Math.max(40, e.B.fbRmax * 10, e.B.yellowR * 0.6);
+        camera.position.copy(p).addScaledVector(back, R).add(new THREE.Vector3(0, Math.max(12, e.B.fbRmax * 3), 0));
+        lookAt(p.clone().add(new THREE.Vector3(0, e.B.fbRmax, 0)));
+      }
     }, hob);
     addActive(r);
     lastRocket = r;
-    if (followOn) follow = r;
+    if (followOn && !body.dead && !tsar.on) startFollow(r);
     devices.spend(dev, true);
     ui.log(`LAUNCH · ${item.name.toUpperCase()}`);
   } else if (item.kind === 'firework') {
@@ -630,6 +652,7 @@ function fireGroup(gi) {
 // gi, lastId: whose group and whose last device (a client's, when the host runs it for them)
 function fireCurrent(gi = devices.current, lastId = lastPlaced?.id, by = net.slot) {
   audio.start();
+  if (by === net.slot) tutStep('fire');
   if (isClient()) { send({ t: 'fire', g: gi, last: lastId ?? null }); return; }
   if (fireGroup(gi)) return;
   const last = lastId != null ? devices.byId(lastId) : null;
@@ -640,6 +663,7 @@ function fireCurrent(gi = devices.current, lastId = lastPlaced?.id, by = net.slo
 // Left click on a device with the detonator: its group, or just that device
 function fireAt(dev, by = net.slot) {
   audio.start();
+  if (by === net.slot) tutStep('fire');
   if (isClient()) { send({ t: 'fireat', id: dev.id }); return; }
   if (dev.pending) { tell(by, 'ALREADY ARMED', 'bad'); return; }
   const g = devices.groupOf(dev);
@@ -816,6 +840,7 @@ function pay(dev, item, pos, extra = {}, Bover = null) {
 // a payout on screen: money floats up from the blast, and the lines go to the report card
 function showPay(r) {
   if (r.total > 0) {
+    tutStep('pay');
     _pv.set(r.x, r.y, r.z).project(camera);
     const behind = _pv.z > 1;
     const sx = behind ? innerWidth / 2 : (_pv.x * 0.5 + 0.5) * innerWidth, sy = behind ? innerHeight * 0.3 : (-_pv.y * 0.5 + 0.5) * innerHeight;
@@ -965,6 +990,7 @@ function serialize() {
     jeep: { x: r(myJeep().pos.x), z: r(myJeep().pos.z), yaw: r(myJeep().yaw) },
     wind: { a: r(windState.a), s: r(windState.s), ta: r(windState.ta), ts: r(windState.ts) },
     deliveries: fleet.pending(),
+    tut: tut ? { done: [...tut.done], off: tut.off } : null,
   };
 }
 
@@ -1012,6 +1038,8 @@ function restore(d) {
   select(itemById(d.selected) || itemById('fountain'));
   setTool(d.tool === 'det' ? 'det' : 'none');
   played = d.played || 0;
+  tut = d.tut && Array.isArray(d.tut.done) ? { done: d.tut.done.filter(x => TUT.some(s => s[0] === x)), off: !!d.tut.off } : null;
+  renderTut();
   ui.setArmed(made.some(Boolean));
   ui.setRange(made.some(Boolean) ? 'armed' : 'clear');
 }
@@ -1066,8 +1094,48 @@ function newRange(mode = 'career') {
   select(itemById(mode === 'sandbox' ? 'c4' : 'fountain'));
   placeAhead();
   setTool('none');
+  // v1.3: a new career gets the first-day field manual
+  tut = mode === 'career' ? { done: [], off: false } : null;
+  renderTut();
   saveDirty = false;
 }
+
+// v1.3: the first-day field manual, a checklist that ticks itself off (new careers only; saved with the range)
+const TUT = [
+  ['crate', 'Open the <b>supply crate</b>', 'in the bunker: walk up and click it'],
+  ['take', 'Take a <b>device</b>', 'click one in the crate (or 1 holds the selected one)'],
+  ['place', '<b>Set it down</b> on the range', 'walk out, LMB on the ground'],
+  ['angle', 'Set a <b>rocket angle</b>', 'hold a rocket (the rack), then [ and ]'],
+  ['link', '<b>Link a group</b> of 2+', 'RMB on each device'],
+  ['fire', '<b>Fire</b>', 'SPACE for a group, or the big red button'],
+  ['pay', 'Collect the <b>pay</b>', 'every test earns money'],
+];
+let tut = null, tutJust = '';
+function tutStep(id) {
+  if (!tut || tut.off || isClient() || tut.done.includes(id)) return;
+  tut.done.push(id);
+  tutJust = id;
+  audio.ui('cash');
+  renderTut();
+  markDirty();
+  if (tut.done.length >= TUT.length) {
+    ui.log('FIELD MANUAL DONE · THE RANGE IS YOURS', 'ok');
+    setTimeout(() => { if (tut && tut.done.length >= TUT.length) { tut.off = true; renderTut(); markDirty(); } }, 6000);
+  }
+}
+function renderTut() {
+  const el = $id('tut'), on = !!tut && !tut.off && !isClient();
+  el.classList.toggle('hidden', !on);
+  if (!on) return;
+  const cur = TUT.find(s => !tut.done.includes(s[0]));
+  $id('tutList').innerHTML = TUT.map(([id, a, b], k) => {
+    const done = tut.done.includes(id);
+    return `<li class="${done ? 'done' : cur && cur[0] === id ? 'cur' : ''}${id === tutJust ? ' just' : ''}"><i>${done ? '✓' : k + 1}</i><span>${a}<small>${b}</small></span></li>`;
+  }).join('');
+  tutJust = '';
+  $id('tutCount').textContent = cur ? `${tut.done.length}/${TUT.length}` : 'DONE';
+}
+document.getElementById('tutSkip').onclick = () => { if (tut) { tut.off = true; renderTut(); markDirty(); ui.log('FIELD MANUAL PUT AWAY', 'ok'); } };
 addEventListener('beforeunload', () => { if (!isClient() && (activeId || saveDirty)) saveNow(false); });
 
 // ---------- UI ----------
@@ -1579,12 +1647,17 @@ function useControl(t) {
     case 'monitor': document.body.classList.toggle('details'); break;
   }
 }
-// v1.2: no key launches anything. The buttons do the firing: the big red one in the bunker (click it), or
-// the detonator in your hands (2, then click). Space only says so.
+// The buttons do the firing: the big red one in the bunker (click it), or the detonator in your hands (2, then
+// click). v1.3: Space fires the current group from anywhere, but only a linked group of 2 or more (so every
+// device in it earns the chain bonuses); a tag under the crosshair says when one is ready.
 function fireKey() {
   if (body.dead) return;
+  const ready = groupReady();
+  if (ready >= 2) { fireCurrent(); return; }
   audio.ui('deny');
-  ui.log('NO KEY FIRES · CLICK THE BIG RED BUTTON IN THE BUNKER · OR TAKE THE DETONATOR (2) AND CLICK', 'bad');
+  ui.log(ready === 1
+    ? 'SPACE FIRES A GROUP OF 2+ · RMB ANOTHER DEVICE TO LINK IT · ONE DEVICE: THE BIG RED BUTTON OR THE DETONATOR'
+    : 'SPACE FIRES A LINKED GROUP · RMB ON 2+ DEVICES TO LINK THEM · OR CLICK THE BIG RED BUTTON IN THE BUNKER', 'bad');
 }
 function stopHold() { holdT = 0; const b = bunker.buttons.get('reset'); if (b) b.held = false; }
 
@@ -1718,6 +1791,7 @@ function crateList() {
   return ALL_ITEMS.filter(it => it.kind !== 'rocket' && eco.unlocked(it) && eco.stockOf(it) > 0);
 }
 function enterCrate() {
+  tutStep('crate');
   enterStation('crate');
   bunker.openCrate(1e6);
   $id('crateUI').classList.remove('hidden');
@@ -1862,12 +1936,21 @@ document.addEventListener('mousedown', e => {
 addEventListener('mousemove', e => {
   if (!isLocked() || tsar.on) return;
   const k = 0.0022 * settings.sensitivity;
+  // v1.3: following a rocket, the mouse swings the camera around it (it used to cancel the follow)
+  if (follow) {
+    fOrbit.yaw -= e.movementX * k;
+    fOrbit.pitch = Math.max(-0.35, Math.min(1.45, fOrbit.pitch + e.movementY * k * (settings.invertY ? -1 : 1)));
+    return;
+  }
   cam.yaw -= e.movementX * k;
   cam.pitch = Math.max(-1.52, Math.min(1.52, cam.pitch - e.movementY * k * (settings.invertY ? -1 : 1)));
-  if (followOn && follow) { followOn = false; follow = null; }
 });
-// the wheel sets the drone's speed (on foot and driving it does nothing)
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (camMode === 'free') setSpeed(cam.speed * (e.deltaY < 0 ? 1.25 : 0.8)); }, { passive: false });
+// the wheel sets the drone's speed (on foot and driving it does nothing); following a rocket it zooms
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (follow) fOrbit.dist = Math.max(0.4, Math.min(8, fOrbit.dist * (e.deltaY < 0 ? 0.85 : 1.18)));
+  else if (camMode === 'free') setSpeed(cam.speed * (e.deltaY < 0 ? 1.25 : 0.8));
+}, { passive: false });
 const anyModal = () => [...document.querySelectorAll('.modal')].some(m => !m.classList.contains('hidden'));
 addEventListener('keydown', e => {
   // Ctrl+S saves anywhere (and never opens the browser's "save page")
@@ -1933,15 +2016,16 @@ addEventListener('keydown', e => {
     case 'BracketLeft': case 'BracketRight': {
       if (selected.kind !== 'rocket') { ui.log('ELEVATION IS FOR ROCKETS', 'bad'); break; }
       elevById[selected.id] = Math.max(10, Math.min(90, elevOf(selected) + (e.code === 'BracketRight' ? 5 : -5)));
+      tutStep('angle');
       ghostKey = '';
       showRocketInfo(selected);
       break;
     }
     case 'KeyC':
       followOn = !followOn;
-      follow = followOn && lastRocket && !lastRocket.done ? lastRocket : null;
-      if (follow) { camMode = 'free'; ui.setView('drone'); }
-      ui.log(followOn ? (follow ? 'FOLLOWING THE ROCKET · G BACK TO YOUR EYES' : 'WILL FOLLOW THE NEXT ROCKET') : 'FOLLOW CAMERA OFF', 'ok');
+      follow = null;
+      if (followOn && lastRocket && !lastRocket.done) startFollow(lastRocket);
+      ui.log(followOn ? (follow ? 'FOLLOWING THE ROCKET · MOUSE ORBITS · WHEEL ZOOMS · G BACK TO YOUR EYES' : 'WILL FOLLOW THE NEXT ROCKET · C AGAIN TURNS IT OFF') : 'FOLLOW CAMERA OFF', 'ok');
       break;
     case 'KeyR': placeAhead(); break;
     case 'KeyT': toggleFuse(); break;
@@ -2069,14 +2153,15 @@ function moveCamera(dt) {
     if (keys.has('ControlLeft')) s *= 0.25;
     camera.position.addScaledVector(m.normalize(), s * dt);
   }
-  // chase camera: behind and above the rocket, looking at it
+  // v1.3 chase camera: held at an offset from the rocket (no lag, however fast it flies), behind its launch
+  // line and a little above; the mouse orbits, the wheel zooms, WASD or G leave it
   if (follow && !follow.done) {
-    const v = follow.s.v, sp = v.length();
-    const back = sp > 1 ? v.clone().divideScalar(-sp) : new THREE.Vector3(0, -1, 0);
-    const L = follow.spec.len;
-    const want = follow.s.p.clone().addScaledVector(back, L * 6 + 12).add(new THREE.Vector3(0, L * 1.5 + 3, 0));
-    camera.position.lerp(want, Math.min(1, dt * 6));
-    lookAt(follow.s.p);
+    const s = follow.s, hd = Math.atan2(-s.dir0.x, -s.dir0.z) + fOrbit.yaw, pc = fOrbit.pitch;
+    const D = (follow.spec.len * 6 + 10) * fOrbit.dist;
+    const off = _fo.set(Math.sin(hd) * Math.cos(pc), Math.sin(pc), Math.cos(hd) * Math.cos(pc)).multiplyScalar(D);
+    if (!followOff) followOff = off.clone(); else followOff.lerp(off, Math.min(1, dt * 5));
+    camera.position.copy(s.p).add(followOff);
+    lookAt(s.p);
   }
   const gy = Math.max(groundHeight(camera.position.x, camera.position.z), craters.heightAt(camera.position.x, camera.position.z));
   if (camera.position.y < gy + 1.6) camera.position.y = gy + 1.6;
@@ -2171,7 +2256,22 @@ function updateExposure(dtReal) {
 
 // crosshair labels, danger rings and the predicted path for whatever is in focus
 let etaKey = '', etaText = '';
+// v1.3: the launch-angle dial's numbers: the ghost's real flight, or a flat-ground one (cached per angle)
+let gaugeFlat = { key: '', f: null };
+function gaugeInfo() {
+  const e = elevOf(selected), h = hobOf(selected);
+  if (ghostFlight && ghost.visible) { const p = ghost.position; return { elev: e, range: Math.hypot(ghostFlight.impact.x - p.x, ghostFlight.impact.z - p.z), time: ghostFlight.time, hob: h }; }
+  const k = `${selected.id}|${e}|${h}`;
+  if (gaugeFlat.key !== k) gaugeFlat = { key: k, f: predictFlight(selected.rocket, new THREE.Vector3(), 0, e, h) };
+  return { elev: e, range: Math.hypot(gaugeFlat.f.impact.x, gaugeFlat.f.impact.z), time: gaugeFlat.f.time, hob: h };
+}
+// devices of the current group that can still go (Space fires the group when there are 2 or more)
+function groupReady() { return devices.groups[devices.current].slots.filter(s => !s.dev.fired && !s.dev.pending).length; }
 function updateAim() {
+  const ready = groupReady();
+  ui.setSpaceTag(ready >= 2 && !body.dead ? `FIRE GROUP <b>${devices.groups[devices.current].name}</b> · ${ready} LINKED · CHAIN BONUS` : '');
+  if (ready >= 2) tutStep('link');
+  ui.setGauge(!station && !follow && tool === 'place' && selected.kind === 'rocket' && !body.dead ? gaugeInfo() : null);
   // in the bunker the crosshair can rest on a control (it then shows what the control does)
   cAim = (!station && !osOn && camMode === 'body' && !body.driving && !body.dead && !follow && inBunker(body.pos) && isLocked())
     ? bunker.aim(camera.position, viewDir()) : null;
@@ -2190,6 +2290,7 @@ function updateAim() {
   const g = devices.groups[devices.current];
   const n = eco.stockOf(selected);
   const cost = !eco.unlocked(selected) ? ' · 🔒 LOCKED' : n === Infinity ? '' : n ? ` · ×${n}` : ` · ${fmtMoney(eco.price(selected))}`;
+  const rep = tool === 'place' && !eco.sandbox && eco.nextTest(selected).loses ? ' · ⚠ REPEAT: PAYS LESS THAN IT COSTS' : '';
   // how the spot under the crosshair is served: by hand close to you, by air further out
   let how = '';
   if (tool === 'place' && ghost.visible) {
@@ -2202,7 +2303,7 @@ function updateAim() {
       how = ` · BY AIR · ${kindFor(gp.x, gp.z) === 'heli' ? 'HELI' : 'PLANE'} ${etaText}`;
     }
   }
-  const toolText = tool === 'place' ? `PLACE · ${selected.name.toUpperCase()}${selected.kind === 'rocket' ? ' · ' + elevOf(selected) + '°' : ''}${cost}${how}`
+  const toolText = tool === 'place' ? `PLACE · ${selected.name.toUpperCase()}${selected.kind === 'rocket' ? ' · ' + elevOf(selected) + '°' : ''}${cost}${rep}${how}`
     : tool === 'det' ? `DETONATOR · GROUP ${g.name} ${g.slots.length}/10` : '';
   let aimHtml = '';
   if (aimed) {
@@ -2734,7 +2835,7 @@ function enter(after, lock = true) {
     const row = document.createElement('div');
     row.className = 'row2';
     box.appendChild(row);
-    for (const [text, mode, title] of [['NEW CAREER', 'career', 'Start with $500 and the free kit, earn your way up the tiers'], ['SANDBOX', 'sandbox', 'Everything unlocked and free, nothing paid']]) {
+    for (const [text, mode, title] of [['NEW CAREER', 'career', 'Start with $800 and the free kit, earn your way up the tiers'], ['SANDBOX', 'sandbox', 'Everything unlocked and free, nothing paid']]) {
       const b = document.createElement('button');
       b.className = 'btn ' + (mode === 'career' ? cls : '');
       b.textContent = text; b.title = title;
@@ -2742,17 +2843,54 @@ function enter(after, lock = true) {
       row.appendChild(b);
     }
   };
-  if (saves.length) {
-    const s = saves[0];
-    const what = s.mode === 'sandbox' ? 'sandbox' : s.money != null ? `${fmtMoney(s.money)} · tier ${s.tier}` : 'old save';
-    btn('CONTINUE · ' + s.name.toUpperCase(), 'big', () => enter(() => { if (!loadSave(s.id)) newRange(); }),
-      `${fmtWhen(s.updated)} · ${what} · ${s.devices} devices · played ${fmtPlayed(s.played)}`);
-    pair('');
-    // the list only: nothing loads until you press LOAD on a save (the newest one is already shown behind it)
-    btn(`SAVES (${saves.length})`, 'ghost', () => enter(() => { ui.openModal('saves', true); ui.renderSaves(); }, false));
-  } else {
-    pair('big');
-  }
+  const subOf = (s) => `${fmtWhen(s.updated)} · ${s.mode === 'sandbox' ? 'sandbox' : s.money != null ? `${fmtMoney(s.money)} · tier ${s.tier}` : 'old save'} · ${s.devices} devices · played ${fmtPlayed(s.played)}`;
+  const bootMain = () => {
+    box.innerHTML = '';
+    $id('bootHost').classList.remove('hidden');
+    if (saves.length) {
+      const s = saves[0];
+      btn('CONTINUE · ' + s.name.toUpperCase(), 'big', () => enter(() => { if (!loadSave(s.id)) newRange(); }), subOf(s));
+      pair('');
+      // the list only: nothing loads until you press LOAD on a save (the newest one is already shown behind it)
+      btn(`SAVES (${saves.length})`, 'ghost', () => enter(() => { ui.openModal('saves', true); ui.renderSaves(); }, false));
+    } else {
+      pair('big');
+    }
+  };
+  bootMain();
+  // v1.3: HOST first asks which range friends join: one of the saves, or a new career / sandbox
+  const hostWith = (fn) => enter(() => { fn(); openOnline(); hostGame().then(() => renderOnline(), () => {}); }, false);
+  $id('bootHost').onclick = () => {
+    box.innerHTML = '';
+    $id('bootHost').classList.add('hidden');
+    const h = document.createElement('div');
+    h.className = 'boot-pick';
+    h.innerHTML = '<b>HOST WHICH RANGE?</b><span>friends join it with the 5-letter code</span>';
+    box.appendChild(h);
+    const list = document.createElement('div');
+    list.className = 'boot-pick-list';
+    box.appendChild(list);
+    for (const s of saves) {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.innerHTML = `<b></b><small></small>`;
+      b.querySelector('b').textContent = 'HOST · ' + s.name.toUpperCase();
+      b.querySelector('small').textContent = subOf(s);
+      b.onclick = () => hostWith(() => { if (!loadSave(s.id)) newRange('career'); });
+      list.appendChild(b);
+    }
+    const row = document.createElement('div');
+    row.className = 'row2';
+    box.appendChild(row);
+    for (const [text, mode] of [['NEW CAREER', 'career'], ['NEW SANDBOX', 'sandbox']]) {
+      const b = document.createElement('button');
+      b.className = 'btn ' + (saves.length ? 'ghost' : 'big');
+      b.textContent = 'HOST · ' + text;
+      b.onclick = () => hostWith(() => { newRange(mode); hello(mode); });
+      row.appendChild(b);
+    }
+    btn('BACK', 'ghost', bootMain);
+  };
   // the newest save's range shows behind the card; otherwise a free fountain
   if (!saves.length || !(() => { const r = readSave(saves[0].id); if (r.data) { restore(r.data); return true; } return false; })()) {
     select(itemById('fountain'));
@@ -2768,12 +2906,6 @@ function enter(after, lock = true) {
     if (!/^[A-Z]{5}$/.test(code)) { codeIn.focus(); $id('bootLoad').textContent = 'A ROOM CODE IS 5 LETTERS'; return; }
     enter(() => joinGame(code).then(ok => { if (!ok) { backToOwn(); openOnline(); } }));
   };
-  // host straight from the boot card: the newest range (or a new career) opens to friends
-  $id('bootHost').onclick = () => enter(() => {
-    if (!(saves.length && loadSave(saves[0].id))) newRange('career');
-    openOnline();
-    hostGame().then(() => renderOnline(), () => {});
-  }, false);
   const q = new URLSearchParams(location.search).get('join');
   if (q && /^[A-Za-z]{5}$/.test(q)) {
     codeIn.value = q.toUpperCase();

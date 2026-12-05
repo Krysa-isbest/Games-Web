@@ -14,7 +14,14 @@
 <canvas id="view"></canvas>
 <div id="flash"></div>
 <div id="vignette"></div>
-<div id="crosshair" class="hidden"><i></i><div id="toolLabel"></div><div id="aimLabel"></div></div>
+<div id="crosshair" class="hidden"><i></i><div id="toolLabel"></div><div id="aimLabel"></div>
+  <!-- v1.3: the launch-angle dial while you hold a rocket, and the SPACE tag when a linked group is ready -->
+  <div id="angleGauge" class="hidden">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><path class="ag-arc" d="M88 92 A78 78 0 0 0 10 14"/><g id="agTicks"></g><line id="agNeedle" x1="10" y1="92" x2="80" y2="92"/><circle class="ag-hub" cx="10" cy="92" r="4"/></svg>
+    <div class="ag-txt"><b id="agDeg">45°</b><span><kbd>[</kbd><kbd>]</kbd> ANGLE</span><em id="agInfo"></em></div>
+  </div>
+  <div id="spaceTag" class="hidden"><kbd>SPACE</kbd><span id="spaceText"></span></div>
+</div>
 <div id="lockHint" class="hidden"><b>CLICK THE VIEW TO TAKE CONTROL</b><span><kbd>Tab</kbd> or <kbd>Esc</kbd> gives the cursor back for the panels</span></div>
 
 <!-- top bar -->
@@ -185,6 +192,12 @@
 <!-- Part 6: danger strip, prompt, killed in action -->
 <div id="danger" class="hidden" data-l="lethal"><i></i><div><b id="dangerTitle"></b><span id="dangerText"></span></div></div>
 <div id="prompt" class="hidden"><kbd>E</kbd><span id="promptText"></span></div>
+<!-- v1.3: the first-day checklist on new careers -->
+<aside id="tut" class="hidden">
+  <div class="tut-head"><b>FIELD MANUAL</b><span>FIRST DAY ON RANGE 7</span><em id="tutCount">0/7</em></div>
+  <ol id="tutList"></ol>
+  <div class="tut-foot"><span><kbd>Tab</kbd> for the cursor</span><button class="mini ghost" id="tutSkip">SKIP THE MANUAL</button></div>
+</aside>
 <div id="bunkerTag" class="hidden"><div class="bt-chip"><i></i><span>BUNKER 1 · <b id="bunkerDist">0 m</b></span></div><div class="bt-pin"></div></div>
 <!-- Build C: the Tsar Bomba ending (countdown, the shots, the final report) -->
 <div id="tsar" class="hidden" aria-live="polite">
@@ -388,7 +401,7 @@
     <p>A desert test range with a military base. The army pays for <b>test data</b>. In <b>Bunker 1</b>, buy devices on the <b>ordnance computer</b>, pick rockets from the <b>rack</b> and deploy them on the <b>map</b>, then fire from the <b>console</b>. You can also set devices up by hand or drive out in your <b>jeep</b>. Inside the red ring you die. <b>Sandbox</b> has everything unlocked and free.</p>
     <div class="boot-actions" id="bootActions"></div>
     <div class="boot-join"><input id="bootCode" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off"><button class="btn" id="bootJoin">JOIN A FRIEND</button></div>
-    <button class="btn boot-host" id="bootHost" title="Open your newest range (or a new career) to friends: they join with the 5-letter code">HOST A RANGE · PLAY WITH FRIENDS</button>
+    <button class="btn boot-host" id="bootHost" title="Pick a range (a save, or a new career or sandbox) and open it to friends: they join with the 5-letter code">HOST A RANGE · PLAY WITH FRIENDS</button>
     <div class="boot-load" id="bootLoad">LOADING RANGE…</div>
   </div>
 </div>

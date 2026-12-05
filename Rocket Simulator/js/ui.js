@@ -166,6 +166,22 @@ export function createUI(h, settings) {
       row.innerHTML = `<span class="sn"></span><span class="sd"></span><span class="sy"></span><span class="sp"></span><span class="sb"></span>`;
       row.querySelector('.sn').textContent = it.name;
       row.querySelector('.sd').textContent = it.note;
+      // v1.3: a warning when the next test of this device would lose money (tested too many times in a row)
+      if (!eco.sandbox && !locked) {
+        const nt = eco.nextTest(it);
+        if (nt.loses) {
+          const w = document.createElement('span');
+          w.className = 'rep-warn';
+          w.textContent = `⚠ TESTED ${nt.n}× IN A ROW · THE NEXT TEST PAYS ${nt.factor}× · A LOSS · TEST ${nt.others} OTHER DEVICE${nt.others === 1 ? '' : 'S'} FIRST`;
+          row.querySelector('.sd').appendChild(w);
+          row.classList.add('repeat');
+        } else if (nt.n >= 1 && !isFree(it)) {
+          const w = document.createElement('span');
+          w.className = 'rep-warn soft';
+          w.textContent = `REPEAT · THE NEXT TEST PAYS ${nt.factor}× · ONE MORE AND IT LOSES MONEY`;
+          row.querySelector('.sd').appendChild(w);
+        }
+      }
       row.querySelector('.sy').textContent = P.fmtYield(it.yieldKg);
       row.querySelector('.sp').innerHTML = free ? 'FREE' : `${fmtMoney(p)}<small>sells ${fmtMoney(Math.round(p * SELL_BACK))}</small>`;
       const sb = row.querySelector('.sb');
@@ -185,7 +201,7 @@ export function createUI(h, settings) {
     const st = eco.stats;
     $('shopFoot').innerHTML = eco.sandbox ? '<span>Sandbox: everything is free, nothing is paid. Start a career from the boot screen for the shop.</span>'
       : `<span>Earned <b>${fmtMoney(st.earned)}</b></span><span>Spent <b>${fmtMoney(st.spent)}</b></span><span>Tests <b>${st.blasts}</b></span><span>Biggest <b>${st.biggest ? P.fmtYield(st.biggest) : '—'}</b></span>
-         <span>Picking up or clearing a device puts it back in stock. Unused stock sells back at ${Math.round(SELL_BACK * 100)} %. A fresh test pays 1.8× the price (plus a first-test bonus); the same device again pays less each time, never under 1.15×, until you have tested 3 other devices.</span>`;
+         <span>Picking up or clearing a device puts it back in stock. Unused stock sells back at ${Math.round(SELL_BACK * 100)} %. A fresh test pays 1.8× the price (plus a first-test bonus and the close-watching bonuses), so it never loses money. The same device again pays 1.2×, then 0.85× and 0.6× (a loss, marked ⚠ here) until you have tested 3 other devices.</span>`;
   }
 
   // ----- test reports, floating money, tier banner -----
@@ -333,6 +349,42 @@ export function createUI(h, settings) {
     const f = $('selFuse');
     f.textContent = info.hob > 0 ? `AIRBURST · ${P.fmtDist(info.hob)} UP` : 'IMPACT · CRATER';
     f.className = info.hob > 0 ? 'air' : '';
+  }
+
+  // v1.3: the launch-angle dial by the crosshair (info: { elev, range, time, hob } or null)
+  {
+    const t = $('agTicks');
+    let s = '';
+    for (let a = 0; a <= 90; a += 15) {
+      const r = a * Math.PI / 180, c = Math.cos(r), n = Math.sin(r), big = a % 45 === 0;
+      s += `<line x1="${10 + 78 * c}" y1="${92 - 78 * n}" x2="${10 + (big ? 66 : 71) * c}" y2="${92 - (big ? 66 : 71) * n}"/>`;
+      if (big) s += `<text x="${10 + 90 * c - 6}" y="${92 - 90 * n + 3}">${a}</text>`;
+    }
+    t.innerHTML = s;
+  }
+  let gaugeKey = '', gaugeElev = null;
+  function setGauge(info) {
+    const key = info ? `${info.elev}|${Math.round(info.range)}|${info.time.toFixed(1)}|${info.hob}` : '';
+    if (key === gaugeKey) return;
+    gaugeKey = key;
+    const el = $('angleGauge');
+    el.classList.toggle('hidden', !info);
+    if (!info) { gaugeElev = null; return; }
+    const r = info.elev * Math.PI / 180;
+    const nd = $('agNeedle');
+    nd.setAttribute('x2', 10 + 66 * Math.cos(r)); nd.setAttribute('y2', 92 - 66 * Math.sin(r));
+    $('agDeg').textContent = info.elev + '°';
+    $('agInfo').textContent = `${P.fmtDist(info.range)} · ${P.fmtTime(info.time)}${info.hob > 0 ? ' · AIR' : ''}`;
+    // a short flash when the angle changes
+    if (gaugeElev != null && gaugeElev !== info.elev) { el.classList.add('nudge'); clearTimeout(setGauge.t); setGauge.t = setTimeout(() => el.classList.remove('nudge'), 250); }
+    gaugeElev = info.elev;
+  }
+  let spaceHtml = '';
+  function setSpaceTag(html) {
+    if (html === spaceHtml) return;
+    spaceHtml = html;
+    $('spaceTag').classList.toggle('hidden', !html);
+    if (html) $('spaceText').innerHTML = html;
   }
 
   // ----- views -----
@@ -641,7 +693,7 @@ export function createUI(h, settings) {
 
   return { setMoveText, setDanger, setPrompt, showKia, setKiaCount, hideKia,
     setSelected, setArmed, setRange, setClock, setWind, setFps, setMoveSpeed, setObserver, setLive, setView, setTime, log, drawScope,
-    setTool, renderChain, setLocked, setLockHint, setAim, setRocketInfo,
+    setTool, renderChain, setLocked, setLockHint, setAim, setRocketInfo, setGauge, setSpaceTag,
     openModal, renderSettings, renderSaves, flashSaved, setStats, setFpsVisible,
     refreshEconomy, openShop, renderShop, showReport, floatText, banner };
 }

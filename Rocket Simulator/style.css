@@ -195,8 +195,14 @@ body.locked .panel:not(.modal), body.locked #console, body.locked #topbar { poin
   box-shadow: inset 0 0 0 2px rgba(255,255,255,.12);
 }
 .cover span { font-family: var(--stencil); font-size: 13px; letter-spacing: 3px; color: #111; background: var(--yellow); padding: 2px 8px; border: 1px solid #111; }
-.guard.armed .cover { transform: rotateX(-118deg); opacity: .9; }
-.det-key { font-size: 10px; }
+/* v1.3: the open cover folds up into a thin hazard strip above the button (the 3D flip read as a skewed shape) */
+.guard.armed .cover { transform: translateY(-14px) scaleY(.16); opacity: .95; }
+.det-key { font-size: 10px; font-family: var(--mono); color: var(--sand); }
+/* v1.3 the handheld detonator (with something in hand): a solid olive box with a hazard band, not a floating button */
+body:not(.peek).hand #console > .detonator { position: relative; padding: 16px 14px 7px; border-radius: 8px; background: linear-gradient(180deg, #454b2c, #2b301e);
+  border: 1px solid rgba(0,0,0,.65); box-shadow: 0 10px 28px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.1); }
+body:not(.peek).hand #console > .detonator::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; border-radius: 8px 8px 0 0;
+  background: repeating-linear-gradient(-45deg, var(--yellow) 0 8px, #15160f 8px 16px); }
 
 /* crosshair and pointer lock */
 #crosshair { position: fixed; left: 50%; top: 50%; z-index: 8; pointer-events: none; }
@@ -780,3 +786,60 @@ body.at-station .panel:not(.modal), body.at-station #console, body.at-station #h
 .ts-card .btn.ghost { color: #8a3b1c; border-color: #8a3b1c; }
 .ts-wait { text-align: center; font-family: var(--mono); font-size: 12px; letter-spacing: 2px; color: #6a604a; }
 .ts-wait.hidden { display: none; }
+
+/* v1.3 the launch-angle dial (left of the crosshair while you hold a rocket) */
+#angleGauge { position: absolute; right: 26px; top: -70px; display: flex; align-items: flex-end; gap: 6px; flex-direction: row-reverse; }
+#angleGauge svg { width: 78px; height: 78px; overflow: visible; filter: drop-shadow(0 1px 2px #000); }
+#angleGauge .ag-arc { fill: rgba(20,22,15,.45); stroke: var(--sand); stroke-width: 1.5; }
+#angleGauge #agTicks line { stroke: var(--sand); stroke-width: 1.5; }
+#angleGauge #agTicks text { fill: var(--sand-dim); font: 9px var(--mono); }
+#agNeedle { stroke: var(--warn); stroke-width: 3.5; stroke-linecap: round; transition: all .12s; }
+#angleGauge .ag-hub { fill: var(--warn); }
+.ag-txt { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-shadow: 0 1px 2px #000, 0 0 6px #000; white-space: nowrap; }
+.ag-txt b { font-family: var(--stencil); font-weight: 400; font-size: 26px; color: var(--warn); line-height: 1; }
+.ag-txt span { font-family: var(--mono); font-size: 11px; color: var(--sand); }
+.ag-txt span kbd { font-size: 11px; padding: 0 4px; }
+.ag-txt em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--paper); }
+#angleGauge.nudge #agNeedle { stroke: var(--yellow); }
+/* v1.3 the SPACE tag under the crosshair when a linked group is ready */
+#spaceTag { position: absolute; left: 0; top: 46px; transform: translateX(-50%); white-space: nowrap; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px;
+  background: rgba(20,22,15,.78); border: 1px solid var(--warn); border-radius: 2px; font-family: var(--stencil); letter-spacing: 1.5px; font-size: 13px; color: var(--paper);
+  box-shadow: 0 0 0 3px rgba(255,122,26,.12); animation: spacePulse 1.4s ease-in-out infinite; }
+#spaceTag kbd { font-family: var(--mono); font-size: 12px; color: #111; background: var(--warn); border-color: #ffb27a; padding: 1px 10px; }
+#spaceTag span b { color: var(--yellow); font-weight: 400; }
+@keyframes spacePulse { 50% { box-shadow: 0 0 0 6px rgba(255,122,26,.22); } }
+/* v1.3 the first-day field manual (new careers) */
+#tut { position: fixed; right: 16px; top: 76px; z-index: 9; width: 268px; background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 3px; padding: 0 12px 9px; box-shadow: 0 10px 30px rgba(0,0,0,.5); zoom: var(--ui-scale, 1); }
+#tut::before { content: ''; display: block; height: 5px; margin: 0 -12px 8px; border-radius: 3px 3px 0 0; background: repeating-linear-gradient(-45deg, var(--yellow) 0 8px, #15160f 8px 16px); }
+.tut-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.tut-head b { font-family: var(--stencil); font-weight: 400; letter-spacing: 2px; font-size: 16px; }
+.tut-head span { order: 3; width: 100%; font-family: var(--mono); font-size: 10px; color: var(--sand-dim); }
+.tut-head em { margin-left: auto; font-style: normal; font-family: var(--mono); font-size: 12px; color: var(--yellow); }
+#tutList { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+#tutList li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--sand-dim); }
+#tutList li i { flex: none; width: 18px; height: 18px; display: grid; place-items: center; font-style: normal; font-family: var(--mono); font-size: 11px; border: 1px solid var(--panel-edge); border-radius: 2px; }
+#tutList li small { display: block; font-family: var(--mono); font-size: 11px; color: var(--sand-dim); }
+#tutList li b { color: var(--paper); font-weight: 600; }
+#tutList li.cur { color: var(--paper); }
+#tutList li.cur i { background: var(--warn); border-color: #ffb27a; color: #111; }
+#tutList li.cur small { color: var(--yellow); }
+#tutList li.done { opacity: .55; }
+#tutList li.done i { background: var(--green); border-color: var(--green); color: #111; }
+#tutList li.done span { text-decoration: line-through; text-decoration-color: rgba(217,199,161,.5); }
+#tutList li.done small { display: none; }
+#tutList li.just i { animation: tutTick .5s ease-out; }
+@keyframes tutTick { 0% { transform: scale(1.8); } }
+.tut-foot { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; color: var(--sand-dim); }
+.tut-foot button { margin-left: auto; }
+body.at-station #tut, body.details #tut, body.ui-off #tut { display: none; }
+/* v1.3 HOST: pick the range first */
+.boot-pick { text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.boot-pick b { font-family: var(--stencil); font-weight: 400; letter-spacing: 3px; font-size: 18px; color: var(--warn); }
+.boot-pick span { font-family: var(--mono); font-size: 12px; color: var(--sand-dim); }
+.boot-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 230px; overflow-y: auto; padding: 2px; }
+.boot-pick-list .btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 14px; min-width: 320px; }
+.boot-pick-list .btn small { font-family: var(--mono); font-size: 11px; color: var(--sand-dim); letter-spacing: 0; text-transform: none; }
+/* v1.3 the shop's repeat warning (the next test of this device would lose money) */
+.rep-warn { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11px; color: #ff6a4a; letter-spacing: .3px; }
+.rep-warn.soft { color: var(--yellow); }
+.shop-row.repeat { box-shadow: inset 3px 0 0 #e53a24; }
