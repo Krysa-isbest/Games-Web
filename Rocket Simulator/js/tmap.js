@@ -424,18 +424,26 @@ export function createMap(h) {
   function renderSide(st) {
     const it = st.selected, eco = st.eco;
     const stock = eco.stockOf(it), locked = !eco.unlocked(it);
-    const stockTxt = locked ? '🔒 LOCKED' : eco.sandbox ? 'SANDBOX · FREE' : stock === Infinity ? 'FREE KIT' : stock ? `×${stock} IN STOCK` : `BUYS ON ORDER · ${fmtMoney(eco.price(it))}`;
+    const stockTxt = locked ? '🔒 LOCKED' : eco.sandbox ? 'SANDBOX · FREE' : stock === Infinity ? 'FREE KIT' : stock ? `×${stock} IN STOCK` : 'NONE IN STOCK · BUY AT THE QUARTERMASTER';
     const helis = st.fleet.helis.filter(x => !x.busy).length;
     const rw = st.fleet.runwayBusyFor();
     $('tmItem').textContent = it.name;
     $('tmYield').textContent = P.fmtYield(it.yieldKg);
     $('tmStock').textContent = stockTxt;
-    $('tmStock').className = locked ? 'bad' : '';
+    $('tmStock').className = locked || !stock ? 'bad' : '';
     $('tmRings').textContent = `${P.fmtDist(st.selB.redR)} lethal · ${P.fmtDist(st.selB.yellowR)} injury`;
     $('tmHelis').textContent = `${helis}/3 ON THE PADS`;
     $('tmPlane').textContent = rw > 0 ? `TAXIING · ${fmtClock(rw)}` : 'READY ON THE RUNWAY';
     $('tmHeading').textContent = it.kind === 'rocket' ? (heading == null ? 'AWAY FROM BASE (AUTO)' : `${String(Math.round(((-heading * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, '0')}°`) : '—';
     $('tmRingMode').textContent = rings.toUpperCase();
+    // the launch-angle strip (rockets only): the angle, a needle, the range and the flight time
+    const gi = st.gauge;
+    $('tmElevRow').classList.toggle('hidden', !gi);
+    if (gi) {
+      $('tmElev').textContent = `${gi.elev}°`;
+      $('tmElevNeedle').style.transform = `rotate(-${gi.elev}deg)`;
+      $('tmElevInfo').textContent = `RANGE ${P.fmtDist(gi.range)} · FLIGHT ${gi.time.toFixed(1)} s`;
+    }
     // group chips
     const chips = $('tmGroups');
     chips.innerHTML = '';
@@ -513,6 +521,8 @@ export function createMap(h) {
   $('tmBase').onclick = () => { centre(0, 300); view.s = 0.6; terrDue = performance.now(); };
   $('tmRingBtn').onclick = () => { rings = rings === 'all' ? 'group' : rings === 'group' ? 'off' : 'all'; sideT = 0; };
   $('tmAuto').onclick = () => { heading = null; sideT = 0; };
+  $('tmElevUp').onclick = () => { h.onElev(5); sideT = 0; };
+  $('tmElevDown').onclick = () => { h.onElev(-5); sideT = 0; };
 
   function resize() {
     dpr = Math.min(2, devicePixelRatio || 1);
@@ -543,6 +553,8 @@ export function createMap(h) {
         return true;
       }
       case 'KeyF': if (hoverDev) h.onRecall(hoverDev); return true;
+      // v1.5: the rocket's launch angle works on the map too
+      case 'BracketLeft': case 'BracketRight': h.onElev(e.code === 'BracketRight' ? 5 : -5); sideT = 0; return true;
     }
     return false;
   }

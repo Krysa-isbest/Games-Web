@@ -499,7 +499,7 @@ function orderDelivery(item, x, z, yaw, elev, by) {
   if (noBuild(x, z)) { tell(by, NO_GO, 'bad', true); return; }
   // instant delivery (the default; the host's setting): it is on the ground at once
   if (settings.instantDelivery) {
-    const r = placeDevice(item, new THREE.Vector3(x, groundHeight(x, z), z), yaw, elev, by, 0, { canBuy: true });
+    const r = placeDevice(item, new THREE.Vector3(x, groundHeight(x, z), z), yaw, elev, by, 0, { canBuy: false });
     if (r.error) { tell(by, r.error, 'bad', true); return; }
     tell(by, `DELIVERED · ${item.name.toUpperCase()} IS ON THE GROUND`, 'ok');
     if (by === net.slot) { audio.ui('radio'); placedByMe(r.dev, r.bought); }
@@ -510,7 +510,8 @@ function orderDelivery(item, x, z, yaw, elev, by) {
   const busy = fleet.canOrder(kind);
   if (busy) { tell(by, `${busy.error} · NEXT IN ${fmtClock(busy.wait)}`, 'bad', true); return; }
   if (devices.list.filter(d => !d.fired).length + fleet.pending().length >= MAX_DEVICES) { tell(by, `THE RANGE IS FULL (${MAX_DEVICES} DEVICES)`, 'bad', true); return; }
-  const t = eco.take(item, true);
+  // v1.5: placing never buys; only what is in the team stock can be flown out
+  const t = eco.take(item, false);
   if (t.error) { tell(by, t.error, 'bad', true); return; }
   const spec = { id: nextFlight++, kind, item: item.id, x, z, yaw, elev, by, pad: kind === 'heli' ? fleet.freePad() : -1 };
   const d = fleet.start(spec);
@@ -1231,12 +1232,14 @@ tmap = createMap({
     crew: crewList(), jeeps: jeepList(),
     devices, craters: craters.list, fleet, wind: world.wind,
     selected, selB, eco, elevOf, current: devices.current,
+    gauge: selected.kind === 'rocket' ? gaugeInfo() : null,
     itemName: (id) => itemById(id)?.name || String(id),
   }),
   onOrder: (x, z, yaw) => { if (body.dead) return; if (deploy) requestDeploy(x, z, yaw); else orderAt(x, z, yaw); },
   onLink: (dev) => chainEdit({ t: 'link', id: dev.id, g: devices.current }),
   onRecall: (dev) => { if (isClient()) send({ t: 'pickup', id: dev.id }); else pickUpDevice(dev, net.slot); },
   onGroup: (i) => devices.setCurrent(i),
+  onElev: (d) => nudgeElev(d),
   onClose: closeMap,
 });
 document.getElementById('mapBtn').onclick = openMap;
@@ -1441,7 +1444,7 @@ function onClientMsg(m) {
     case 'rail': { const d = devices.byId(m.id); if (d && !d.fired) railBlast(d); break; }
     case 'armed': for (const id of m.ids || []) { const d = devices.byId(id); if (d) d.pending = true; } break;
     case 'groups': devices.setGroups(m.g || []); break;
-    case 'eco': eco.load(m.s); ui.refreshEconomy(); break;
+    case 'eco': eco.load(m.s); ui.refreshEconomy(); if (!$id('online').classList.contains('hidden')) renderOnline(); break;
     case 'clear': clearRange(true, true); ui.log('FULL RESET · THE RANGE IS AS NEW', 'ok'); break;
     case 'fly': if (!fleet.byId(m.id)) fleet.start(m); break;
     case 'drop': { const d = fleet.byId(m.id); if (d && !d.dropped) { d.dropped = true; fleet.hideCargo(d); } break; }
@@ -1587,7 +1590,52 @@ function renderOnline() {
   if (on) for (const p of net.players) { const i = document.createElement('i'); i.style.color = CREW_COLORS[p.slot % CREW_COLORS.length]; i.title = p.name; dots.appendChild(i); }
   $id('crewText').textContent = on ? `${net.code} · ${net.players.length}` : 'SOLO';
   $id('crewInd').classList.toggle('live', on);
+  // v1.5: the repeat-penalty switch (the host's rule; friends only see it)
+  const pen = !eco.noLoss, rb = $id('netRuleBtn');
+  rb.classList.toggle('off', !pen);
+  rb.setAttribute('aria-checked', String(pen));
+  rb.querySelector('em').textContent = pen ? 'ON' : 'OFF';
+  rb.disabled = isClient() || eco.sandbox;
+  $id('netRuleText').textContent = eco.sandbox ? 'Sandbox: tests pay nothing, the rule does not matter.'
+    : pen ? 'Testing the same device again pays less: the 3rd test in a row loses money.'
+    : 'Repeats never lose money: every test pays at least 1.2× the price.';
 }
+$id('netRuleBtn').onclick = () => {
+  if (isClient() || eco.sandbox) return;
+  eco.noLoss = !eco.noLoss;
+  audio.ui('click');
+  ui.log(eco.noLoss ? 'REPEAT PENALTY OFF · REPEATS NEVER LOSE MONEY' : 'REPEAT PENALTY ON · REPEATS PAY LESS', 'ok');
+  eco.onChange();
+  renderOnline();
+};
+// v1.5 UNSTUCK: hold the button 1 s to go back to the bunker spawn; a 10 s wait between uses. A driver's
+// jeep goes back to its parking spot too; a passenger just gets out (the jeep stays).
+let unstuckAt = -1e9;
+function unstuck() {
+  if (body.dead || tsar.on) { audio.ui('deny'); return; }
+  const left = 10 - (performance.now() - unstuckAt) / 1000;
+  if (left > 0) { audio.ui('deny'); ui.log(`UNSTUCK AGAIN IN ${Math.ceil(left)} s`, 'bad'); return; }
+  unstuckAt = performance.now();
+  if (body.driving && isDriver()) myJeep().reset();
+  toSpawn();
+  document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
+  audio.ui('radio');
+  ui.log('UNSTUCK · BACK AT THE BUNKER', 'ok');
+}
+function holdButton(b, fn, ms = 1000) {
+  let t0 = 0, raf = 0;
+  const stop = () => { cancelAnimationFrame(raf); t0 = 0; b.style.setProperty('--hold', '0'); };
+  const step = () => {
+    const k = (performance.now() - t0) / ms;
+    b.style.setProperty('--hold', Math.min(1, k).toFixed(3));
+    if (k >= 1) { stop(); fn(); return; }
+    raf = requestAnimationFrame(step);
+  };
+  b.onpointerdown = (e) => { e.preventDefault(); t0 = performance.now(); raf = requestAnimationFrame(step); };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+}
+holdButton($id('unstuckBtn'), unstuck);
+holdButton($id('setUnstuck'), unstuck);
 $id('crewInd').onclick = openOnline;
 $id('onlineClose').onclick = () => $id('online').classList.add('hidden');
 $id('netName').onchange = () => {
@@ -2039,14 +2087,7 @@ addEventListener('keydown', e => {
     case 'Digit2': take('det'); break;
     case 'KeyF': pickUp(); break;
     case 'KeyN': { const g = devices.nextFreeGroup(); ui.log(`GROUP ${g.name} SELECTED`, 'ok'); break; }
-    case 'BracketLeft': case 'BracketRight': {
-      if (selected.kind !== 'rocket') { ui.log('ELEVATION IS FOR ROCKETS', 'bad'); break; }
-      elevById[selected.id] = Math.max(10, Math.min(90, elevOf(selected) + (e.code === 'BracketRight' ? 5 : -5)));
-      tutStep('angle');
-      ghostKey = '';
-      showRocketInfo(selected);
-      break;
-    }
+    case 'BracketLeft': case 'BracketRight': nudgeElev(e.code === 'BracketRight' ? 5 : -5); break;
     case 'KeyC':
       followOn = !followOn;
       follow = null;
@@ -2302,6 +2343,14 @@ function updateExposure(dtReal) {
 let etaKey = '', etaText = '';
 // v1.3: the launch-angle dial's numbers: the ghost's real flight, or a flat-ground one (cached per angle)
 let gaugeFlat = { key: '', f: null };
+// [ ] (and the map's − / + buttons): the selected rocket's launch angle, 10° to 90° in 5° steps
+function nudgeElev(d) {
+  if (selected.kind !== 'rocket') { ui.log('ELEVATION IS FOR ROCKETS', 'bad'); return; }
+  elevById[selected.id] = Math.max(10, Math.min(90, elevOf(selected) + d));
+  tutStep('angle');
+  ghostKey = '';
+  showRocketInfo(selected);
+}
 function gaugeInfo() {
   const e = elevOf(selected), h = hobOf(selected);
   if (ghostFlight && ghost.visible) { const p = ghost.position; return { elev: e, range: Math.hypot(ghostFlight.impact.x - p.x, ghostFlight.impact.z - p.z), time: ghostFlight.time, hob: h }; }
@@ -2333,14 +2382,15 @@ function updateAim() {
   devices.update(realTime, aimed);
   const g = devices.groups[devices.current];
   const n = eco.stockOf(selected);
-  const cost = !eco.unlocked(selected) ? ' · 🔒 LOCKED' : n === Infinity ? '' : n ? ` · ×${n}` : ` · ${fmtMoney(eco.price(selected))}`;
+  const cost = !eco.unlocked(selected) ? ' · 🔒 LOCKED' : n === Infinity ? '' : n ? ` · ×${n}` : ' · NONE IN STOCK';
   const rep = tool === 'place' && !eco.sandbox && eco.nextTest(selected).loses ? ' · ⚠ REPEAT: PAYS LESS THAN IT COSTS' : '';
   // how the spot under the crosshair is served: by hand close to you, by air further out
   let how = '';
   if (tool === 'place' && ghost.visible) {
     const gp = ghost.position;
     if (noBuild(gp.x, gp.z)) how = ' · NO-GO';
-    else if (inReach(gp)) how = n === 0 ? ' · NONE IN STOCK · ORDER BY AIR (M)' : ' · BY HAND';
+    else if (inReach(gp)) how = n === 0 ? ' · NONE IN STOCK · BUY AT THE QUARTERMASTER (B)' : ' · BY HAND';
+    else if (n === 0) how = ' · NONE IN STOCK · BUY AT THE QUARTERMASTER (B)';
     else {
       const k = `${Math.round(gp.x / 20)}|${Math.round(gp.z / 20)}`;
       if (k !== etaKey) { etaKey = k; etaText = fmtClock(etaFor(gp.x, gp.z)); }

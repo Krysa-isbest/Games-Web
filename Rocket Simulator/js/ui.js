@@ -41,7 +41,7 @@ export function createUI(h, settings) {
       else { cost.textContent = fmtMoney(priceOf(it)); cost.className = 'cost' + (eco.money < priceOf(it) ? ' short' : ''); }
       const n = eco.stockOf(it);
       stk.textContent = locked ? TIERS[t].name.toUpperCase() : n === Infinity ? '' : n ? `×${n} IN STOCK` : 'NONE IN STOCK';
-      if (!locked && !n) stk.classList.add('none');
+      if (!locked && !n) { stk.classList.add('none'); el.classList.add('empty'); }
       el.title = locked ? `Locked: clear tier ${t} (${TIERS[t].name}) at the Quartermaster in the base` : '';
       el.onclick = () => h.onSelect(it);
       list.appendChild(el);
@@ -100,7 +100,7 @@ export function createUI(h, settings) {
     if (locked) txt.textContent = `🔒 TIER ${t} · ${TIERS[t].name.toUpperCase()}`;
     else if (eco.sandbox) txt.textContent = 'SANDBOX · FREE';
     else if (isFree(it)) txt.textContent = 'FREE KIT · ALWAYS AVAILABLE';
-    else { const n = eco.stockOf(it); txt.textContent = `${n ? '×' + n + ' IN STOCK' : 'NONE IN STOCK · AN AIR ORDER BUYS ONE'} · ${fmtMoney(priceOf(it))}`; }
+    else { const n = eco.stockOf(it); txt.textContent = `${n ? '×' + n + ' IN STOCK' : 'NONE IN STOCK · BUY IT AT THE QUARTERMASTER (B)'} · ${fmtMoney(priceOf(it))}`; }
   }
   // everything that shows money, stock or locks
   function refreshEconomy() {

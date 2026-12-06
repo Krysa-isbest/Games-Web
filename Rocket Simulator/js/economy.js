@@ -82,11 +82,14 @@ export class Economy {
     this.research = TIERS.map((_, i) => (ok && p.research && +p.research[i]) || 0);
     this.stats = { ...f.stats, ...(ok ? p.stats || {} : {}) };
     this.grantAt = ok ? p.grantAt ?? null : null;
+    // v1.5: the host's switch on the online screen: with the penalty OFF, repeats never pay under 1.2×
+    this.noLoss = ok ? !!p.noLoss : false;
   }
+  payFactor(n) { return this.noLoss ? Math.max(1.2, repeatFactor(n)) : repeatFactor(n); }
   toJSON() {
     const since = {};
     for (const [id, s] of Object.entries(this.since)) if (this.tests[id] && s.size) since[id] = [...s];
-    return { mode: this.mode, money: Math.round(this.money), tier: this.tier, stock: { ...this.stock }, tests: { ...this.tests }, since, ever: [...this.ever], research: [...this.research], stats: { ...this.stats }, grantAt: this.grantAt };
+    return { mode: this.mode, money: Math.round(this.money), tier: this.tier, stock: { ...this.stock }, tests: { ...this.tests }, since, ever: [...this.ever], research: [...this.research], stats: { ...this.stats }, grantAt: this.grantAt, noLoss: this.noLoss };
   }
   get sandbox() { return this.mode === 'sandbox'; }
 
@@ -148,7 +151,7 @@ export class Economy {
       this.onChange();
       return { ok: true };
     }
-    if (!canBuy) return { error: `NO ${it.name.toUpperCase()} IN STOCK · BUY AT THE QUARTERMASTER, OR ORDER IT BY AIR (M)`, noStock: true };
+    if (!canBuy) return { error: `NO ${it.name.toUpperCase()} IN STOCK · BUY IT AT THE QUARTERMASTER (B) FIRST`, noStock: true };
     const p = priceOf(it);
     if (this.money < p) return { error: `NOT ENOUGH MONEY · ${it.name.toUpperCase()} COSTS ${fmtMoney(p)}` };
     this.money -= p;
@@ -179,7 +182,7 @@ export class Economy {
     // fresh data pays more; the same test again and again pays a little less than the device cost
     // a fresh test pays 1.8× the device's price; repeats pay 1.2×, 0.85×, then 0.6× until three
     // other devices have been tested since (then it counts as fresh again)
-    add(n < 1 ? 'TEST DATA' : `TEST DATA · REPEAT ×${n + 1}`, repeatFactor(n));
+    add(n < 1 ? 'TEST DATA' : `TEST DATA · REPEAT ×${n + 1}`, this.payFactor(n));
     if (!this.ever.has(it.id)) add('FIRST TEST OF THIS DEVICE', 0.5, 'gold');
     if (ctx.chainN > 1) add(`CHAIN OF ${ctx.chainN}`, 0.06 * Math.min(ctx.chainN - 1, 9));
     if (ctx.kinds > 1) add(`MIXED CHAIN · ${ctx.kinds} TYPES`, 0.06 * Math.min(ctx.kinds - 1, 9));
@@ -195,7 +198,7 @@ export class Economy {
   // and how many other devices still have to be tested before it is fresh again
   nextTest(it) {
     const n = this.tests[it.id] || 0;
-    return { n, factor: repeatFactor(n), loses: !isFree(it) && repeatFactor(n) < 1, others: Math.max(0, FRESH_AFTER - (this.since[it.id]?.size || 0)) };
+    return { n, factor: this.payFactor(n), loses: !isFree(it) && this.payFactor(n) < 1, others: Math.max(0, FRESH_AFTER - (this.since[it.id]?.size || 0)) };
   }
   // A test happened: pay it (career only) and count it toward research
   record(it, ctx = {}) {

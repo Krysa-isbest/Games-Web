@@ -98,6 +98,7 @@
       <button class="btn" id="autoBtn" title="Put the device down at a safe distance ahead (R): by hand when it is close, by air when it is far">PLACE AHEAD <kbd>R</kbd></button>
       <button class="btn ghost" id="clearBtn" title="Reset the ground (X): craters, scorch, debris, smoke and spent launchers go; devices waiting to fire stay">RESET GROUND <kbd>X</kbd></button>
       <button class="btn ghost danger hold" id="resetBtn" title="Hold to reset everything (Shift+X twice): devices go back to stock, the range is as new"><i></i>HOLD · FULL RESET</button>
+      <button class="btn ghost hold" id="unstuckBtn" title="Stuck somewhere? Hold to go back to the bunker (your jeep comes back too if you drive it)"><i></i>HOLD · UNSTUCK</button>
     </div>
   </div>
 </aside>
@@ -299,6 +300,11 @@
       <div class="tm-yield" id="tmYield">—</div>
       <div class="tm-row"><span>Stock</span><b id="tmStock">—</b></div>
       <div class="tm-row"><span>Rings</span><b id="tmRings">—</b></div>
+      <div class="tm-elev hidden" id="tmElevRow">
+        <div class="tm-elev-dial"><i id="tmElevNeedle"></i></div>
+        <div class="tm-elev-mid"><span>Launch angle <kbd>[</kbd><kbd>]</kbd></span><b id="tmElev">45°</b><small id="tmElevInfo"></small></div>
+        <div class="tm-elev-btns"><button class="mini" id="tmElevUp" title="Steeper (])">+</button><button class="mini" id="tmElevDown" title="Flatter ([)">−</button></div>
+      </div>
       <div class="tm-row"><span>Rocket heading <kbd>Q</kbd><kbd>E</kbd></span><b id="tmHeading">—</b><button class="mini ghost" id="tmAuto" title="Point rockets away from the base">AUTO</button></div>
     </div>
     <div class="panel-sub">FLEET</div>
@@ -328,6 +334,7 @@
   <div class="set-body" id="setBody"></div>
   <div class="set-foot">
     <button class="btn ghost" id="setReset">RESET ALL</button>
+    <button class="btn ghost hold" id="setUnstuck" title="Stuck somewhere? Hold to go back to the bunker"><i></i>HOLD · UNSTUCK</button>
     <p class="set-note">Every number in the game comes from real blast formulas: Kinney-Graham overpressure, Rankine-Hugoniot shock speed, Sedov-Taylor fireball growth and Stefan-Boltzmann light.</p>
   </div>
 </div>
@@ -366,6 +373,10 @@
       <div class="net-code"><small>ROOM CODE</small><b id="netCodeShow">-----</b><button class="mini" id="netCopy">COPY LINK</button></div>
       <div class="net-list" id="netList"></div>
       <button class="btn ghost" id="netLeave">LEAVE</button>
+    </div>
+    <div class="net-rule" id="netRule">
+      <div><small>RANGE RULE · HOST ONLY · SAVED WITH THIS RANGE</small><b>REPEAT PENALTY</b><span id="netRuleText"></span></div>
+      <button class="rule-switch" id="netRuleBtn" role="switch" aria-checked="true"><i></i><em>ON</em></button>
     </div>
     <div class="net-status" id="netStatus"></div>
   </div>
