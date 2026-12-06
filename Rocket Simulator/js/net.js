@@ -6,11 +6,14 @@
 export const MAX_PLAYERS = 6;
 export const MAX_MSG = 14000;
 const PART = 12000;
-const PREFIX = 'rocketsim-v1-';
+let PREFIX = 'rocketsim-v1-';
+// another map can use its own rooms (and a smaller crew)
+export function setRoom(prefix, max) { PREFIX = prefix; net.max = max; }
 const RETRIES = 5;
 
 export const net = {
   role: 'off',          // 'off' | 'host' | 'client'
+  max: MAX_PLAYERS,
   code: '', slot: 0, name: 'Operator',
   players: [],          // [{ slot, name }]
   peers: [],            // host: client connections (each has .slot)
@@ -87,7 +90,7 @@ export function hostRoom(name) {
 function onHostData(conn, d) {
   if (d.t === 'hello') {
     if (conn.slot !== undefined) return;
-    const free = [1, 2, 3, 4, 5].find(s => !net.players.some(p => p.slot === s));
+    const free = [1, 2, 3, 4, 5].find(s => s < net.max && !net.players.some(p => p.slot === s));
     if (free === undefined) { trySend(conn, { t: 'full' }); setTimeout(() => conn.close(), 400); return; }
     conn.slot = free;
     net.peers.push(conn);
@@ -151,7 +154,7 @@ export function joinRoom(code, name) {
       c.on('data', (raw) => {
         const d = asm(raw);
         if (!d) return;
-        if (d.t === 'full') { fail('That room is full (6 players).'); return; }
+        if (d.t === 'full') { fail(`That room is full (${net.max} players).`); return; }
         if (d.t === 'welcome') {
           net.slot = d.slot; tries = 0;
           if (!welcomed) { welcomed = true; settled = true; resolve(d.slot); }
