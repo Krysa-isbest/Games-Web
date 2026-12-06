@@ -1,1 +1,1 @@
-Games that are made by me and my friend for fun.
+A website containing all of the games me and my friend created.
