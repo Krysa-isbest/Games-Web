@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rocket Simulator · Pick a map</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9A%80%3C/text%3E%3C/svg%3E">
+<title>Banger Games</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="party.css">
+<link rel="stylesheet" href="files.css">
+<link rel="stylesheet" href="chat.css">
 <style>
-/* the same look as the Banger Games hub */
 :root{
   --bg:#f3eee6; --paper:#fbf8f3; --ink:#1f1b16; --soft:#6b6257; --faint:#a39a8e;
   --line:#e2d9cc; --accent:#b8502f; --live:#3f8a5f;
@@ -17,58 +18,121 @@
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:100vh;-webkit-font-smoothing:antialiased}
-.wrap{max-width:1160px;margin:0 auto;padding:56px 24px 72px}
+.wrap{max-width:1160px;margin:0 auto;padding:64px 24px 80px}
 
+/* header */
 header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:40px;padding-bottom:28px;border-bottom:1px solid var(--line)}
 .eyebrow{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
 h1{font-family:var(--serif);font-weight:400;font-size:clamp(40px,6vw,64px);line-height:1.02;margin:0;letter-spacing:-.02em}
 h1 em{font-style:italic;color:var(--accent)}
-.tagline{color:var(--soft);font-size:16px;margin:12px 0 0;max-width:480px;line-height:1.5}
-.back{font:500 14px var(--sans);color:var(--soft);background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:12px 18px;text-decoration:none;transition:background .15s,color .15s,border-color .15s}
-.back:hover{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+.tagline{color:var(--soft);font-size:16px;margin:12px 0 0;max-width:440px;line-height:1.5}
 
-.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:32px}
+.filters{display:flex;gap:4px;background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:4px}
+.chip{font:500 14px var(--sans);color:var(--soft);background:none;border:0;border-radius:999px;padding:8px 16px;cursor:pointer;transition:background .15s,color .15s}
+.chip:hover{color:var(--ink)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.count{font-size:12px;opacity:.6;margin-left:4px}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sortbtn{font:500 14px var(--sans);color:var(--soft);background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:12px 16px;cursor:pointer;transition:background .15s,color .15s}
+.sortbtn:hover{color:var(--ink)}
+.sortbtn[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+/* grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:28px}
+.item{display:flex;flex-direction:column}
+.item.hidden{display:none}
 .card{
-  display:flex;flex-direction:column;text-decoration:none;color:inherit;
-  background:var(--paper);border:1px solid var(--line);border-radius:18px;overflow:hidden;
+  display:flex;flex-direction:column;text-decoration:none;color:inherit;flex:1;
+  background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;
   box-shadow:0 1px 2px rgba(60,40,20,.04);transition:transform .25s ease,box-shadow .25s ease;
 }
-.card:hover,.card:focus-visible{transform:translateY(-5px);box-shadow:0 24px 50px -20px rgba(60,40,20,.4);outline:none}
-.art{position:relative;aspect-ratio:16/9;overflow:hidden}
-.art svg{width:100%;height:100%;display:block;transition:transform .7s ease}
+.card:hover{transform:translateY(-4px);box-shadow:0 18px 40px -18px rgba(60,40,20,.35)}
+.art{position:relative;aspect-ratio:2/1;overflow:hidden}
+.art svg{width:100%;height:100%;display:block;transition:transform .6s ease}
 .card:hover .art svg{transform:scale(1.04)}
-.flags{position:absolute;top:16px;left:16px;display:flex;gap:6px}
-.flag{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;background:rgba(251,248,243,.92);color:var(--ink);border-radius:999px;padding:5px 11px}
-.flag.new{color:#fff;background:rgba(214,124,30,.95)}
-.go{
-  position:absolute;right:18px;bottom:18px;display:flex;align-items:center;gap:8px;
-  font:600 14px var(--sans);color:var(--ink);background:rgba(251,248,243,.94);border-radius:999px;padding:10px 16px 10px 14px;
+.play{
+  position:absolute;right:14px;bottom:14px;width:42px;height:42px;border-radius:50%;
+  background:rgba(251,248,243,.92);display:grid;place-items:center;
   opacity:0;transform:translateY(6px);transition:all .25s ease;
 }
-.go svg{width:16px;height:16px}
-.card:hover .go,.card:focus-visible .go{opacity:1;transform:none}
-.body{padding:24px 26px 24px;display:flex;flex-direction:column;gap:10px;flex:1}
+.card:hover .play{opacity:1;transform:none}
+.flags{position:absolute;top:14px;left:14px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.flag.big{color:#fff;background:rgba(184,80,47,.94)}
+.flag.vr{color:#fff;background:rgba(32,120,160,.94)}
+.flag.pt{color:#fff;background:rgba(46,140,80,.94)}
+.flag.upd{color:#fff;background:rgba(214,124,30,.95)}
+.flag{
+  font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  background:rgba(251,248,243,.92);color:var(--live);border-radius:999px;padding:5px 10px;display:flex;align-items:center;gap:6px;
+}
+.flag i{width:6px;height:6px;border-radius:50%;background:var(--live);animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.body{padding:20px 22px 22px;display:flex;flex-direction:column;gap:8px;flex:1}
 .title{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.body h2{font-family:var(--serif);font-weight:600;font-size:30px;margin:0;letter-spacing:-.01em}
+.body h2{font-family:var(--serif);font-weight:600;font-size:24px;margin:0;letter-spacing:-.01em}
 .sub{font-size:13px;color:var(--faint)}
-.body p{margin:0;color:var(--soft);font-size:15px;line-height:1.6}
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-.tags span{font-size:12.5px;color:var(--soft);background:var(--bg);border-radius:999px;padding:5px 11px}
-.meta{margin-top:auto;padding-top:16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--soft)}
-.mode{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--accent)}
+.body p{margin:0;color:var(--soft);font-size:14.5px;line-height:1.55}
+.meta{margin-top:auto;padding-top:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--soft)}
+.mode{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--ink)}
 .mode svg{width:16px;height:16px}
+.mode.mp{color:var(--accent)}
 .meta .sep{width:3px;height:3px;border-radius:50%;background:var(--faint)}
-.save{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--live);font-weight:500;min-height:20px}
-.save i{width:7px;height:7px;border-radius:50%;background:var(--live)}
-.save.none{color:var(--faint);font-weight:400}
-.save.none i{background:var(--line)}
 
-footer{margin-top:56px;padding-top:24px;border-top:1px solid var(--line);color:var(--faint);font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.below{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.fav{background:none;border:0;cursor:pointer;font-size:19px;line-height:1;padding:2px 6px;color:var(--line);transition:color .15s,transform .15s}
+.fav:hover{color:var(--faint);transform:scale(1.15)}
+.fav[aria-pressed="true"]{color:#d6a21e}
+.logbtn{
+  margin:0 0 0 4px;font:500 13px var(--sans);color:var(--soft);
+  background:none;border:0;padding:4px 2px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+  border-bottom:1px solid transparent;transition:color .15s,border-color .15s;
+}
+.logbtn:hover{color:var(--ink);border-color:var(--ink)}
+.logbtn .dot{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.logbtn.live .dot{background:var(--live)}
+.ptime{margin-left:auto;font-size:12.5px;color:var(--faint);white-space:nowrap}
+.prow{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 0;border-top:1px solid var(--line);font-size:14.5px}
+.prow b{font:600 16px var(--serif)}
+.prow span{color:var(--soft)}
+.prow i{grid-column:1/-1;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.prow i em{display:block;height:100%;background:var(--accent);border-radius:3px}
+.ptotal{font:600 30px var(--serif);margin:0 0 4px}
+.preset{margin-top:16px;font:500 13px var(--sans);color:var(--faint);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+.preset:hover{color:var(--accent)}
+
+footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--line);color:var(--faint);font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.rat{text-decoration:none;font-size:15px;opacity:.18;filter:grayscale(1);transition:opacity .2s,filter .2s}
+.rat:hover{opacity:1;filter:none}
+
+/* changelog dialog */
+dialog{
+  border:0;border-radius:18px;padding:0;max-width:520px;width:calc(100% - 32px);
+  background:var(--paper);color:var(--ink);box-shadow:0 30px 80px -20px rgba(40,25,10,.45);
+}
+dialog[open]{animation:pop .2s ease}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}}
+dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
+.dhead{display:flex;align-items:flex-start;gap:12px;padding:24px 26px 16px}
+.dhead div{flex:1}
+.dhead h3{margin:0;font:600 26px var(--serif)}
+.x{font:400 22px var(--sans);color:var(--soft);background:none;border:1px solid var(--line);border-radius:50%;width:36px;height:36px;cursor:pointer;line-height:1}
+.x:hover{color:var(--ink);border-color:var(--soft)}
+.status{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--soft);margin-top:8px}
+.status i{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.status.live{color:var(--live)}.status.live i{background:var(--live)}
+.dbody{padding:4px 26px 26px;max-height:60vh;overflow:auto}
+.note{font-size:14px;color:var(--soft);background:var(--bg);border-radius:10px;padding:10px 12px;margin:0 0 16px;line-height:1.5}
+.entry{padding:14px 0;border-top:1px solid var(--line)}
+.entry b{font:600 17px var(--serif)}
+.entry small{color:var(--faint);margin-left:8px;font-size:13px}
+.entry ul{margin:8px 0 0;padding-left:18px;color:var(--soft);font-size:14.5px;line-height:1.6}
+.empty{color:var(--faint);margin:0;padding:14px 0;border-top:1px solid var(--line);font-size:14.5px}
 
 @media (max-width:560px){
-  .wrap{padding:36px 16px 56px}
-  .maps{grid-template-columns:1fr}
-  .go{opacity:1;transform:none}
+  .wrap{padding:40px 16px 60px}
+  .grid{grid-template-columns:1fr}
+  .tools,.filters{width:100%}.chip{flex:1;padding:8px 6px}
+  .play{opacity:1;transform:none}
 }
 </style>
 </head>
@@ -76,101 +140,1364 @@ footer{margin-top:56px;padding-top:24px;border-top:1px solid var(--line);color:v
 <div class="wrap">
   <header>
     <div>
-      <p class="eyebrow">Rocket Simulator</p>
-      <h1>Pick a <em>map</em></h1>
-      <p class="tagline">Two places to blow things up. Each map is its own game with its own save, and friends join you on the map you pick.</p>
+      <p class="eyebrow">Browser games</p>
+      <h1>Banger <em>Games</em></h1>
+      <p class="tagline">A small collection of games that run right in your browser. Pick one and play — some are better with friends.</p>
     </div>
-    <a class="back" href="../index.html" target="_top">← All games</a>
+    <div class="tools">
+      <div class="filters" role="group" aria-label="Filter games">
+        <button class="chip" data-f="all" aria-pressed="true">All</button>
+        <button class="chip" data-f="mp" aria-pressed="false">Multiplayer</button>
+        <button class="chip" data-f="solo" aria-pressed="false">Single player</button>
+      </div>
+      <button class="sortbtn" id="sortNew" aria-pressed="false" title="Games with the newest changelog first">Recently updated</button>
+      <button class="sortbtn" id="ptBtn" title="How long you've played each game">⏱ Playtime</button>
+    </div>
   </header>
 
-  <main class="maps">
-    <a class="card" href="desert/index.html">
-      <div class="art">
-        <svg viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs><linearGradient id="grs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2a3e"/><stop offset=".55" stop-color="#c2643a"/><stop offset="1" stop-color="#f0b060"/></linearGradient>
-          <radialGradient id="grsf" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0"/><stop offset=".4" stop-color="#ffc040"/><stop offset="1" stop-color="#ff5a20" stop-opacity="0"/></radialGradient></defs>
-          <rect width="400" height="225" fill="url(#grs)"/>
-          <g fill="#7a4a3a" opacity=".55"><path d="M0 172 L40 150 L70 160 L110 140 L150 158 L190 150 L230 166 L400 160 V190 H0 Z"/></g>
-          <ellipse cx="250" cy="178" rx="150" ry="44" fill="url(#grsf)" opacity=".7"/>
-          <path d="M240 178 C238 136 242 108 240 80 L262 80 C260 108 264 136 262 178 Z" fill="#d8b890" opacity=".9"/>
-          <ellipse cx="251" cy="71" rx="66" ry="32" fill="#e8c8a0"/>
-          <ellipse cx="251" cy="62" rx="51" ry="23" fill="#f4dcb8"/>
-          <ellipse cx="251" cy="82" rx="60" ry="11" fill="#b88a68" opacity=".8"/>
-          <ellipse cx="251" cy="168" rx="32" ry="13" fill="url(#grsf)"/>
-          <path d="M0 188 Q120 178 200 186 T400 184 V225 H0 Z" fill="#a67c4e"/>
-          <path d="M0 202 Q150 194 260 204 T400 200 V225 H0 Z" fill="#8a6440"/>
-          <g fill="#3a3f26"><rect x="40" y="178" width="34" height="12"/><rect x="34" y="186" width="46" height="6"/><rect x="52" y="181" width="10" height="2" fill="#111"/></g>
-          <g stroke="#2a2c27" stroke-width="2"><line x1="110" y1="190" x2="128" y2="150"/></g><path d="M126 146 l6 -10 l3 12 z" fill="#ddd"/>
-        </svg>
-        <div class="flags"><span class="flag">Map 1</span></div>
-        <span class="go">Play the desert <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      </div>
-      <div class="body">
-        <div class="title"><h2>Desert Test Range</h2><span class="sub">Range 7 · modern day</span></div>
-        <p>Test real explosives on a military range, from a firecracker to a 50-megaton bomb. Place devices by hand or order them flown out, chain them, watch from the bunker, earn money from every test and drive your jeep around the base.</p>
-        <div class="tags"><span>Real blast physics</span><span>Jeeps &amp; aircraft</span><span>The bunker</span><span>Tiers to clear</span></div>
-        <div class="save none" id="saveDesert"><i></i>No saved range yet</div>
-        <div class="meta">
-          <span class="mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c0-3 2.5-5.2 5.5-5.2s5.5 2.2 5.5 5.2"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 13.9c3 .1 5 2.1 5 5.1"/></svg>Online co-op · up to 6</span>
-          <span class="sep"></span><span>Simulation · First person</span>
-        </div>
-      </div>
-    </a>
+  <main class="grid" id="grid"></main>
 
-    <a class="card" href="mine/index.html">
-      <div class="art">
-        <svg viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs>
-            <linearGradient id="gmk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2236"/><stop offset=".5" stop-color="#6b4a5a"/><stop offset="1" stop-color="#e0955a"/></linearGradient>
-            <radialGradient id="gml" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe7a8"/><stop offset=".35" stop-color="#ffb04a" stop-opacity=".9"/><stop offset="1" stop-color="#ff7a20" stop-opacity="0"/></radialGradient>
-            <linearGradient id="gmm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3a36"/><stop offset="1" stop-color="#2a201c"/></linearGradient>
-          </defs>
-          <rect width="400" height="225" fill="url(#gmk)"/>
-          <circle cx="318" cy="52" r="15" fill="#f6dfb4" opacity=".85"/>
-          <path d="M0 140 L45 98 L80 120 L128 76 L170 110 L210 90 L250 118 L300 84 L345 112 L400 96 V170 H0 Z" fill="#5a4656" opacity=".75"/>
-          <path d="M0 168 L60 120 L120 60 L160 84 L200 40 L246 78 L290 66 L340 112 L400 128 V200 H0 Z" fill="url(#gmm)"/>
-          <path d="M200 40 L212 58 L205 56 L198 66 L192 54 Z" fill="#d8cfc4" opacity=".7"/>
-          <g fill="#1c1a14"><path d="M28 176 l10 -34 l10 34 z"/><path d="M44 178 l8 -26 l8 26 z"/><path d="M348 176 l11 -38 l11 38 z"/><path d="M366 178 l8 -26 l8 26 z"/><path d="M330 180 l7 -22 l7 22 z"/></g>
-          <ellipse cx="200" cy="150" rx="70" ry="44" fill="url(#gml)" opacity=".55"/>
-          <path d="M176 176 V136 Q200 122 224 136 V176 Z" fill="#120d0a"/>
-          <ellipse cx="200" cy="160" rx="16" ry="12" fill="url(#gml)"/>
-          <g fill="#8a6440"><rect x="170" y="128" width="8" height="50"/><rect x="222" y="128" width="8" height="50"/><rect x="164" y="122" width="72" height="9"/></g>
-          <rect x="184" y="108" width="32" height="12" fill="#c9b48e"/><rect x="186" y="110" width="28" height="2" fill="#5a4030"/><rect x="186" y="114" width="20" height="2" fill="#5a4030"/>
-          <path d="M0 176 Q200 170 400 178 V225 H0 Z" fill="#6e5038"/>
-          <g fill="#3a2a1e"><path d="M190 176 L120 225 H136 L194 176 Z"/><path d="M210 176 L280 225 H264 L206 176 Z"/></g>
-          <g fill="#4e3826"><rect x="180" y="180" width="40" height="3"/><rect x="170" y="190" width="60" height="4"/><rect x="156" y="203" width="88" height="5"/><rect x="138" y="218" width="124" height="6"/></g>
-          <g transform="translate(220 172)"><path d="M0 0 h46 l-5 20 h-36 z" fill="#2c2420"/><rect x="2" y="-2" width="42" height="4" fill="#4a3c30"/><circle cx="12" cy="22" r="4" fill="#1a1410"/><circle cx="34" cy="22" r="4" fill="#1a1410"/><g fill="#c9a24a"><circle cx="14" cy="-4" r="4"/><circle cx="22" cy="-6" r="3.5"/><circle cx="30" cy="-4" r="4"/></g></g>
-          <g transform="translate(148 150)"><rect x="-1" y="0" width="2" height="26" fill="#3a2a1e"/><rect x="-5" y="-8" width="10" height="11" rx="2" fill="#2a2018"/><rect x="-3" y="-6" width="6" height="7" fill="#ffcf6a"/></g>
-          <circle cx="148" cy="147" r="20" fill="url(#gml)" opacity=".6"/>
-        </svg>
-        <div class="flags"><span class="flag">Map 2</span><span class="flag new">New</span></div>
-        <span class="go">Go up to the mine <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      </div>
-      <div class="body">
-        <div class="title"><h2>The Old Mountain Mine</h2><span class="sub">Hollow Peak No. 3 · 1897</span></div>
-        <p>Blast an abandoned gold mine with dynamite you build at the workbench. Lay wire to a plunger box, shore up the roof before it falls, cart the ore out and sell every piece at the assay office. Then bring the whole mountain down.</p>
-        <div class="tags"><span>Dynamite workbench</span><span>Wire &amp; plunger</span><span>Roof collapses</span><span>Rare finds</span></div>
-        <div class="save none" id="saveMine"><i></i>No claim yet</div>
-        <div class="meta">
-          <span class="mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c0-3 2.5-5.2 5.5-5.2s5.5 2.2 5.5 5.2"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 13.9c3 .1 5 2.1 5 5.1"/></svg>Online co-op · up to 4</span>
-          <span class="sep"></span><span>Mining · First person</span>
-        </div>
-      </div>
-    </a>
-  </main>
-
-  <footer><span>Banger Games · Rocket Simulator</span><span>Each map keeps its own saves in this browser.</span></footer>
+  <footer><span>Banger Games</span><a class="rat" href="School/index.html" aria-label="School">🐀</a><span id="total"></span></footer>
 </div>
+
+<dialog id="log">
+  <div class="dhead">
+    <div><h3 id="logTitle">Changelog</h3><div id="logStatus"></div></div>
+    <button class="x" id="logClose" aria-label="Close">×</button>
+  </div>
+  <div class="dbody" id="logBody"></div>
+</dialog>
+
+<dialog id="pt">
+  <div class="dhead">
+    <div><h3>Playtime</h3><div class="status"><i></i>Saved in this browser only</div></div>
+    <button class="x" id="ptClose" aria-label="Close">×</button>
+  </div>
+  <div class="dbody" id="ptBody"></div>
+</dialog>
+
 <script>
-// what you have saved on each map (both maps save in this browser, so the old saves still load here)
-function read(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
-function show(id, text) { const el = document.getElementById(id); if (!text) return; el.classList.remove('none'); el.lastChild.textContent = text; }
-{
-  const idx = read('rocketsim.saves.v1');
-  if (Array.isArray(idx) && idx.length) show('saveDesert', idx.length === 1 ? '1 saved range' : idx.length + ' saved ranges');
-  const m = read('rs-mine-save-1');
-  if (m && m.v === 1) show('saveMine', 'Your claim · $' + Math.floor(m.money || 0).toLocaleString('en-US') + ' in the purse · ' + Math.round((m.played || 0) / 60) + ' min worked');
+/* Edit this list to add games or changelog entries.
+   changelog entries look like: { version: '1.1', date: '2026-10-26', notes: ['Added X', 'Fixed Y'] }
+   or use a title instead of a version: { title: 'New feature', date: '...', notes: [...] } — newest first */
+const GAMES = [
+  {
+    file: 'Rocket Simulator/index.html', title: 'Rocket Simulator', subtitle: 'Range 7 test site', art: 'rocketsim',
+    desc: 'Test real explosives on a desert military range, from a firecracker to a 50-megaton bomb. Blasts follow real physics: fireballs, shock waves, craters and mushroom clouds at true scale. Place devices by hand or order them flown out by helicopter or cargo plane, link them into timed chains, watch from the bunker, earn money from every test and clear new tiers at the Quartermaster. Drive your jeep around the base, and stay out of the red ring.',
+    mp: 'Online co-op · up to 6', mpNote: 'Online with up to 6 players: one hosts a room (J in the game) and friends join with its 5-letter code.', lang: 'English', genre: 'Simulation · First person',
+    updating: true, changelog: [
+      { version: '2.1', date: '2026-12-07', notes: [
+        'Rocket Simulator now opens on a map picker in the Banger Games style: choose the Desert Test Range or the Old Mountain Mine. Each card shows whether you already have a save there.',
+        'The two maps are now separate games in their own folders, so each loads only its own files. Your old saves still load on both maps.',
+      ] },
+      { version: '2.0', date: '2026-12-06', notes: [
+        'THE MINE: co-op. Up to 4 miners on one claim. Press Esc, open the Crew tab and choose "Open the claim to a crew", then send your friends the 5-letter code or the invite link. Friends can also join from the letter at the start.',
+        'The one who opens the claim keeps the mine, the shared purse and the save. Everyone blasts, wires, digs, carries ore, pushes the cart, builds supports, works the bench and the office, and nails boards on the yard jobs together. Each miner has their own three pockets.',
+        'Other miners are shown in work coats and hats with a cap lamp, with their name on a tag.',
+        'THE ENDING: once the claim has earned $2,500, the office sells the mountain shot, a crate of fifty sticks. Set it at least 25 m into the tunnel, wire it to a plunger box, and bring the whole face of Hollow Peak down, watched from the valley road. Then the Gazette prints the story of your claim.',
+      ] },
+      { version: '1.9', date: '2026-12-06', notes: [
+        'THE MINE: rare finds. Now and then a blast throws out something rare: a geode, an emerald, an ammonite, a trilobite, an old pocket watch, a miner\'s pick or a pouch of coins. They turn up more often the deeper you dig, and sell for $40 to $260.',
+        'Sell your first rare find and the office grants you a licence. The best workbench parts (copper casing, the 60% gelignite, the waterproof fuse, the six-stick bundle) need it.',
+        'Copper pipe comes from the next town on the horse wagon: you pay at the bench and it is stocked about 90 seconds later.',
+        'Work in the yard: when the purse is thin, the assay office has carpentry jobs. Carry boards from the pile to the frame left of the office and drive the nails with timed strikes. $60 or $110 a job.',
+        'Credit: borrow $200 or $500 at the office. You pay back 110%, and 30% of everything you earn goes to the loan until it is clear. You can also pay it off at the counter. The purse shows what you owe.',
+      ] },
+      { version: '1.8', date: '2026-12-06', notes: [
+        'THE MINE: the roof. Every blast loads the roof over the tunnel, and a gauge under the place name shows how it is holding (sound, creaking, cracking).',
+        'Where there is no timbering, the roof can give way. A red notice counts down 40 to 60 seconds while dust trickles, stones drop and the rock groans.',
+        'Buy timber at the assay office (4 pieces) and raise a support set: two posts, the cap and the lagging, one click each. A finished set in time holds the roof.',
+        'If it comes down, that part of the tunnel fills with fallen rock: harder than before, with only stone and coal in it. Anything left in there is buried, and wires through it are cut. Blasts close to a support set can blow it down.',
+      ] },
+      { version: '1.7', date: '2026-12-06', notes: [
+        'THE MINE: the workbench. Press E at the bench and the view moves onto the turntable, where your charge turns slowly between two clamps.',
+        'Click a part of the charge, or its name, and a drawer of parts slides out. There are six modules: casing (paper, waxed cloth, tin, copper pipe), filling (plain, 20, 40 and 60 % dynamite), fuse, end (clay plug or shaped tip), bundle (1, 3 or 6 sticks) and handle. Every part changes how the charge looks.',
+        'Live bars show the charge\'s power, blast reach, safety, dust and misfires. Better parts are stocked once for money, then each charge costs a little. A plain stick is still free.',
+        'Your design changes the blast: its strength, how far it reaches, how much dust it makes, and whether it misfires. A long fuse goes off later, and safer charges are rarely set off by a blast close by.',
+      ] },
+      { version: '1.6', date: '2026-12-06', notes: [
+        'NEW MAP, first part: THE OLD MOUNTAIN MINE (1897). Open it from the start screen. It is single player for now; co-op comes later.',
+        'Plain sticks of dynamite are free at the workbench. Set them in the rock, then wire them up and fire them with a plunger box.',
+        'Wire is real: buy coils by the metre. A coil unrolls behind you as you walk, and you can chain charges, branch them with a splitter, splice onto a loose end, or reel a wire back in. Blasts cut any wire close by. You can place as many plunger boxes as you like, and each one fires only what is wired to it.',
+        'Mine blasts are short, with lots of rock dust that hangs in the tunnel and echoes that ring down it. Deeper rock is harder, so set several sticks together.',
+        'Ore (coal, iron, copper, quartz, silver, gold) falls out of the veins you blast or pick. Carry it, throw it, or load it into the ore cart, then sell it at the assay office.',
+        'Three item slots plus empty hands. The foreman leaves notes the first time you meet something new; turn them off in Settings at any time.',
+      ] },
+      { version: '1.5', date: '2026-12-06', notes: [
+        'New host switch on the online screen (J): REPEAT PENALTY. Turn it off and testing the same device again never loses money (repeats pay at least 1.2×). It is saved with each range.',
+        'Placing only uses your stock now: buy devices at the Quartermaster (B) first. Air orders no longer buy on the spot, and devices you have none of are greyed out.',
+        'Set the rocket launch angle on the tactical map too: [ ] keys or the − / + buttons, with a small dial showing the range and flight time.',
+        'New UNSTUCK button (Tab panel and Settings): hold it to go back to the bunker. If you drive a jeep, it comes back too.'
+      ] },
+      { version: '1.4', date: '2026-12-05', notes: [
+        'Four seats in every jeep: driver, front, back left and back right. E takes the wheel if it is free, otherwise the nearest free seat.',
+        'Passengers look around freely with the mouse while the jeep drives. When the driver gets out, the passengers stay in their seats and anyone can take the wheel.',
+        'Space is now only a jump, everywhere. Firing is done only with the big red button in the bunker or the detonator (2, then click).',
+        'The tag under the crosshair still shows when a linked group is ready, and now tells you to fire it with a button.',
+        'Far-away players\' name tags no longer grow huge.',
+        'The Tsar ending skips with Esc.'
+      ] },
+      { version: '1.3', date: '2026-12-05', notes: [
+        'A launch-angle dial next to the crosshair while you hold a rocket: the angle with a needle, the [ ] keys, the range and the flight time.',
+        'Space fires a linked group again, from anywhere, when it has 2 or more devices, so every device earns the chain bonuses. A tag under the crosshair shows when a group is ready. A single device still needs the big red button or the detonator.',
+        'A field manual for new careers: a 7-step checklist that ticks itself off (crate, take, set down, angle, link, fire, get paid). You can skip it.',
+        'HOST on the start screen asks which range to open first: any of your saves, or a new career or sandbox.',
+        'The rocket follow camera (C) works: the mouse swings around the rocket instead of cancelling it, the wheel zooms, it no longer lags behind fast rockets, "follow the next rocket" really follows, and at the impact it pulls back to a safe distance.',
+        'Money: a fresh test never loses money (1.8× the price, plus the first-test and close-watching bonuses). Testing the same device again and again does: 1.2×, then 0.85× and 0.6× until you test 3 other devices. The shop marks a device in red when its next test would be a loss, and so does the place label.',
+        'The handheld LAUNCH button is a proper detonator box now (it used to float with a skewed cover).'
+      ] },
+      { version: '1.2', date: '2026-12-05', notes: [
+        'The buttons fire, not the keyboard: Space no longer launches anything. Click the big red button in the bunker, or take the detonator (2) and click.',
+        'A new big red button: a hazard-yellow pedestal, a mushroom cap, a red steel flip cover and a warning beacon that blinks while something is armed.',
+        'A new supply crate: click it and the lid opens, you look inside and a stencilled manifest lists every device in it. Click one (or press 1-9) to take it. The lid opened the wrong way before; it lifts up now.',
+        'Rockets keep a flame and a smoke trail for the whole flight, drawn bigger far away, so even a model rocket never disappears mid-air.',
+        'Firework shells climb with a bright comet tail.',
+        'Any free jeep at the motor pool can be driven (before, only your own one worked).',
+        'The bottom bar no longer pops up by itself: deploying, the GROUP button, N and right click leave your hands as they are.',
+        'Money is easier: every test pays more than the device cost, even watched from far away (a fresh test 1.8×, repeats never under 1.15×), a bigger first-test bonus and chain bonus, $800 to start and cheaper early tiers.',
+        'The explosion is a deep boom now, with no ear-ringing tone.',
+        'Saves in the main menu open the list of saves (load, rename, delete) instead of loading one.'
+      ] },
+      { version: '1.1', date: '2026-12-05', notes: [
+        'A clean screen: the ordnance list, the chain panel and the bottom bar are gone. Hold Tab to see them (and a free cursor to click them); let go and they disappear.',
+        'Hands: you start with empty hands, so there is no ghost device and no damage rings. 1 takes the device, 2 the detonator, and the same key again puts it away. Setting a device down empties your hands.',
+        'With a device or the detonator in hand, only the chain and the LAUNCH button come back. The rings and radius show for what you hold.',
+        'Click the supply crate in the bunker to take a device out of it. The rocket rack has a TAKE ONE button (T): one rocket into your hands to set down yourself. DEPLOY ON THE MAP still sends several.',
+        'Picking a device up (F) puts it in your hands, ready to set down somewhere else.'
+      ] },
+      { version: '1.0', date: '2026-12-05', notes: [
+        'Version 1.0: the whole game is in, from the first firecracker to the Tsar Bomba ending. Next updates are polish.',
+        'Jeeps: drive into a wall or the fence at an angle and the jeep scrapes along it now, instead of bouncing back and getting stuck there with the throttle held.',
+        'Jeeps steer like a real car at speed: the tyres\' grip limits how sharply it can turn, so it no longer swings round wildly at 50 km/h.',
+        'Your soldier sits in the driver\'s seat when you drive (before, the chase camera showed an empty jeep).',
+        'No more stutter on the first explosion: the shaders it needs were thrown away right after loading, so the first blast built them all again. The loading also builds each shader once now instead of twice.',
+        'The safety card under the top bar no longer covers the message log, the clock and the wind no longer break into two lines on smaller screens, and the browser tab has a rocket icon.'
+      ] },
+      { version: '0.10', date: '2026-12-05', notes: [
+        'Better explosions, and less lag. Smoke is much cheaper to draw now, so big mushroom clouds and dust storms should stutter far less.',
+        'Every blast opens with a white-hot flash star. The fireball boils and rolls, and fire glows through cracks in the smoke.',
+        'Big blasts kick up a dust wall that races out along the ground with the shock. Nuclear and very large bombs show a white condensation cloud for a moment.',
+        'Explosives throw jets of dirt high into the air. Burning chunks fly out trailing smoke and smoulder where they land, and embers drift up out of fuel fires.',
+        'Smoke and dust near a fire are lit orange from inside, and scorched ground glows with embers for a while before it cools.',
+        'The shock hits harder: stronger camera shake, a quick lens punch, and the glow flares after a bright flash.',
+        'New setting: Graphics → Explosion detail (Low, Medium, High). Low keeps the old look and is the fastest.',
+      ] },
+      { version: '0.9', date: '2026-12-05', notes: [
+        'New 3D models for the whole base: the bunker, the Quartermaster, the radar with a turning dish, the hangar, the fuel farm, the towers and the rest, with weathered walls and blinking beacons. A lamp now lights the bunker inside.',
+        'The jeeps, helicopters, cargo planes, parachutes and supply crates have new models too, and so does the Tsar Bomba.',
+        'Friends on your range are soldiers in their crew colour now. They walk, run and sit in their jeep when they drive.',
+        'The desert looks richer: gravel plains, cracked salt crusts, pebbles, rocks and dry scrub. Blasts clear the rocks and scrub, and resetting the ground brings them back.',
+        'Out on the range, a marker shows where Bunker 1 is and how far away it is.',
+        'The ending: setting off the Tsar Bomba starts a countdown with a siren, then a cutscene with the flash, the shock front flattening the base and the cloud seen from 100 km. At the end comes a final report. The host chooses to rebuild the base and play on, or to start over. Space skips the cutscene.',
+      ] },
+      { version: '0.8', date: '2026-12-05', notes: [
+        'Bunker 1 has a firing console on the desk: real buttons for time, map, clear, reset (hold), link group, fuse and FIRE. Aim at one to see what it does, then click it.',
+        'Ordnance computer: click it to zoom in to RANGE-OS and buy from the store. Purchases are delivered to the supply crate in the bunker. Power off zooms back out.',
+        'Rocket rack: drag a box over the rockets you want, press DEPLOY, then click a spot on the map. They are placed there at once, linked into your group and ready to fire.',
+        'Air deliveries are instant by default (Settings, Controls: Instant air delivery).',
+        'A wall monitor in the bunker shows the last blast. The screen is more compact now, and F1 shows the full readout and every key.',
+        'You can host a range straight from the start card.',
+      ] },
+      { version: '0.7', date: '2026-12-05', notes: [
+        'Rockets always go off now (before, with many blasts at once, some never exploded).',
+        'Craters that overlap merge into one hole instead of cutting through each other.',
+        'Rocket fuse (T): impact makes a crater, airburst goes off in the air at the best height. Nuclear warheads start on airburst.',
+        'Spent launchers can\'t be picked up and sink away after a minute.',
+        'RESET GROUND (X) clears craters, scorch, smoke and debris but keeps your devices. FULL RESET: hold the button or press Shift+X twice.',
+        'New pay: a fresh test pays 1.3× the price, and repeats pay less each time until you test 3 other devices. Watching from the bunker close to the blast pays a bonus too.',
+      ] },
+      { version: '0.6', date: '2026-12-04', notes: [
+        'First release: explosions, placing and chains, rockets, saves, the shop and tiers, online co-op, the base with jeeps, air deliveries, the tactical map (M) and the danger warnings.',
+      ] },
+    ],
+  },
+  {
+    file: 'Bomb rush/index.html', party: 'bombrush', title: 'Bomb Rush', subtitle: 'Flatten the block', art: 'bombrush',
+    desc: 'A first-person demolition game on one city block. Grab junk off the street (pipes, wires, gunpowder and batteries), blow open stores to spill their stock, and build bombs on the blueprint at your workbench. The mix of 5 materials decides which of 30 bombs you get, from a plain Junk Bomb to rockets, thermite and an earthquake, and the rare ones need rare materials hidden at hazard crates. Every brick of another house you knock out is a point. Walls break brick by brick, roofs cave in, cars and a mail truck roll down the street, and somewhere a nuke and its code are hidden.',
+    mp: 'Online · up to 4 · bots', mpNote: 'Online with up to 4 players, free for all or 2 vs 2: one hosts a room and friends join with its 5-letter code. Bots fill the empty houses.', lang: 'English', genre: 'Demolition · First person',
+    updating: true, changelog: [
+      { version: '0.14', date: '2026-12-04', notes: [
+        'Bomb pockets: 3 leather pouches on your belt. Bombs you pick up or take from home go into a pocket and can\'t be punched out of you. Press 1-3 or scroll to pull one out: then it\'s in your hands and can be knocked loose.',
+        'You can pocket a bomb off the ground even with your hands full.',
+        'When your house falls you choose: 1 haunt as a ghost, or 2 spectate. Spectating follows the other players: click for the next one, right click for the previous one.',
+        'Bots no longer go for the launch code or the nuke. That\'s left to the players.',
+        'Party: when the party leader launches Bomb Rush from the party tab, it opens for everyone and puts them all in the same lobby. The leader starts the match.',
+        'Fixed: after a match you could get stuck with the old room code and had to refresh. Going back to the menu now leaves the room, and a code that doesn\'t work frees the lobby again.',
+        'The parked nuke and the carried nuke now use the Blender nuke model on its cradle with the keypad console.'
+      ] },
+      { version: '0.13', date: '2026-12-02', notes: [
+        'No more freeze after a bomb: blasts, flashes, fires and thermite now share a few lights that never leave the scene. Adding a new light made every material rebuild its shader, offline too.',
+        'Friends no longer get kicked and replaced by a bot after a big blast. Brick changes are now packed into small messages; one message per brick was too big after a collapse, and the error that caused counted as leaving.',
+        'Online updates skip a friend whose connection is clogged instead of piling up behind each other.',
+        'If your connection drops mid-match, the game tries to get you back in for about a minute. Reloading and joining again with the same code also works. You get your house back from the bot, where it left you, with every broken brick in place.'
+      ] },
+      { version: '0.12', date: '2026-12-02', notes: [
+        'Levels: every brick you knock out is 1 XP. 30 levels, about one every match or two at the start.',
+        'Your demolition licence on the Play clipboard shows your level and XP, and is where you pick your title, hat and perk.',
+        '12 titles from Junk Collector to Nuke Whisperer, and 11 hats from a beanie and a hard hat to a viking helmet and a crown.',
+        'Perks (pick 1, a 2nd slot at level 20): Quick hands builds 15% faster, Strong arm throws 10% further, Sticky fingers steals in 0.8 s.',
+        'Online, everyone sees each other\'s hats, levels and titles (lobby, scoreboard, end screen). The end screen shows the XP you got and what you unlocked.'
+      ] },
+      { version: '0.11', date: '2026-12-02', notes: [
+        'Sounds! Explosions (bigger bombs boom deeper and longer), breaking bricks and glass, buildings rumbling down, throws, punches, footsteps, car horns, crashes, dumpsters, parcels, ticking time bombs, beeping mines, fire, the overtime siren and a jingle when the match ends. Far-away sounds are quieter and duller, and you hear which side they come from.',
+        'Sound volume slider in Settings. You can swap in your own sound files (see sounds/README.txt).',
+        'Slow motion: when a house comes down, the game slows to a quarter for a second and the sound goes muffled (offline; online only the sound dulls). It can be turned off in Settings.',
+        'Ragdolls: anyone blown away by a bomb or hit by a car or a cart tips over the way they fly, lies flat while dazed, then gets back up. In first person your view tips over and drops to the ground.'
+      ] },
+      { version: '0.10', date: '2026-12-02', notes: [
+        'Shopping carts: one stands outside every other store. Press E to push it (you can still hold one thing).',
+        'Roll a cart over junk on the street and it scoops it up, 4 parts at most. Q puts the part in your hands into the basket, and a material thrown into the basket lands in it.',
+        'Push the cart into your house and it unloads into your storage by itself.',
+        'Run someone over with a cart and they fall and drop what they hold. Neighbours fall over too.',
+        'A bomb or a car tips the cart over and all its parts spill onto the street. A punch knocks you off the cart, so anyone can take it.',
+        'Bots use carts too: they fill one up with nearby junk and push it home.',
+        'The overtime music plays once (58 seconds) instead of looping.'
+      ] },
+      { version: '0.9', date: '2026-12-02', notes: [
+        'The living street: cars drive the loop road in both directions. They slow down for people but knock you flat if you step out in front, and a bomb flips them into smoking wrecks that get cleared away later.',
+        'The mail truck stops about once a minute and drops a parcel. Press E on it or blow it up and it bursts into parts, sometimes a rare one.',
+        'Six neighbours walk the sidewalks, panic at blasts and fall over. Some carry a part you can punch out of their hands.',
+        'Dumpsters: hold E to dig through one for a part (sometimes rare, sometimes nothing). They slowly fill up again.',
+        '2 vs 2: pick Free for all or 2 vs 2 on the Play clipboard, then Blue or Red. Your teammate gets the house nearest yours, and houses and shirts take the team colours. Teammates walk through each other\'s doors, can\'t punch or rob each other, and win together. The online lobby shows who picked which team.',
+        'Smarter bots: they go after the leader and weak houses, dodge bombs about to land, chase people robbing their house, throw big bombs from a safe distance, aim flashbangs and stink bombs at people, and go for parcels, dumpsters and the launch code.',
+        'The empty first-person hand no longer has a twisted wrist.'
+      ] },
+      { version: '0.8', date: '2026-12-01', notes: [
+        'Online play: host a room on the Play clipboard and friends join with the 5-letter code (up to 4 players). Bots fill the empty houses.',
+        'The host runs the match. Everyone sees the same map, bricks, bombs, items and scores. An online match does not pause.',
+      ] },
+      { version: '0.7', date: '2026-12-01', notes: [
+        'Overtime: the last minute of every match. A big OVERTIME banner, a red timer, and pre-made bombs (rare ones too) float down on parachutes. A coloured ring shows where each one lands.',
+        'The nuke reworked: bring the code to the nuke and enter it, and the nuke is in your hands. You can\'t drop it, it can\'t be stolen or knocked loose. Throw it: a huge blast and a shockwave blow everyone away, every other house goes up, and you win.',
+        'Smoke clouds block sight: inside one the world fades to grey, people in a cloud can\'t be seen from outside it, and stealing from inside one is anonymous.',
+        'New Advanced mode (Match setup): build Repair Kits and Steel Plates on your blueprint. A Repair Kit rebuilds up to 90 broken bricks around you; a Steel Plate armours a 3 m wall section so it takes two blasts. A plated door still only lets you through. Bots repair and plate too.',
+        'Ghosts are weaker: slower, a punch only every 3 seconds, and it knocks things loose only half the time.',
+        'Music: put gameplay.mp3 and overtime.mp3 in the music folder, with a Music volume slider in Settings.'
+      ] },
+      { version: '0.6.2', date: '2026-12-01', notes: [
+        'New first-person arms instead of boxes: a real arm and hand in your shirt colour.',
+        'The hand changes with what you do: relaxed when empty, cupping a bomb or part you carry, a fist when you punch, and busy fingers while you steal or enter the nuke code.'
+      ] },
+      { version: '0.6.1', date: '2026-12-01', notes: [
+        'Real characters instead of beans: a hand-made model with 17 animations. Running, carrying, charging a throw, throwing, punching, jumping, getting hit, being stunned, floating as a ghost and cheering when you win.',
+        'Every player wears a shirt in their own colour, and whatever you carry sits in your right hand.'
+      ] },
+      { version: '0.6', date: '2026-12-01', notes: [
+        '30 bombs instead of 8: 12 common, 12 rare and 6 legendary. New ones include the Bouncer, Land Mine, Frag Grenade, TNT and Demolition charges, Thermite, Flashbang, Napalm, Acid, Time Bomb, Remote Bomb, Rockets (one homing, one that splits), The Big One, the Earthquake and the Vortex.',
+        'Five rare materials: TNT, aluminium, chemicals, clockwork and, rarest of all, rocket fuel. They only lie at hazard crates with a faint light; a map has none, one, two or (rarely) three of them.',
+        'Throw what you carry: a material that hits or lands on a house goes straight into that house\'s storage.',
+        'Click any bomb in the menu or on the blueprint to see its damage, blast size, what it does and its recipe.',
+        'Remote bombs go off with G (or a click with empty hands).'
+      ] },
+      { version: '0.5', date: '2026-12-01', notes: [
+        'First playable version: you against up to 3 bots in 3, 5 or 8 minute matches.',
+        'A new city block every match: 4 player houses, 10 stores, parks, parking lots, junkyards and construction sites around a loop road. Type a map number to play the same block again.',
+        'Everything is built from small bricks: holes are ragged, glass shatters, walls get sooty, roofs come down when the walls go, and the rubble cleans itself up.',
+        'Four kinds of junk and 8 bombs. Build a bomb on the blueprint at your workbench; ones you have never built stay "???" until you do.',
+        'First or third person (V), a charged throw with a landing preview, stealing, ghosts, and a hidden nuke.',
+        'Main menu, and settings for the game and graphics with Low to Ultra presets.'
+      ] }
+    ]
+  },
+  {
+    file: 'Rat simulator/index.html', party: 'rats', title: 'Rat Simulator', subtitle: 'Mind the trains', art: 'rats',
+    desc: 'A top-down co-op game about catching rats in the abandoned Old Line subway and selling them to Mags, who lives in the old Signal Room. Net them, trap them, lure them with squeaky lures and sneak up on the sleeping ones. Mutated rats are worth much more: Small, Big and Huge ones, metal coats from Rusty to Gold, Diamond and Rainbow, and Glowing or Ghost rats. Dodge the trains, wade through flooding tunnels, do Mags\' jobs to hear her story, fill her bestiary, and spend the party\'s money on nets, traps, vehicles, storage and skills.',
+    mp: 'Online co-op · up to 4', lang: 'English', genre: 'Co-op catching · Top-down',
+    updating: true, changelog: [
+      { version: '0.1', date: '2026-12-01', notes: [
+        'First playable version: map 1, the Subway, with an opening cutscene. Solo or online co-op for up to 4 with a 5-letter room code, and it works with the party on this page.',
+        'Three kinds of rats (Runners, Sleepers, Thieves) and mutations that stack: sizes, metal coats up to Diamond and Rainbow, and Glowing or Ghost rats. A Huge Gold rat is worth a lot.',
+        'Nets, three kinds of cages with bait, and Sound Lures. Trains on two lines, floods that wash in fresh rats, and Thieves that open your storage when nobody is home.',
+        'Mags buys every rat for the shared party bank, gives 12 jobs with special rewards and her own story, and keeps a bestiary with rewards for every full page.',
+        'Push Cart, Handcar and Railcar on the rails, storage upgrades and 9 skills.'
+      ] }
+    ]
+  },
+  {
+    file: 'Cooking Frenzy/index.html', party: 'cooking', title: 'Cooking Frenzy', subtitle: 'Chop. Flip. Serve.', art: 'cooking',
+    desc: 'A first-person physics cooking game for up to 4 chefs. Chop, fry, bake and plate burgers, salads, steaks, soup and pizza, serve the guests before they walk out, and try not to burn the kitchen down. Everyone cooks and serves, a tutorial and daily goals show you what to do, and rush events like food critics, rat raids and blackouts keep it hectic.',
+    mp: 'Online co-op · up to 4', lang: 'English', genre: 'Co-op cooking',
+    updating: true, changelog: [
+      { version: '1.4', date: '2026-11-25', notes: [
+        'Menus: new guests want a menu, read it, then raise a hand so you can take their order. Only then does it show up on your tickets.',
+        'Fewer guests with much more patience. Each extra chef brings more guests.',
+        'Last orders: when the shift ends no new guests come in, and you can serve everyone still there until their patience runs out.',
+        'A pan or pot set on a burner locks in place, and looking at it targets the pan and the food, not the stove underneath. E on it opens the stove panel: heat, a flip button, and how done each side is in %.',
+        'Serving trays carry up to 4 plates or bowls (two by the pass, more in the shop). E on a guest serves them the best match from the tray.',
+        'New upgrade, Prep Bowls: six steel bowls by the cutting boards that keep cut ingredients, even overnight.',
+        'Real sizzling sound for food in the pan and the fryer, your songs from the music folder play by default, golden fryer oil instead of grey, thrown things bounce off the ceiling, and a pot of water or soup spills when it tips over.'
+      ] },
+      { version: '1.3', date: '2026-11-24', notes: [
+        'Multiplayer fixed: the kitchen no longer freezes for your friends when the host switches to another tab or window, so two tabs on one PC work too.',
+        'Works with the party on this page: the leader starts Cooking Frenzy and everyone in the party ends up in the same kitchen.',
+        'A friend with an older version gets a clear "refresh the page" message instead of a broken game, and two chefs never share a hat colour or a name.',
+        'No more Cook and Waiter roles: everyone cooks and serves however they like, every job earns EXP and every skill always works.',
+        'The pantry replaces the crates: every ingredient has its own crate, basket or deli tray with a limited number in it. Click it or press E to take one, put fresh ones back. Bought food goes straight into the bins, cookware onto a table by the back door, and leftovers go back at closing time.',
+        'Objectives: a tutorial for new chefs with a yellow arrow that walks you through your first burger, and three goals every day with cash rewards (J shows or hides them).',
+        'Hand a guest anything you like, but they judge it against their order: the wrong dish, missing parts or food without a plate cost stars and pay.',
+        'Your own music: put songs in the music folder, list them in music/list.json and pick "My music" in Settings. It has its own volume and a Next song button.'
+      ] },
+      { version: '1.2', date: '2026-11-24', notes: [
+        'Real shadows: the main light now comes in at an angle, so counters, chefs, guests, tables and food all cast clear shadows.',
+        'Less bright and washed out: more realistic lighting with soft fill, a lit ceiling and a warmer, brighter dining room.',
+        'Advanced graphics settings: shadow quality and soft edges, lamp lights, reflections, ambient shading, texture filtering, particles, fire lighting, anti-aliasing, render scale, brightness and a frame limit, with Low, Medium, High and Ultra presets.'
+      ] },
+      { version: '1.1', date: '2026-11-24', notes: [
+        'All the models rebuilt by hand: food, dishes, pans, tools, the chef, the guests, the critic, the inspector and the rat.',
+        'Food looks the way it should: deep reds and golden browns instead of pale pastel colours.',
+        'Cooking shows on the food: cheese melts into a puddle, salami cups up in the oven, steaks get grill marks, patties get a sear on the side that was down, sesame seeds toast and pizza sauce darkens. Dropped food gets dirty specks.',
+        'Guests sit down, eat with a fork, drum their fingers and shake their heads when the food takes too long, and look angry when it is bad. They come with different hair, hats and glasses.',
+        'The rat runs off with the food it stole in its mouth.'
+      ] },
+      { version: '1.0', date: '2026-11-24', notes: [
+        'First playable version: solo or online co-op for up to 4 with a 5-letter room code.',
+        'Prep, then an 8-minute service: chop, fry, bake, stir, season and wash dishes, each with its own minigame.',
+        'Five dishes (two to start, three to unlock), upgrades, Cook and Waiter roles with skill trees, and rush events.'
+      ] }
+    ]
+  },
+  {
+    file: 'Prism Plunderers/index.html', title: 'Prism Plunderers', subtitle: 'Working title', art: 'prism', big: true,
+    desc: 'A third-person PvE extraction shooter. The year is 3000 and the Prism, alien robots from the planet Prisma, have overrun Earth. Drop into the ruins, loot, fight the robots and get out alive with what you found. Right now: 20-minute raids into The Ruins, a dense ruined desert city guarded by about 125 Prism robots, a Stormer in the sky, and the Citadel, a 30 m tower that can come down in the middle of a raid. A drop pod in, a dropship out, seven guns, kits, parkour and a drag-and-drop inventory. Between raids: a workshop to build and craft in, a stash and loadout, a Trader and a skill tree. Online co-op for up to 4.',
+    mp: 'Online co-op · up to 4', lang: 'English', genre: 'Extraction shooter · PvE',
+    updating: true, changelog: [
+      { version: '0.16', date: '2026-11-28', notes: [
+        'Co-op in the test range: when the squad leader picks the test range, the whole squad goes there together. Everyone can use the robot console (a friend\'s buttons go to the leader, whose game runs the Prism); Invincible is each player\'s own. When the leader leaves, everyone goes back to the lobby.',
+        'Co-op: the whole squad now plays at the leader\'s threat level (before, each friend saw their own, and a Fresh friend could get hurt in the red zone).',
+        'Fixed: in co-op, robots a friend shot could stay completely white on their screen.',
+        'Fixed: an item dropped into the stash could stay invisible until something else changed.'
+      ] },
+      { version: '0.15', date: '2026-11-28', notes: [
+        'Five new guns: the Ranger Rifle (automatic, medium ammo), the Scattergun (heavy rounds as buckshot, 8 pellets), the Longshot sniper rifle (140 a shot, zooms in when you aim), the Prism Lance (energy bolts, 95 each) and the Breacher (fires explosive rounds that burst where they hit). Find them in weapon cases and military crates, build them at the Gunsmith, buy the rifle and the Scattergun from the Trader.',
+        'Two new grenades: the Cluster Grenade (bursts, then throws out 6 bomblets) and the Sticky Grenade (sticks to a wall or a Prism and goes off 2 s later). From the Explosives bench, military crates and the Trader.',
+        'The Trader\'s shop is in sections: Weapons, Ammo, Healing, Shields, Grenades and Kits, or All.',
+        'Climbing works much better: Space vaults or climbs from further away, and if you jump early it grabs the ledge in the air while you keep moving. A small "Space · Climb up" or "Vault over" hint shows when you can.',
+        'Your own weapon sounds: put recordings in the sounds/weapons folder (the README there lists the names, like rifle-shot.ogg) and they replace the made-up ones. Every gun has its own made-up shot now.',
+        'The info signs in The Ruins are gone.',
+        'Fixed: market stall roofs floating in the air (they have poles now).',
+        'Test range: the supply crate has all the new guns, ammo and grenades.'
+      ] },
+      { version: '0.14', date: '2026-11-28', notes: [
+        'Kits: your gear now goes on a kit, which decides how many quick slots and safe pockets you get, how much extra backpack space, how much you can carry, and which shields you can wear. Six kits from common to rare (Free, Scavenger, Field, Looter, Combat, Raider), found in raids or built in the workshop. The free loadout comes with the Free Kit (3 quick slots, no safe pocket).',
+        'Shields wear out: each has a charge and a durability (light 200 of 1000, medium 300 of 1500, heavy 400 of 2000; defence 30, 40 and 50 %). Prism Chargers (100) and Shield Rechargers (200) refill the charge; only a Repair Kit (now epic) restores durability.',
+        'A new rarity above legendary: Mythic (red).',
+        'New items: Bandages (100 health), Herbal Bandages (200), Stims (no healing: full stamina and 3 s of running that costs none), plastic, rubber and metal parts, fabric, wires, prism circuits, light, medium and heavy ammo. Energy ammo and explosive rounds can be found already, for the guns that come next.',
+        'New grenades: Impact (goes off when it hits), Tactical (smoke the Prism cannot see through), Lure (beeps and calls calm Prism over) and Seeker (finds the nearest robot and flies into it: one is enough for a Fly).',
+        'Parkour: jump at a low wall to vault over it, jump at a ledge up to 2.4 m to haul yourself up, and crouch just before you land to roll: no fall damage from most drops.',
+        'New robot, the Stormer: from threat level Known, a heavy flying unit guards the sky over the industrial yard. 3000 health, two cannons with explosive shells, a lightning cannon (watch for the glow), and a bay that lets out Flies. Shoot its plates off to hit the hull underneath; take both underside plates off and its crystal thruster is open: break it and the Stormer comes down. Drops the Stormer Core (legendary) and the Stormer Thruster (epic).',
+        'New boss, the Citadel: from threat level Hunted, in about half the raids, an alarm sounds and a 30 m Prism tower comes down somewhere near you (a red circle, then a shockwave). It builds Flies, Scatters and Finks, fires volleys of homing missiles (shoot them down, or roll as they reach you), strikes with lightning from its spire, and its turrets shoot anyone close. Break its three core panels, then its two fabrication bays, then the top core. Every weak spot it loses sends out an EMP, and below 25 % it gets angry. Its wreck holds the mythic Citadel Reactor and a big cache for the squad. It shows on the map (M).',
+        'Both work in co-op: their shells, lightning and missiles reach everyone, and a missile anyone shoots down is gone for the whole squad.',
+        'Test range: the robot console has two new orange buttons, the Stormer and the Citadel.',
+        'Fixed: robots that arrive already after you (drop pods) no longer give up at once when they cannot see you yet.'
+      ] },
+      { version: '0.13', date: '2026-11-27', notes: [
+        'Co-op is complete. The squad drops in together: everyone waits until all have loaded, then your pods fall side by side (you see your squadmates\' pods too). The raid clock stays in step for everyone.',
+        'You see and hear your squadmates shoot, and a Prism\'s laser points at whoever it is after.',
+        'Name tags over your squadmates (through walls) and a team list on the left: health, shield, "Down" with the bleed-out time.',
+        'Pings: the middle mouse button marks a spot or a robot for 12 s, for your whole squad, on screen and on the map (M). The map shows your squadmates too.',
+        'Squad chat during a raid: T opens it, Enter sends. "Kai is down", "Kai extracted" and other moments show there.',
+        'Items dropped on the ground are shared: drop gear for a teammate, and nothing can be picked up twice.',
+        'When you are out, you can watch a teammate until the squad is out (Esc, then Back to the lobby leaves at once).',
+        'In the lobby your squadmates stand beside your raider. Ready resets after each raid.',
+        'Settings, Game, Network: use your own PeerJS room server (for example on your Tailscale network) instead of the public one.',
+        'Fixed: the leader\'s kill count no longer includes the friends\' kills, and a friend\'s grenades now reach the leader\'s Prism.'
+      ] },
+      { version: '0.12', date: '2026-11-27', notes: [
+        'Co-op, first version: squads of up to 4. Invite friends with a room code (over the internet) or with invite and reply codes (LAN or Tailscale, no server). Codes last 15 minutes and work once.',
+        'The Squad screen (Invite friends, or Chat in the lobby): who is in, their ping, ready or not, and a chat. The leader starts the raid once everyone is ready.',
+        'The squad drops into The Ruins together at the same drop zone, and you see each other. The extraction points open at the same times for everyone, and each of you extracts on your own.',
+        'The Prism are shared: the leader\'s game runs them and they go after whoever is closest. Your shots, grenades and their attacks work on every screen.',
+        'Downed, not dead: in a squad, 0 health puts you down. You crawl, and a teammate holds E for 5 s to get you up with 25 % health. After 60 s you bleed out. Keep still and the Prism lose you; explosions stop a revive.',
+        'Shared loot: crates and Prism wrecks are the same for the whole squad. What one of you takes is gone for the others, and nothing can be looted twice.',
+        'Coming next: items dropped on the ground for teammates, name tags, pings and chat during a raid.'
+      ] },
+      { version: '0.11', date: '2026-11-26', notes: [
+        'The Prism get tougher the more raids you finish. Threat levels: Fresh, Known (from raid 3), Hunted (from raid 7) and Marked (from raid 13). The Raider tab shows yours and when the next one comes.',
+        'Your first two raids: the red zone downtown is sealed while you learn the city. Its Prism and the Roach sleep, and if you stay inside, a jamming field hurts you after a few seconds.',
+        'Hunted and Marked: patrols, guards and the Fink\'s drop pods bring more Flies, and later a second Swatter.',
+        'In your first 5 raids, if you are badly hurt with nothing to heal with, a supply crate with a medkit and two stims comes down next to you (once a raid).'
+      ] },
+      { version: '0.10', date: '2026-11-26', notes: [
+        'A proper settings menu: Game, Controls, Graphics and Sound pages with tabs on top (Q and E switch pages). The gear button and Settings in the pause menu open the page you had last.',
+        'Sound page: master, effects, ambience, interface and music volume, each with a test sound, and the game can go quiet while it is in the background.',
+        'Game page: camera shake strength (or off), HUD size, crosshair colour and hit markers on or off.',
+        'Reset all settings puts everything back to the defaults (your keys stay).'
+      ] },
+      { version: '0.9', date: '2026-11-26', notes: [
+        'The skill tree (Skills tab): three paths, Mobility, Conditioning and Survival, learned in order with skill points.',
+        'You earn skill points on raids: 2 for getting out, 1 for lasting 5 minutes before you fall, and 1 for every 10 Prism you destroy (up to 3). The raid summary shows what you earned.',
+        'Skills: faster sprint, quicker stamina, cheaper rolls, more health and stamina, faster reloads, faster looting and healing, and Overclock Heart, which slowly heals you while your shield holds.',
+        'Unlearn all gives every point back, free for now.'
+      ] },
+      { version: '0.8.2', date: '2026-11-26', notes: [
+        'The Trader and Raider tabs are a proper panel now, top to bottom on the right, and scroll instead of running off the screen.',
+        'A free starter loadout (Raider tab): the Scrap Pistol, some ammo and a medkit, for when you have nothing. An empty loadout goes in with the same kit.'
+      ] },
+      { version: '0.8.1', date: '2026-11-26', notes: [
+        'Fixed: the loadout screen (Tab in the lobby) was drawn underneath the lobby, so its panels were mixed up with the lobby\'s. It now covers the lobby properly.'
+      ] },
+      { version: '0.8', date: '2026-11-26', notes: [
+        'The workshop: a room under the ruins with a bar of stations along the bottom. Build the Gunsmith, the Med station, the Gear bench and the Explosives bench, upgrade them, and craft ammo, heals, shields, grenades and guns from what you bring back.',
+        'Pip the rooster lives in the workshop. While you are out on a raid he scratches up a few credits, and now and then something better. Collect it from his card.',
+        'Loadout and stash (Tab in the lobby): your stash on the left, what you take into the next raid on the right, drag and drop between them. Right-click to sell anything to the Trader.',
+        'An empty loadout gives you the free starting kit, so you can always go on a raid. What you take in is at risk: only what you bring out comes back.',
+        'Backpack upgrades: start with 12 slots, buy your way up to 24.',
+        'The Trader sells ammo, heals, shield tools, grenades, a light shield and the pistol. Prices shift a little every day.',
+        'Next: the skill tree.'
+      ] },
+      { version: '0.7', date: '2026-11-26', notes: [
+        'Graphics settings: a new Graphics screen (the gear button in the lobby, or Graphics in the pause menu) with presets from Low to Ultra and every setting on its own.',
+        'Render scale, dynamic resolution, a frame rate cap, an FPS counter, field of view and anti-aliasing.',
+        'Shadow quality and shadow distance, texture quality and filtering, ground detail, view distance, detail distance, window glass on or off, and the amount of effects.',
+        'For a slower PC: pick Low. It draws fewer pixels, turns shadows and window glass off, draws less of the city far away, and lowers the resolution by itself whenever the frame rate drops.',
+        'Faster with many robots around: the Prism far from you, that have not noticed you, now think less often.',
+        'Next: the lobby, the workshop and the Trader: sell what you bring out, craft, and take your own gear into a raid.'
+      ] },
+      { version: '0.6', date: '2026-11-26', notes: [
+        'Raids: The Ruins is a real raid now. Get in, loot, and get out alive with what you found.',
+        'You come down in a drop pod over the city. It lands hard at a drop zone, the door blows off, and you step out.',
+        '20 minutes on the clock. The three extraction points open one by one (one of them within the first two minutes); the top right shows which are open and how far they are.',
+        'To get out, stand on an open extraction pad and hold E for 8 seconds. Getting hit stops the call. Then a dropship comes and takes you away, and everything you carry goes to your stash.',
+        'Die, run out of time or leave the raid early, and you lose everything you brought in, except what is in your safe pocket.',
+        'Back in the lobby, a summary shows how the raid went, what you brought out and what you lost.',
+        'You go in with a basic kit: the Scrap Pistol, the Crowbar, a light shield, two medkits and a repair kit. Better gear comes from the workshop and your stash in a later update. The test range still has the full kit.',
+        'Next: performance work, then the lobby, the workshop and the Trader.'
+      ] },
+      { version: '0.5.4', date: '2026-11-25', notes: [
+        'The Ruins rebuilt, part 4 of 4: the Prism move in, the loot is rebalanced, and it all runs lighter.',
+        'Many more Prism: about 125 robots instead of 67. Fink scouts fly long rounds across the districts and stop at lookouts; Flies patrol the blocks and guard every checkpoint, some of the small squares, the tower\'s summit and the army convoy; Swatters fly over the highway, two avenues and the crater\'s pod; Scatters wait in buildings, alleys and the old market\'s bazaars.',
+        'Fair: no robot comes within 80 m of a drop zone or an extraction point, so you can land and leave without a fight at the door.',
+        'At most 30 robots are awake at a time, the nearest first, so even the busy red zone stays smooth.',
+        'Loot: about 480 containers instead of 890. Many buildings have been looted already; others hold one container or a stash of two or three. Fewer heals, more things worth selling, and much better loot in the dangerous zones.',
+        'Two new containers: safes in offices and shops downtown (watches, data drives, phones) and military crates at the checkpoints, the convoy and the base (grenades, shield tools, shields, sometimes a carbine).',
+        'Performance: the robots are much cheaper to draw, the city leaves out its smallest pieces far away, small things cast shadows only near you, and all the fires are drawn at once.',
+        'Next: the raid rules: a timer, extraction, the drop pod in and the pick-up out.'
+      ] },
+      { version: '0.5.3', date: '2026-11-23', notes: [
+        'The Ruins rebuilt, part 3 of 4: the landmarks, sharp roads, and your legs fixed.',
+        'Your legs no longer sink into the road. The real cause: the ground\'s physics let you sink about 20 cm into the street while running. Now you stay on top of it, and your feet stand on what is under them: on slopes, on the highway and on every step of the stairs.',
+        'Sharp roads: the streets, the sidewalks with their kerbs, the plaza and the squares now have detailed asphalt and paving that stays sharp right under your feet, with crisp road markings (some faded or missing) and oil, patches, cracks and drifting sand on top.',
+        'The Collapsed Tower is a real building now: walk in through the lobby and climb eight floors of wrecked offices to the summit, open to the sky, with the best loot in the tower. Or take the fast way up the fallen front, out in the open. The rest of its top lies across the plaza in pieces you can explore.',
+        'The Underground Base is much bigger: a guard post, a vehicle bay, barracks, a mess, a med bay, a generator room, a command room, an armoury, stores, and the room the Prism took over. An escape stair leads back up to the yard.',
+        'The Pod Crater is a real crater now, 7 m deep, with the pod lying broken at the bottom. Walk inside it to its glowing core.',
+        'The highway is jammed with about 200 wrecks, the evacuation that never got out, with an army convoy near the east end. Two new off-ramps, one of them broken off in mid-air.',
+        'Next: many more Prism robots, better-balanced loot and performance work, then the raid rules.'
+      ] },
+      { version: '0.5.2', date: '2026-11-23', notes: [
+        'The Ruins rebuilt, part 2 of 3: life in the streets. About 600 wrecked cars along the kerbs and in the crossings (saloons, vans, pickups, taxis, a few police cars, many burnt out, some on their roofs), plus buses and lorries. Some boots are still worth searching.',
+        'Street lights (a few still burning, others bent or fallen), dead trees and palms, traffic lights and road signs, benches, bins, hydrants, bus stops, kiosks and phone boxes, power lines over the older streets, washing hung across the alleys, dumpsters and rubbish.',
+        'Ten checkpoints: one on each avenue into the plaza, with concrete barriers to zigzag through, sandbags, a guard booth, tank traps, a wrecked armoured car, an army lorry and a weapon case worth searching. Six more guard crossings further out.',
+        'Fires: burning wrecks and oil drums all over the city, with smoke rising from them that you can see from a distance.',
+        'The buildings got shop awnings and signs (a few still lit), window frames, air conditioners, water tanks, dishes, antennas and solar panels on the roofs, pots on the balconies, now and then a banner or scaffolding.',
+        'The bazaars of the old market got canvas, carts, goods and rugs; the industrial yards got pallets, forklifts and cable drums.',
+        'Marks on the ground: scorch under the burnt wrecks, oil, manholes, drains, parking bays and stop lines downtown, litter.',
+        'Small things and everything inside the rooms are only drawn near you, so the view into the distance is lighter on your graphics card than before, even with all this added.'
+      ] },
+      { version: '0.5.1', date: '2026-11-22', notes: [
+        'The Ruins rebuilt, part 1 of 3: a smaller, fuller city, 800 by 800 m. Eleven streets each way and close to a hundred city blocks, built up all round with buildings shoulder to shoulder, courtyards inside, narrow alleys and small squares.',
+        'Every building is damaged now: collapsed corners, sheared-off tops, buildings split down the middle, holes blown in the walls, roofs and floors fallen in, rubble on the floors and spilling into the streets. Downtown is hit hardest.',
+        'Districts: tall downtown blocks with shops round the plaza, offices and flats with balconies, houses behind front-yard walls, the old market packed with small houses and bazaars, the industrial yard, and the streets the crater tore through.',
+        'About 430 buildings you can go into, with real stairs, rooms, furniture and loot, and often a way up to the roof.',
+        'Your legs no longer sink into the ground: the streets, sidewalks and floors are painted on the ground itself (asphalt, cracks, lane marks, crosswalks, sand drifting over everything), so you stand exactly on what you see.',
+        'The Collapsed Tower, the Underground Base, the Pod Crater and the broken highway moved into the new city. They get reworked in part 3 of the rebuild; part 2 brings life to the streets: wrecks, lamps, signs, barricades and more.',
+        'Big physics speed-up: the whole city now collides as a few hundred meshes instead of tens of thousands of boxes, which should help the frame rate a lot.'
+      ] },
+      { version: '0.5', date: '2026-11-22', notes: [
+        'The Ruins: a ruined desert city of 1.2 by 1.2 km. Play now drops you in at one of six drop zones on its edge (the lobby\'s destination button switches to the test range).',
+        'Downtown, the red zone: tall ruins round a plaza with the Collapsed Tower. Climb its fallen top to a room full of loot 20 m up, if the Roach walking the plaza lets you.',
+        'The Underground Base: a ramp down into a dark bunker full of Scatter nests. Bring your flashlight (F).',
+        'The Old Market, the Industrial Yard and the Pod Crater (yellow zones), a broken highway on pillars, and outskirts of sand and wrecks.',
+        'Over 200 buildings you can go into, with stairs up to every floor and often the roof, and about 460 containers to search: crates, lockers, medical cabinets, workbenches, weapon cases, Prism caches and car wrecks. Better zones hold better loot.',
+        'New loot from the city: scrap metal, wires, batteries, electronics, old phones, gold watches, data drives and Prism shards.',
+        'The Prism patrol now: Finks and Fly groups fly routes along the streets, Swatters circle the plaza and the highway, Scatters wait in their nests. They wake up as you come near.',
+        'A map (M) and a compass show the zones, the landmarks and the three extraction points. Extraction itself opens with the raid rules in the next update; until then dying puts you back at a drop zone.',
+        'Crouch is now on C. Ctrl kept fighting with browser shortcuts (Ctrl+W closes the tab), which made crouching sometimes fail.'
+      ] },
+      { version: '0.4', date: '2026-11-22', notes: [
+        'Real weapons: the Pulse Carbine (automatic, weapon 1), the Scrap Pistol (semi-automatic, one shot per click, weapon 2) and the Crowbar (melee, 3). H puts everything away.',
+        'Your raider holds the gun with both hands: shouldered and pointing where you aim, carried low while running, across the chest while sprinting. Weapons you are not holding sit in holsters: the carbine on the back, the pistol on the thigh, the crowbar on the hip.',
+        'Ammo, magazines and reloads (R, or by itself when the magazine runs dry), recoil, and spread that grows while you keep firing. The crosshair opens up with it.',
+        'The inventory (Tab): equipment, a 20-slot backpack, four quick-use slots and a safe pocket that you keep when you die. Drag and drop to move, stack and swap things, drag something out of the window to drop it on the ground, right-click for more.',
+        'Weight: carry over 60 kg and you move slower and cannot sprint.',
+        'The item wheel (hold Q): Medkits, Stims, Repair Kits, Shield Cells and Frag Grenades. Healing takes a few seconds and a hit stops it. Grenades bounce, go off after 4 seconds and hurt you too; aim to see where they will land.',
+        'Robot wrecks are now containers: hold E to search one, then take what you want from it in the inventory.',
+        'You start the test range with the full kit, and a supply crate by the spawn restocks it.',
+        'The test gun is gone.'
+      ] },
+      { version: '0.3', date: '2026-11-21', notes: [
+        'The Prism are here: all five robots, each with its own model and behaviour.',
+        'Fink: a white crystal scout that scans you for 3 seconds, then calls reinforcements. 10 seconds later a drop pod lands, unless you shoot off its thruster first.',
+        'Fly: circles you in groups, locks a laser on you and fires a burst of three bolts. Shoot off one thruster and it wobbles; both, and it falls out of the sky.',
+        'Swatter: a big drone with a minigun that sprays 30-40 shots, then overheats.',
+        'Scatter: a spider that sleeps in its nest, then leaps at you. If it sticks, it explodes for 200; dodge-roll through the leap and it bursts into small bombs instead.',
+        'Roach: a 1500-health heavy with a visor laser you have to hide from, a stomp, and a flight mode where it fires gas rockets and lands with an EMP that knocks your shield offline.',
+        'Search the wrecks for loot: Prism parts, and from the Roach, the legendary Roach Reactor.',
+        'A Prism arena in the test range, with cover, a Scatter nest and a robot console to spawn each of them, plus a temporary test gun (left mouse) until real weapons arrive.',
+        'Combat HUD: hit markers, warnings when robots notice you, a countdown while a Fink calls for help, and the Roach\'s health bar.'
+      ] },
+      { version: '0.2', date: '2026-11-20', notes: [
+        'Your raider: a third-person character with a hood, helmet and backpack, animated from how you move. You also see them standing in the lobby.',
+        'Movement: run, sprint, jump, crouch, slide (crouch while sprinting, faster downhill) and a dodge roll on Alt that lets bolts pass through you in the middle of the roll. Sprinting, jumping, rolling and sliding cost stamina.',
+        'Health and shields: 500 health, and light, medium and heavy shields that take 30, 40 or 50% off your health damage until they break. Repair the light one, recharge the others; getting hit interrupts it.',
+        'Falls over about 4 m hurt (a 7 m drop costs about 190 health), and steep slopes cannot be walked up.',
+        'A new test range: stairs, ramps, jump boxes, a crouch tunnel, a gap to sprint-jump, a drop tower, a slide hill, a gas pit, training sentries that lock on and fire, and stations to swap shields, repair them and heal.',
+        'A HUD with health and shield bars, stamina, hit direction markers, a death screen and respawn.',
+        'The field of view setting is now horizontal (default 90°).'
+      ] },
+      { version: '0.1', date: '2026-11-11', notes: [
+        'The foundation build: the main menu, with a Fink (a Prism scout robot) hovering in the dark.',
+        'A test range: fly a free camera over a block city and try every key. Each of the 21 actions lights up on screen while you hold its key.',
+        'Controls: rebind every key and mouse button (a key already in use swaps places), mouse sensitivity, invert look, and hold or toggle for sprint, crouch and aim.',
+        'Your progress is saved in the browser, and a backup code moves it to another browser or computer.',
+        'F3 shows the debug overlay with FPS and frame times.',
+        'The player, the Prism robots, The Ruins map, the lobby, the workshop and online co-op come next.'
+      ] }
+    ]
+  },
+  {
+    file: 'Whiteout/index.html', title: 'Whiteout', subtitle: 'Crash. Freeze. Escape.', art: 'whiteout', big: true, playtest: true,
+    desc: 'A private jet goes down over a frozen island. Keep a ruined shack warm, fish through the ice, explore wrecks, camps and caves, and survive alone or with friends until you find a way to be rescued.',
+    mp: 'Online co-op · up to 4', lang: 'English', genre: 'Co-op survival',
+    updating: true, changelog: [
+      { version: '0.13.1', date: '2026-11-20', notes: [
+        'Fixed: white boxes over things lying outside at night (the frost now just makes them paler), and a white square in front of your face (that was your breath).',
+        'Fixed: the crafting book closed as soon as it opened. Esc closes it now, not E.',
+        'Wet wood smokes half as long, and the smoke bar says "wet wood burning", so you know why there is smoke with the pipe on.',
+        'Objectives are shared in co-op: whoever does one does it for the whole crew.',
+      ] },
+      { version: '0.13', date: '2026-11-20', notes: [
+        'Eat, drink and read with the left mouse: hold it for half a second with the thing in your hand (Q still works, and eats snow with empty hands). After you finish something with E, let go of E before the next thing starts, so you no longer close the door by accident. The door and the workbench take a little longer to use.',
+        'The map (M): a hand-drawn chart that fills in as you explore, with the places you found, guide ropes, your crew and pings. The journal (J): your objectives, the diary, and the journals and notes you have read. Ping a spot for your crew with the middle mouse button. New players get a line at the top telling them what to do next.',
+        'The weather of the day: some days are clear (go far, but the night is bitter), some foggy (you can hardly see), some a blizzard (stay in). Guide ropes: braid two silk scarves at the workbench, tie one end, walk, tie the other, and follow it home in the fog.',
+        'The night watch has work: snow piles up on the roof in a storm (push it off from outside under the eaves, faster with a shovel, or it breaks a board), storms tear boards off the walls and blow the door open. Snow shovels: an aluminium one in the plane\'s survival pack, a wooden one at the workbench. A shovel also digs out buried things and the snowed-in cave.',
+        'Pine-needle tea: water and a branch on the hot stove. It warms you and the warmth lasts. Frostbite, sickness and bleeding, and the first aid kit on yourself (hold the left mouse). Warm, well fed, hot drink. A falling tree hurts whoever is in its way.',
+        'The old hunter\'s plan in the snowed-in cave: build a winter den there (a log wall, a door, a fire, a bed). Colder and darker than the shack, but it doesn\'t burn down.',
+        'Your breath steams, footprints fill in with snow, frost grows on what you leave outside, and some nights something knocks on the door. For testing: an admin menu (type the code in Settings > General).',
+      ] },
+      { version: '0.12', date: '2026-11-20', notes: [
+        'The island changes every day. The deep snowdrifts lie somewhere else each morning: you see them, and they slow you down.',
+        'On about half the mornings a storm has uncovered a frozen crate somewhere out in the snow: dig it out and open it (hold E). Most mornings, wreckage from the plane washes up on the shore: suitcases, sheets of metal, and now and then a flare shell.',
+        'The ice cave, east of the shack: out of the wind and dark deep inside (bring your lighter or a torch), with ice that glows faintly blue. The trawler\'s skipper sheltered there on his way back from the tower and never left. His notebook is still there.',
+        'A second cave to the south is snowed shut. From day 3, the first storm blows its mouth clear, and somebody\'s old cache is inside, with a flare shell.',
+      ] },
+      { version: '0.11', date: '2026-11-20', notes: [
+        'Three ways off the island, as planned: the flare gun, burning the shack, and the watchtower\'s satellite phone. Each one ends with a helicopter, and you have to survive until it comes (about half a day; it waits out storms).',
+        'Every day something passes the island: a plane (day or night) or a ship (only at night), sometimes close, sometimes far. You hear it. Fire a flare while it is there: the closer, the darker and the clearer, the better the chance it is seen. A plane that saw you rocks its wings, a ship sounds its horn.',
+        'Burn the shack: with your lighter lit or a torch in your hand, look at its door from outside and hold E. It burns as a huge signal for half a day. If anything passes while it burns, they almost surely see it. If not, it is gone: no shelter, no stove, no bench. Sleep in the tail section, the tent or the tower then, and the dead wake up in the tail section.',
+        'The watchtower: stairs wind up round it to a cabin at the top. Break the padlock with the axe, read the old hunter\'s note, find the battery where he hid it, bring it back up and call (not in a storm).',
+        'The helicopter lands beside the shack. Climb aboard. In co-op it waits 90 seconds after the first one is in, then lifts off: the end, with who made it home (and the flight recorder, if someone brought it).',
+        'Long falls hurt now: fall off the tower stairs and you may not get up.',
+      ] },
+      { version: '0.10', date: '2026-11-20', notes: [
+        'The tail section: the back of the plane came down further back, where it tore through the trees (look for the red fin). Inside: the baggage hold, a galley cart, the flight recorder and the plane\'s survival pack.',
+        'The camp: in the forest to the west, under a red rag on a pole, a trawler crew camped and died years ago. Two tents, a sled, their supply box, and one of them still sitting at the dead fire.',
+        'Suitcases and boxes open now (hold E): at the wreck, at the tail, at the camp.',
+        'Flare shells: three on the whole island. Hold the left mouse button with the flare gun to fire one: it climbs high, hangs under its parachute and lights the island red. Everyone sees it. (Who could see it from outside comes with the endings.)',
+        'The first journal: hold it and press Q to read it. Its last pages go into the crafting book: snowshoes (deep snow holds you up) and a torch (light and a little warmth, for a few minutes).',
+        'New things: an old parka (the warmest coat yet), caviar and canned beans, silk scarves that burn, the flight recorder.',
+        'The tail section and the tents keep the wind off you. A game saved before this version gets the new places\' things laid out when you continue it.',
+      ] },
+      { version: '0.9', date: '2026-11-13', notes: [
+        'Voice chat: push to talk (V) or an open mic, set in Settings > Audio & voice. Voices come from where your friends stand, get quieter and duller with distance, and a blizzard swallows them. In the opening cutscene the host\'s real voice goes out over the plane\'s radio.',
+        'Health: frozen stiff, starving or parched, it drains. At zero you are downed: you lie in the snow with a timer running. A friend can carry you to the fire (once you are warm you get up) or patch you up with the first aid kit.',
+        'Dying: on Mild and Harsh you wake up in the shack the next morning, Exhausted and Gloomy, and what you carried lies where you died. On Brutal and Whiteout dead is dead. Solo goes back to the last morning, or it\'s game over. When the whole crew is dead, the game ends.',
+        'The dead and the sleepers watch the others (click or the arrows to switch) and can play the ghost roulette (R), brought over from Chucky\'s House, now with a wheel that really stops on the winning number.',
+        'Sleep in the bunk at night (the others sleep on the floor). While the whole crew sleeps the night runs 12 times as fast, with someone on watch 3 times. The cold, smoke and the morning wake you, so can a friend. Solo, you pick how often you get up to feed the stove. A good night gives you Rested.',
+        'Thin ice: dark patches out on the sea ice, different every day. It groans before it breaks. Crouch to spread your weight. Break through and you have 25 seconds: press the keys on the screen to climb out. Ice picks (a new workbench recipe) make it much easier. A friend can crawl up and pull you out.',
+        'Together: close to your crew, the cold gets to you slower. Soaked: wet clothes let the cold in until you dry by the stove.',
+        'If the host leaves a game with a room code, the next player takes the island over and the rest of the crew comes straight back in.',
+      ] },
+      { version: '0.8', date: '2026-11-13', notes: [
+        'Hunger and thirst: two small bars under your body heat. Hungry or thirsty, the cold gets to you faster. At zero you slow down too. Well fed, the cold gets to you a little slower.',
+        'Eat or drink what you hold with Q. The plane has salted nuts (they make you thirsty) and a bottle of champagne (it feels warm, but it takes heat out of you).',
+        'Ice fishing: chop a hole in the sea ice with an axe (4 blows in the same spot), take the old fishing rod from the bunk in the shack, and use the hole. When a fish bites, hold left mouse to reel in, and let go when the line gets tight or it snaps. Deep water far out gives bigger fish, and they bite better at night. Cold hands make the line jumpy. Holes freeze over after a day.',
+        'Cook fish on the burning stove: cooked fish fills you far more. Raw fish fills you less, and it may come back up.',
+        'Water: hold the pot (it\'s by the stove), look down at the snow outside and fill it, melt it on the stove, and drink it while it\'s warm. Eating snow with empty hands quenches a little thirst but costs heat.',
+        'Two new pages in the crafting book, about fishing and water.',
+        'Fixed: spamming jump was faster than sprinting. After every landing you now need a moment before the next jump.',
+        'Wet wood smokes in the stove even with the pipe on. Dry it first.',
+        'Packed snow can be knocked out of a wall gap again (look at it with empty hands).'
+      ] },
+      { version: '0.7', date: '2026-11-13', notes: [
+        'The workbench: look at the bench in the shack and hold E. The old owner\'s crafting book opens: an old notebook with hand-drawn pages that you flip through (A / D, the arrows, or click a page).',
+        'Crafting happens on the bench: what a recipe needs is laid out there, you work it for a few seconds, and the result lies on the bench to pick up. Your crew hears you working.',
+        'Recipes: boards from a log (needs an axe), a stone axe (2 branches and a stone), and sharpening the axe (needs a stone, which you keep). One page has been torn out, and more pages will come from the earlier survivors\' journals.',
+        'The axe gets dull: every blow takes a little off the edge, and hitting rocks or ice takes more. After about 80 blows a dull axe needs twice the blows. A small bar under the axe in the hotbar shows how sharp it is.',
+        'The stone axe: slow (twice the blows) and it falls apart after 25 blows, but you get the stone back.',
+        'Loose stones lie beside the rocks round the island, and there is a flat whetstone by the chopping stump.'
+      ] },
+      { version: '0.6', date: '2026-11-12', notes: [
+        'Join a game that is already running: use the room code as usual. The host sees your name and "wants to join your crew · F1 yes · F2 no". If they say yes, you skip the cutscene and appear next to the host with the island as it is now. The host\'s pause menu shows the room code (or makes invite codes).',
+        'Dropped out? Join again and you get back what you were carrying. The axe and the stove pipe stay on the ground where you stood, so your crew isn\'t stuck without them.',
+        'Saved games: the game saves every morning, from the pause menu ("Save the game"), and when the host or a solo player quits. Solo: click Solo and pick Continue. Co-op: the host presses Start and picks Continue; everyone gets their own things back, matched by name. Solo and co-op each have one save.',
+        'Text chat in the game: press Enter, type, Enter again.',
+        'Names over your crew\'s heads, and their legs move smoothly now.',
+        'You hear your crew: chopping, a tree coming down, hammering, the door, lighting the stove. Quieter the further away it is.',
+        'Co-op runs lighter: the list of things on the ground is only sent when something changes.',
+        'Fixed: your own chat line showed twice. Guests now also get the "stove burned out" and "storm tore the snow out" messages.'
+      ] },
+      { version: '0.5.1', date: '2026-11-12', notes: [
+        'Coats in the backpack: a coat is now picked up and moved like anything else. Move a coat onto "Wearing" to put it on, or move the one you wear into a slot to take it off. Right-click "Wearing" to drop it.',
+        'The flare gun looks like a flare gun now (an orange pistol), in your hand too.',
+        'The lighter is much softer: a small flame that lights up a little around you instead of flooding the screen.'
+      ] },
+      { version: '0.5', date: '2026-11-12', notes: [
+        'The one axe: it\'s stuck in the chopping stump by the shack. Left mouse swings it. Five blows fell a tree, which really falls and rolls. Three more chop it into logs. A sapling grows on the stump, and the tree is back in 5 days.',
+        'Chop crates into boards, and split logs into split wood, which dries twice as fast.',
+        'The stove: put wood in, then light it. Its pipe is missing, so the smoke stays inside the shack until you find the pipe. Hint: the wind took it, and it isn\'t far.',
+        'Fresh wood is wet and barely burns. Leave it on the floor by the burning stove and it dries in a few minutes. Wood left out in the snow gets wet. The old firewood at the shack is dry, and fallen branches burn fast.',
+        'Patch the shack: nail boards or sheets of metal from the plane over the gaps in the walls and the roof, board up the window, and fix the door so it closes. Without boards, pack snow into wall gaps from outside, but a storm can blow it out again. The more you patch, the more of the stove\'s heat the shack keeps.',
+        'A hotbar (1–5 or the mouse wheel), a backpack (Tab), and a coat slot. G drops what you hold. You can hand things to a friend that way. Things you drop outside slowly get buried in the snow.',
+        'A lighter on F lights up the dark.',
+        'In co-op the host\'s game runs the shared world: trees, the stove, the patches and everything lying around.'
+      ] },
+      { version: '0.4', date: '2026-11-12', notes: [
+        'Get out of the plane: after the cutscene you wake up buckled into your seat inside the burning wreck. Hold E to unbuckle.',
+        'Grab what you can on the way out: a fur coat, a wool coat, the first aid kit, and the flare gun in the cockpit if you\'re quick. Look at something and hold E to pick it up. A coat keeps you warmer right away. The kit and the flare gun are for later updates.',
+        'The smoke fills the cabin. Crouch to stay under it. If it takes you, you come to in the snow outside, half frozen. What you leave stays in the wreck: go back for it, but the smoke stays until the fire dies in the morning.',
+        'In co-op everyone wakes up in their own seat and sees the others. Each thing can only be taken once: whoever grabs it first gets it.',
+        'The wreck is hollow now: you walk out through the torn-off back, and you can walk back in.',
+        'Fixed: you had to jump to get into the shack. There is a board up to the door now.'
+      ] },
+      { version: '0.3.1', date: '2026-11-11', notes: [
+        'Co-op: when a friend loses the connection, the message now says why (the network path failed, or the host closed it). Details go to the browser console (F12).',
+        'A friend\'s game now reconnects to the room server if that link drops for a moment, the same way the host\'s already did.'
+      ] },
+      { version: '0.3', date: '2026-11-11', notes: [
+        'The island is playable: after the opening you stand in the snow by the burning wreck and can walk the whole island in first person. It takes about 6 to 8 minutes to cross.',
+        'You have a full body: look down and you see your coat, legs and boots. Walk, sprint, crouch, walk slowly and jump, with your own keys and settings (hold or toggle, field of view, sensitivity, head bob).',
+        'Real physics (Rapier): slopes and steps, steep banks you slide down, sea ice you slide on, deep snow that slows you, and logs, crates, luggage and wreck debris you can push around.',
+        'The cold: a body heat bar. The night, the wind and storms drain it; the ruined shack keeps some of the wind off; daylight and the wreck\'s fire warm you. When you get cold you shiver and slow down. The four difficulties change how fast it drains.',
+        'Day and night in 20 minutes (8 of daylight, 12 of night), with wind gusts, snowfall, storms that white out the view, and the aurora at night.',
+        'The shack as you find it: gaps in the walls, holes in the roof, a broken window, the door on one hinge and a cold stove with no pipe. You can go inside.',
+        'A small HUD (body heat, the clock and day) and a pause menu on Esc with Resume, Settings, Difficulty and Quit to menu.',
+        'Solo is the full thing. In co-op the crew stands on the same island and sees each other, but full co-op sync comes in a later update. Nothing can kill you yet.'
+      ] },
+      { version: '0.2', date: '2026-11-10', notes: [
+        'The opening cutscene (1.5 minutes): a calm night flight on a private jet, the captain\'s message breaking off, the power cut, turbulence and oxygen masks, the crash, and waking up in the burning plane with the tail torn off.',
+        'The radio comes alive and the host takes it: hold the push-to-talk key (V) to answer. Stay silent and a line plays on its own. Nobody answers.',
+        'Its own synthesized music and sound effects. Solo plays it now; in co-op it starts for the whole crew when the host presses Start. Once you have seen it, hold Space to skip.',
+        'It ends with "Coming soon": the island and the ruined shack are next.'
+      ] },
+      { version: '0.1.2', date: '2026-11-07', notes: ['How to play has a new Techniques page: your one axe, the workbench and its crafting book, drying wood, trees that take 5 days to grow back, other fuel, and burning versus building.'] },
+      { version: '0.1.1', date: '2026-11-07', notes: ['The main menu song is quieter by default (25 %). Change it in Settings › Audio & voice › Main menu music.'] },
+      { version: '0.1', date: '2026-11-07', notes: [
+        'The main menu: a live frozen island at night behind it, with the aurora, falling snow, the shack with a warm window, the burning plane wreck and wind gusts that frost over the screen.',
+        'Settings for graphics, audio and voice, and controls (rebind every key and mouse button, hold or toggle sprint and crouch).',
+        'Online lobbies for up to 4: an internet room code, or invite codes for LAN and Tailscale (or your own PeerJS server). Ready checks and chat.',
+        'A how-to-play guide and the main menu song.'
+      ] }
+    ]
+  },
+  {
+    file: 'Bonk derby/bonk-derby.html', party: 'bonkderby', title: 'Bonk Derby', art: 'bonk',
+    desc: 'Head-bonking vehicle chaos for 4 on land, in the air and on water. Pick a ride, bonk the other drivers on the head and protect your own. The last one standing wins the star. Play on one device with friends and bots, or online.',
+    mp: 'Online or same device · up to 4', lang: 'English', genre: 'Party vehicle brawler',
+    updating: true, changelog: [
+      { version: '2.0', date: '2026-11-24', notes: [
+        'New driving: cars grip the ground, land on their wheels, spin quickly and under control in the air, roll to a stop when you let go, and hop back onto their wheels when they end up on their roof or against a wall.',
+        'Planes reworked: real wing lift, stronger thrusters with visible flames and an afterburner, an automatic half roll after a loop so you stay on top, and they push off the ground when they crash.',
+        'Bigger maps with a camera that follows the action. 16 arenas, 4 of them new: Mega Ramp, Pinball Palace, Cloud Citadel and Island Mayhem. Boost pads, bumpers and updrafts.',
+        '7 new rides: Jet Fighter (homing missile), Lawn Chair (balloons, drops anvils), Quad Drone, Clown Car (boxing glove), Shopping Cart, Bathtub and Pirate Raft.',
+        'Mystery crates pop up on the map: grab one for a one-shot power-up (missile, anvil strike, boxing glove, cannonball, head shield, rocket boost, mega spring). You can turn them off in the lobby.'
+      ] },
+      { title: 'New game', date: '2026-11-05', notes: ['Bonk Derby is on the page. Local play for 1–4 players plus bots, or online with a room code. Works with the party lobby.'] }
+    ]
+  },
+  {
+    file: 'Scrap fist/scrapfist.html', title: 'Scrap Fist', subtitle: 'VR Robot Arena', art: 'scrap', vrtest: true,
+    desc: 'Punch and shoot your way through waves of scrap robots in an arena. Built for VR, with a desktop mode too.',
+    mp: null, lang: 'English', genre: 'VR arena brawler',
+    changelog: [
+      { title: 'Update', date: '2026-11-05', notes: ['New version of the game.'] }
+    ]
+  },
+  {
+    file: 'Farm Chaos/index.html', party: 'farm', title: 'Chaos Farm', art: 'farm',
+    desc: 'Grow crops, sell the harvest and pay off the farm\'s debt, while tornadoes, meteors, nukes, aliens and black holes try to wreck everything.',
+    mp: 'Online co-op · up to 4', lang: 'English', genre: '3D farming',
+    updating: true, changelog: [
+      { version: '0.2.0', date: '2026-10-29', notes: [
+        'Watering can (1×1) and bucket (2×2). Fill the can at the new well and the bucket at the pond. Watered crops grow faster, and water puts out fires. You can upgrade both.',
+        'Animals: you start with fewer, and can buy more cows, pigs, sheep and chickens in the new Animals tab. Abducted animals are now gone for good.',
+        'New pens: Pig Sty, Second Coop and Pasture. Plus the Chicken Feeder, Milking Machine and Premium Pig Feed upgrades.',
+        'Pick up any animal with F and carry it. Put it down inside another pen to move it there. The aliens can\'t take an animal you are carrying.',
+        'Chickens lay many more eggs, and pigs dig up truffles much more often. Feed pigs your crops to fatten them, then sell them.',
+        'Farm Upgrade II builds a basketball court (three baskets in a row makes you run faster) and a water tower that waters every field each morning. Farm Upgrade III adds afternoon irrigation and a tool shed with +40 backpack space.',
+        'You can walk into the farmhouse now. The house, barn and coop have furnished interiors.',
+        'Greenhouses are now solid, with a door, and events can smash them. A broken greenhouse stops protecting its field until it is repaired.',
+        'Roofs are solid: you can land on them instead of falling through.',
+        'New events: Rat Plague, Crow Flock, Drought, Animals Escaped, Golden Eggs and Building Fire. Also new night events and a Barn Cats upgrade against rats.',
+        '14 more surprise events and 4 more night events. No spoilers.'
+      ] },
+      { version: '0.1.0', date: '2026-10-29', notes: [
+        'First playable farm in first person: till, plant, water and harvest 20 kinds of crops.',
+        'Shop with seeds, new fields and upgrades. Pay off the debt, and buy insurance before disaster strikes.',
+        'Chaos events from day 2, like tornadoes, meteors, nukes and aliens, with a black hole or supernova apocalypse at the end.',
+        'Co-op for up to 4 players with an online code, or a direct code for Tailscale and LAN.',
+        'Saves, settings and rebindable keys.'
+      ] }
+    ]
+  },
+  {
+    file: 'Prison boss/index.html', party: 'prison', title: 'Prison Boss', subtitle: 'VR & PC edition', art: 'prison',
+    desc: 'Run a business from your cell. Craft and sell contraband, climb the ranks, carve a fake key and escape without the guards catching on. Playable on PC or in a VR headset.',
+    mp: 'Online co-op · up to 4', lang: 'English', genre: 'Prison sim · VR',
+    changelog: [
+      { title: '"Go to…" bubble & better VR controls', date: '2026-10-28', notes: [
+        'New "Go to…" bubble. When lunch, kitchen duty, the yard or the workshop is open, a yellow bubble offers to take you there, and later back to your cell. On PC, click it or press Enter (you can change the key in Settings). In VR, poke it with your finger, or point at it and pull the trigger.',
+        'VR crouching: flick the left stick down to crouch or stand up, or just crouch for real. Pulling the stick back no longer walks backwards.',
+        'VR menus are now a tablet in your left hand. Point with your right hand and pull the trigger to click; hold the trigger and move your hand up or down to scroll.',
+        'Easier grabbing in VR. Your hand only has to be near something, and it snaps into your palm, lying flat.',
+        'Grab the poster with your hand and swing it open or shut.',
+        'VR minigames: your body stays in place, so you can lean over the desk to reach things, and items can no longer go through the desk.'
+      ] },
+      { title: 'The ending, gym day & kitchen duty', date: '2026-10-28', notes: [
+        'A real ending. Turn the fake key and run out of the cell block, then across a misty field at dawn.',
+        'A police outpost blocks the road. Find a pipe, duct tape and nails, craft a club at the workbench, and knock out the officers. Sneak up from behind for a one-hit takedown. Take the car keys from the sergeant, smash through the gate and drive into the sunrise. Getting tased sends you back to the last checkpoint.',
+        'A new escape theme song that builds up and explodes when the fight starts.',
+        'Gym day (14:00–16:00). Out in the yard you can shoot hoops, lift weights or do pull-ups (25 reps gives a Strong buff), and rake leaves for a bit of money. Sometimes a package flies over the fence, so grab it when the guard isn\'t looking.',
+        'Kitchen duty (09:00–11:00). The cook is sick: make stew or burgers for the queue and get paid per plate. Better food means more money and respect. The pantry has sugar and fruit, if the kitchen guard isn\'t looking.',
+        '12 new daily events, including Visiting day, K9 unit with sniffer dogs, Lockdown, Card tournament, Heat wave, Black market, Rookie guard, Protection tax, Good vibes and Rainy day.',
+        'Supplier tiers. Pay Vinnie\'s supplier for better ingredients (Fine ★, Premium ★★, Luxury ★★★). Your goods get the same tier and sell for much more.',
+        'In co-op, everyone plays their own escape.'
+      ] },
+      { title: 'Co-op for up to 4 players', date: '2026-10-27', notes: [
+        'Co-op now supports 2, 3 or 4 players. The host picks the lobby size and can change it until the game starts.',
+        'New lobby screen. It lists everyone who has joined and which cell they will get, and the host presses Start game once at least one friend is in.',
+        'Every player gets their own cell. Players 1 and 2 live in the two middle cells, which have two posters and tunnels each, and players 3 and 4 in the edge cells, which have one each. Tunnels connect neighbouring cells.',
+        'Each player has their own look, with a different skin, hair, hat, beard or mustache.',
+        'You see each other whenever you are in the same place: the cell block, the canteen or the workshop.',
+        'Crossplay between PC and VR. VR players show floating hands that follow their real controllers.',
+        'New ping key (G) to mark a spot for your friends.'
+      ] },
+      { title: 'Open cell block', date: '2026-10-27', notes: [
+        'The cell block is now a big open atrium. Your two cells are on the upper floor, and a metal walkway runs all the way around it, past every cell.',
+        'Below there is a safety net, a ground floor one storey down and stairs leading to it.',
+        'Guards come in through a door at the east end of your walkway, check both of your cells, then walk the whole loop and leave. You can see them coming from across the atrium.',
+        'No more on-screen guard warnings or heartbeat. A guard\'s flashlight beam and footsteps are now the only warning you get.'
+      ] },
+      { title: 'Workshop, fake key & escape', date: '2026-10-27', notes: [
+        'New workshop shift from 14:00 to 16:00, unlocked at the Big Shot rank. Saw planks at your bench to get paid.',
+        'While you work, secretly carve the three pieces of a fake key: the bow, the shaft and the bit. When the guard looks your way, switch back to the real job (F, or B in VR), or he takes the piece.',
+        'Steal a tube of glue at lunch, then glue the pieces together into a Fake Cell Key.',
+        'Hold the key and use your cell door at night to escape. If a guard sees you at the door, the key is gone and you get +50 heat.',
+        'Daily events: most mornings from day 2, something changes the rules for one day. There are 10 of them, like Guards have the flu, Crackdown, Payday, Feast day, Power cut and A snitch is talking.',
+        'Minigames in VR now use your real hands. Grab the props with grip, and tilt to shake the pouch or pour sugar and water into the jug.',
+        'Custom music: the game can play your own MP3s from a Music folder instead of the built-in music.'
+      ] },
+      { title: 'Lunch time at 12:00', date: '2026-10-27', notes: [
+        'Every day from 12:00 to 13:30 your cell door opens for lunch.',
+        'Walk into the canteen and steal small things into your 3 pockets, like a spoon for digging or a pepper grinder for better cigarettes.',
+        'The guards\' view cones are drawn on the floor in red. Stay out of them.',
+        'You can only go to lunch once a day.',
+        'In co-op, each cellmate gets their own canteen.'
+      ] },
+      { title: 'VR support', date: '2026-10-27', notes: [
+        'Play in a VR headset. Turn VR on in Settings and an "Enter VR" button appears in the main menu and the pause menu.',
+        'Grab things with the grip button on either hand, throw them, pull drawers and grab posters.',
+        'Press buttons by poking them with your finger.',
+        'A CRAFT button and recipe board sit on the desk, and the shop board hangs at the bars.',
+        'A wrist tablet (X) and wrist info (Y).',
+        'Movement fixed, and the game no longer pauses when you enter VR.'
+      ] }
+    ]
+  },
+  {
+    file: 'Chucky\'s house/index.html', party: 'chucky', title: 'Chucky\'s House', art: 'pawn',
+    desc: 'Run a pawn shop to pay off the bank: haggle, ring up sales and spot fakes. At night, drive the pickup out to the Back Alley or the Junkyard and bring back whatever you can carry.',
+    mp: 'Online co-op · up to 4 · voice chat', lang: 'English', genre: 'Shop sim · scavenging',
+    updating: true, changelog: [
+      { version: '0.9.1', date: '2026-11-03', notes: [
+        'Backpack: press Tab at night to see everything in your bag and roughly what it\'s worth (a real worth range if you have a magnifier). Drop single items, or load them straight into the truck when you\'re next to it. The night keeps going while it\'s open.',
+        'Co-op nights are harder: every extra player gives the enemies +40 % health and +10 % damage. Solo is unchanged.',
+        'Krysy o\'clock is on air with 5 songs. Radio playlists now go through every song before repeating, and a song that fails to load is skipped.'
+      ] },
+      { version: '0.9.0', date: '2026-11-03', notes: [
+        'New night map: ☢️ the Abandoned Power Plant. Buy gas masks for the team (Tools & Gear) to go there. Tough irradiated workers and glowing hounds: bring a friend. Hide in the staff lockers.',
+        'Grab the fuel rod from the reactor and the core melts down: 45 seconds, sirens, and everything hunts you. Get everyone into the truck and a buyer pays big money for it. If you don\'t make it, you don\'t make it.',
+        'Feed your chickens! Fill the trough by the coop every morning. Hungry hens lay rarely and only small eggs. Better feed (Upgrades) means more eggs that sell for up to 2.3× as much.',
+        'Story moments between days: answering machine messages, the morning paper, and four short cutscenes about Chuck, Graves and whoever is watching the shop. They can be skipped (in co-op, when everyone presses Skip, or the host does). Read and replay everything in the new 🎬 Story app on the computer.',
+        'The app list on the left of the computer can now be scrolled.',
+        'Chapter select: starting a new game or hosting a co-op game now lets you pick the chapter. Chapter 2, "The Rival", is coming soon.',
+        'The radio station Hype Radio is now called Krysy o\'clock, and it will get its own songs.'
+      ] },
+      { version: '0.8.3', date: '2026-11-03', notes: [
+        'The walkie-talkie was far too loud. It\'s quieter now, and there\'s a new "Walkie-talkie volume" slider in Settings → Audio (it also controls the radio static).',
+        'Fixed strange symbols (like "đź’ľ") showing instead of icons in the menu, the Saves window and chat.'
+      ] },
+      { version: '0.8.2', date: '2026-11-03', notes: [
+        'Enemies can now hear voice chat at night. Talking carries about 5 m, shouting much further, and whispering is safe. Hiding spots muffle your voice, but if something is standing right outside, talking gives you away. A light-blue ring shows how far your voice reaches. You can turn this off in Settings → Audio.'
+      ] },
+      { version: '0.8.1', date: '2026-11-03', notes: [
+        'Saves: a new Saves button in the main menu lets you export your shop to a file, import it again (on any computer) or delete it.',
+        'Esc now only opens the menu, and the game keeps running. Click "Pause the game" to really pause. In co-op only the host can, and it pauses for everyone.',
+        'The main menu music no longer plays during the opening cutscene.',
+        'Push to talk in toggle mode no longer switches itself off when a window opens (computer, customers, chat…). The mic icon in the corner shows whether you\'re on.',
+        'Fixed a gray box that could stay stuck over the first shelf. The dust sheets in the dark intro now look like real draped cloth, and they always come off when you flip the breaker.',
+        'Co-op: heading out at night now shows everyone a 3-second "into the truck" countdown, then the whole team goes together. If the game can\'t grab your mouse by itself, a "Click to continue" screen appears instead of the menu.'
+      ] },
+      { version: '0.8.0', date: '2026-11-03', notes: [
+        'Music! A main menu theme, shop music on the counter radio and a chase track at night. Night Jazz, the auction, night expeditions, bleeding out and prison get their own synthesized tracks.',
+        'Rebind every key in Settings → Controls, including mouse buttons. Conflicts swap automatically, and there\'s a reset button. Hints follow your keyboard layout (Czech QWERTZ shows the right letters).',
+        'Hold or toggle for crouching and push-to-talk.',
+        'Tip cards: the first time you get new gear or meet something new (mop, shoplifter, bleeding out…) a short tip pops up in the corner. All tips are in the new Guide app on the shop computer.',
+        'The first days are tougher: fewer supplier deals and fewer people coming in to sell, so the nights matter from the start. Coffee spills and mud start on Day 4.'
+      ] },
+      { version: '0.7.0', date: '2026-11-03', notes: [
+        'A real story: Uncle Chuck vanished and left you his shop and his debt. Play the intro together: sign the loan at the bank, drive over in the rain, get the lights back on and find Chuck\'s note.',
+        'A Day 1 tutorial with an arrow showing where to go.',
+        'Cleaning matters: coffee spills, muddy footprints and broken glass. Grab the mop, broom and wet-floor sign from the cleaning corner. A clean shop sells for more; a wet floor makes customers slip.',
+        'Jobs: cashier, cleaner, floor staff and scavenger level up separately and unlock perks. Every evening shows a team report card.',
+        'Regulars who remember how you treated them, shoplifters to catch, customers who want help, stolen goods and a detective, an order board, collector sets, rush hours, a second register and weekly shop events.',
+        'Decorations that make trust grow much faster, a radio on the counter, mail, Chuck\'s ledger pages and a Journal.',
+        'Nights: a 30-second bleed-out, ghost roulette for the dead, hospital bills, night objectives (Chuck\'s ledger page, Rusty\'s safe), truck upgrades and visible noise.',
+        'Voice: the dead can only talk to each other, radio static, heavy breathing while bleeding out and room echo. Plus pings (Z) and emotes (H).',
+        'Paying off the loan now has a proper ending. No spoilers.'
+      ] },
+      { version: '0.6.0', date: '2026-11-02', notes: [
+        'New map: the Junkyard. An old man with a shotgun, 2–4 dogs, hiding spots in wrecks and porta-potties.',
+        'Every night rolls a random skull difficulty for each map.',
+        'Pickup truck: dump your bag into the bed to keep your loot safe.',
+        'Big objects like motorbikes: carry them with a friend, drag them alone, or take them apart with tools.',
+        'Weapons: batons, pepper spray and tasers stun, bats and guns kill. Guns need a permit.',
+        'Workshop for repairs, a chicken coop and an egg stand window, Saturday auctions, trust, a register checkout and a magnifier.',
+        'Co-op for up to 4 with a room code or a direct code, plus proximity voice chat and walkie-talkies.',
+        'A city outside the window, more detailed characters and detailed graphics settings.'
+      ] }
+    ]
+  },
+  {
+    file: 'Ship madness/index.html', party: 'shipmadness', title: 'Ship Madness', art: 'ships', big: true,
+    desc: 'Sink ships in first person. Blow voxel holes in tugboats, yachts, ferries, container ships and cruise liners, patch the leaks with planks, bail out the water, board the enemy and kill their captain. Watch out for the sharks.',
+    mp: 'Online · up to 4 · voice chat', lang: 'English', genre: 'Naval FPS · voxel destruction',
+    updating: true, changelog: [
+      { version: '0.6.10', date: '2026-11-28', notes: [
+        'The nuke, even bigger: lightning crackles through the mushroom cloud and down its stem to the sea (with thunder), a crown of sea water is thrown high into the air around ground zero, and burning wreckage arcs out of the fireball trailing smoke.',
+      ] },
+      { version: '0.6.9', date: '2026-11-26', notes: [
+        'A brand new nuke: a white flash that lights up the sky and leaves a spot in your eyes, and a boiling, white-hot fireball that rises and cools into a real mushroom cloud, with a rolling cap, a stem pulled up out of the sea, a ring of cloud around it and a wall of mist spreading over the water.',
+        'The blast wave races out over the sea as a real wave with spray and foam on it. You hear nothing until it reaches you, then the bang, the shake, ringing ears, muffled hearing and a long rumble. Ships rock and get shoved away as it passes, and the damage lands when it gets there.',
+        'A clearer warning: a red circle and rings on the water, a red wall of light around the blast zone, a beam over ground zero, and the bomb falling out of the sky with a whistle in the last seconds. The countdown shows how far you are from ground zero.',
+        'The sky and the sea glow orange, embers rain down, the sea boils at ground zero and ash falls for a while.',
+      ] },
+      { version: '0.6.8', date: '2026-11-10', notes: [
+        'The mortar aims properly: the mouse moves it about three times faster, and W / S (further / closer) and A / D (turn) aim it too.',
+        'Mortar bombs land in 3–4.5 seconds instead of about 6, so ships can\'t sail out from under them any more. The range is 80–155 m, and a lower barrel always throws further.',
+      ] },
+      { version: '0.6.7', date: '2026-11-10', notes: [
+        'Hire your own crew in the Garage\'s new Crew tab: Marine (shoots enemy sailors), Gunner (mans the gun pair or turret you post him to and swaps to the side facing the enemy), Carpenter (puts broken hull blocks back, the ones under water first), Bilge hand (bails water) and Helmsman (when nobody is at the helm, he turns your broadside to the nearest enemy and keeps off the rocks).',
+        'Every crew member can be trained up to rank 3, and the Garage shows what each rank does. Your ship has as many berths as its crew size, and the top of the list sails with you.',
+        'Pick a gunner and click a gun on the ship model to post him there; badges on the ship show where everyone works.',
+        'The crew works online too: every player brings their own (in co-op, one extra berth per friend). They come back for every campaign stop, and your gunner steps aside when you take over his gun.',
+        'Fixed: the gun mount badges in the Garage were drawn in the wrong place.',
+      ] },
+      { version: '0.6.6', date: '2026-11-10', notes: [
+        'Warships: the Garage has Modern ships and Warships now. Patrol boat (level 10), corvette (13), frigate (16) and destroyer (19): expensive, with heavy built-in plating and a naval gun turret on the bow (the frigate and the destroyer have a second one on the stern). The turret fires heavy shells and turns almost all the way round. You can still buy gun pairs on top.',
+        'Upgrades make a real difference now: hull plating gives +50 % hull toughness per level, the bilge pump moves 1.5 / 3.2 / 5.5 m³ of water a second, and engine tuning gives +15 % speed, +25 % acceleration and +12 % turning per level.',
+        'The Garage shows what each upgrade does at your level and what the next level gives.',
+        'Late in the campaign an enemy patrol boat can show up, and high-level FFA rivals may bring a corvette.',
+      ] },
+      { version: '0.6.5', date: '2026-11-10', notes: [
+        'Every enemy deck gun is manned by a sailor. Kill the gunner and that gun goes quiet, until another sailor runs over to take his place, or a gunner from the far side swaps over to the side facing you.',
+        'Gunners stick to their guns, but they grab their rifles when you board close to them.',
+        'Campaign: if your ship goes down during a fight, you can steal one of theirs. Board an enemy ship, take out everyone aboard, and she becomes your ship (damage and all), and the campaign carries on with her.',
+        'While you\'re in the water, the enemy ships come after you, and if you die you come back in the water near a ship you can take.',
+      ] },
+      { version: '0.6.4', date: '2026-11-10', notes: [
+        'The engine is a real block in the stern hold: a tough casing around a glowing core. Shoot through the casing and every bit of core you break costs top speed; with the core gone the ship stops dead. The wrench puts the core back, the hammer and planks fix the casing.',
+        'The mortar has its own view: a spotter\'s camera high above and behind the gun, looking down at where the bomb lands. Mouse up throws further, RMB zooms in, and the range is shown.',
+        'New driving: ships speed up and slow down much faster, the rudder answers at once, turns are tighter and the hull no longer slides around like on ice. You can turn slowly even when stopped.',
+        'Space at the helm brakes hard. The throttle and the rudder move quicker when you hold the keys, and the rudder centres itself when you let go.',
+      ] },
+      { version: '0.6.3', date: '2026-11-10', notes: [
+        'Online is much smoother: positions now travel on a fast lane where a lost packet is simply skipped, instead of holding up everything behind it (that was the lag spikes).',
+        'Ships glide on every screen: between updates they keep moving with their own speed and turn, and the rocking on the waves is worked out on your own PC, so standing on a deck online no longer jitters.',
+        'Other players move smoothly instead of stepping, and players, ships and crates are sent 20 times a second.',
+        'Only what changed is sent (flooding, fires, guns, items), and broken blocks after a big explosion are packed much smaller.',
+        'Your own cannon shots, grenades and flares fire the moment you click when you\'re a guest; the host still decides the damage.',
+        'Hosting over LAN / Tailscale starts with the invite code. The lobby opens once your friend is aboard, and you can invite more friends from the lobby ("Invite another friend via LAN / Tailscale"), also in a room-code lobby.',
+        'Copy buttons for the invite and reply codes, and everyone\'s ping is shown in the lobby and next to the FPS counter.',
+        'Fixed: the sandbox admin panel (P) opens again. Since the new look in 0.6.1 it was opening off-screen.',
+      ] },
+      { version: '0.6.2', date: '2026-11-10', notes: [
+        'Repairs land exactly where you aim: the plank, furniture and hammer fix the hole under your crosshair, also when you play online on a moving ship. Putting out fires and sticking C4 on ships online are exact too.',
+        'You no longer get stuck inside other ships: hulls are solid when you swim next to them or under them and when you board, and if you ever end up inside blocks you are pushed out.',
+        'Enemy sailors can\'t shoot you through the hull, decks or walls any more: they need a clear line of sight.',
+        'Under water is blue now: deep water in every direction, lighter towards the surface.',
+        'No more railing around the stairs to the hold, which players got stuck on.',
+        'The long white lines behind the ships are gone: ships leave a short trail of churned water instead.',
+        'Crouch with C: lower, slower and harder to hit. In the water, C dives deeper.'
+      ] },
+      { version: '0.6.1', date: '2026-11-09', notes: [
+        'Fixed: the repair after a battle (the dock) left random holes in the hull, so the ship kept leaking. The dock repair now fixes everything. The free repair in a calm cove seals every leak first and then fixes half of the rest.',
+        'A new dockyard look for the menus: painted steel plates with rivets and hazard stripes, stencilled lettering, the game modes as shipping containers, and the campaign map on a paper sea chart.'
+      ] },
+      { version: '0.6', date: '2026-11-05', notes: [
+        'Deck guns: you look straight down the barrel with a gunsight and the mouse moves the gun. RMB zooms, and a ring shows where the shot will land.',
+        'Five deck gun types: deck gun, autocannon, mortar, rocket pod and torpedo tube. In the Garage, click a gun mount on your ship to change it.',
+        'A new Garage: your ship turns on the water (drag to spin it), with readable panels for ship, armament, upgrades, loadout, skills and paint. Settings are new and easier to read too.',
+        'New driving: tap or hold W/S to move the throttle (it stops at STOP first), A/D to move the rudder. Ships have momentum, slide in turns and need water flowing past the rudder to steer. R drops the anchor.',
+        'An engine room in the stern hold. If it gets hit, the ship can\'t move until someone fixes it with the wrench.',
+        'Tools you always carry: 5 bucket, 6 hammer (puts single blocks back, free but slow), 7 wrench.',
+        'The crane sits at the stern now with its own controls, so you don\'t have to drive to use it.',
+        'Ladders work: walk into one from the water to climb up, or climb down from the deck. Jumping works every time now.',
+        'Smaller blocks (0.2 m) and redesigned ships: bridge wings, hull windows, a raised bow and a towing arch on the tug. Rooms have furniture: bunks, lockers, sofas, shelves and workbenches.',
+        'Flood water in the hold sloshes and ripples, and you wade through it.',
+        'Campaign: after every fight the dock gives you 2 free planks and a repair for 10 FT. Harder difficulties pay much more FT (up to ×2.4).',
+        'You keep picked-up weapons, airstrikes and nukes when you die. Online players no longer spawn inside walls. Fixed the stretched shop button on the campaign map.',
+        'Main menu music with its own volume slider, random cannon sounds and a C4 explosion sound.'
+      ] },
+      { version: '0.5', date: '2026-11-05', notes: [
+        'Real ship collisions: hulls collide by their shape, heavy ships shove light ones aside and damage is torn out where they touch (bows are tougher). Hit an island and you run aground and have to back off.',
+        'Hold S at the helm to brake hard, stop and go into reverse. Reverse is now half of full speed.',
+        'A much bigger nuke: flash, fireball, mushroom cloud, a shockwave over the water, a blast wave that shoves ships, an orange sky and falling ash. Damage fades with distance.',
+        'Enemy ships try to keep up with you but sloppily, and hold their course when you get close, so you can board them. Some small ones try to ram you.',
+        'Holding a plank shows a green preview of what gets fixed, leaks below the waterline glow red, and the ship panel shows which hold is leaking.',
+        'Buckets: filling takes a moment, running or jumping spills water, and the water flies in an arc. Over the side it is gone, on a fire it puts it out, on the deck half of it runs back into the hold.',
+        'Wider, gentler stairs to the hold, with a railing, a lamp and a sign.',
+        'Your own sounds and music: put files in the audio folder (see audio/README.txt). Music volume in Settings.',
+        'Fixed: leaving a deck gun put you inside a wall, and the aiming camera only showed the wall. The FPS counter now shows the real frame rate.'
+      ] },
+      { version: '0.4', date: '2026-11-04', notes: [
+        'Online play for up to 4 players with a room code or LAN/Tailscale codes: free-for-all (with AI captains to fill up), a co-op campaign where the crew votes on the route, and a shared sandbox. Proximity voice chat, text chat and a kill feed.',
+        'Works with the party lobby: the leader picks the mode and the game starts when everyone is aboard.',
+        'Every ship type now looks different: tugboat fenders, yacht decks, a trawler gantry, a ferry with twin funnels, a container ship bridge tower with cranes, and a six-deck cruise ship with a pool and a waterslide.',
+        'Sharks now circle the ships. Chase camera at the helm (X).',
+        'Fixed: you could only take the helm or use the deck guns while standing at the plank storage.'
+      ] },
+      { version: '0.3', date: '2026-11-04', notes: [
+        'Modern ships that come unarmed: buy deck guns in the Garage.',
+        'Real underwater look in the sea and in a flooded hold.',
+        'A brand new menu, advanced graphics settings, voice chat settings with a mic test and rebindable keys.'
+      ] },
+      { version: '0.2', date: '2026-11-04', notes: [
+        'Finer voxels, a new ocean with foam and wakes, guns with arms, animations and attachments.',
+        'Garage with levels and Ferryman Tokens (FT), fires on deck, free-for-all against AI captains and a campaign that ends with the Ferryman.'
+      ] },
+      { version: '0.1', date: '2026-11-04', notes: ['First playable sandbox: drive, flood, repair and sink voxel ships.'] }
+    ]
+  },
+  {
+    file: 'Containment/containment.html', party: 'containment', title: 'Containment', art: 'containment',
+    desc: 'Hold a sealed chamber against waves of drones. Pick upgrades between waves, craft gear and face a Warden every fifth wave.',
+    mp: 'Online co-op · up to 4', lang: 'English', genre: '3D shooter',
+    updating: true, changelog: [
+      { title: 'Update', date: '2026-11-05', notes: ['New version of the game.'] }
+    ]
+  },
+  {
+    file: 'Dredge 2/Dredge copy 3.html', party: 'tides', title: 'Hollow Tides', subtitle: 'Dredge 2', art: 'tides',
+    desc: 'A co-op fishing voyage through the fog. Fish, sell your catch, upgrade your boat and keep what lurks below at bay.',
+    mp: 'Online co-op · up to 3', lang: 'English', genre: 'Fishing horror',
+    changelog: [
+      { version: '2.0.0', date: '2026-10-27', notes: [
+        'Weather that changes by area, from clear skies and fog to storms and full hurricanes. A hurricane brings waterspouts and rogue waves, so make for harbor.',
+        'Sea events. Dangerous ones: waterspouts, whirlpools and rogue waves. Good ones: fish frenzies with quick, rare bites, and the aurora, which brings up rare and aberrant fish.',
+        'The Blender. Mix up to 3 fruits into smoothies that give timed boosts. Buy fruit at a harbor\'s Fruit Market or pick it on landing islands.',
+        'New boat upgrades: the Galley, which makes smoothie boosts last longer, and Stabilizers, for fewer leaks in heavy seas and less pull from waterspouts and whirlpools.',
+        'Higher-quality water with reflections and a wake behind the boat.'
+      ] },
+      { version: '1.0.0', date: '', notes: ['First version.'] }
+    ]
+  },
+  {
+    file: 'Last shelter/Last shelter.html', party: 'shelter', title: 'Last Shelter', art: 'shelter',
+    desc: 'The surface belongs to the dead. Dig an underground bunker, build rooms, keep your survivors fed and send them out to scavenge.',
+    mp: 'Online co-op · up to 3', lang: 'English', genre: 'Base building'
+  },
+  {
+    file: 'Rooftop snipers/Rooftop snipers.html', party: 'rooftop', title: 'Rooftop Snipers 3D', art: 'rooftop',
+    desc: 'A rooftop shootout — knock the other player off the edge and down to the street. Mix in chaos modes, or play the computer.',
+    mp: '2–3 players · local or online', lang: 'Czech', genre: 'Versus'
+  },
+  {
+    file: 'Survival/Survival.html', party: 'survival', title: 'Divočina', art: 'island',
+    desc: 'Shipwrecked on an unknown island. Gather, craft, forge weapons, survive the nights and build a signal beacon to get rescued.',
+    mp: 'Online with a friend', lang: 'Czech', genre: 'Survival'
+  },
+  {
+    file: 'Ping pong/Ping pong.html', title: 'Neon Ping Pong', subtitle: 'Nuclear Edition', art: 'pong',
+    desc: 'Neon pong with an upgrade shop and power-ups, rocket launcher included. Play a friend on one keyboard or the computer.',
+    mp: '2 players · same keyboard', lang: 'Czech', genre: 'Arcade'
+  },
+  {
+    file: 'Hivebound/Hivebound.html', title: 'Hivebound', art: 'hive',
+    desc: 'Raise a bee colony. Collect pollen in the fields, turn it into honey, hatch new bees and buy better gear.',
+    mp: null, mpNote: 'Hivebound has online lobbies, but they only work when the game is opened on claude.ai.', lang: 'English', genre: 'Cozy idle'
+  }
+];
+
+/* Atmospheric card art: gradient sky + layered silhouettes */
+const ART = {
+  rocketsim: `
+    <defs><linearGradient id="grs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2a3e"/><stop offset=".55" stop-color="#c2643a"/><stop offset="1" stop-color="#f0b060"/></linearGradient>
+    <radialGradient id="grsf" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0"/><stop offset=".4" stop-color="#ffc040"/><stop offset="1" stop-color="#ff5a20" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#grs)"/>
+    <ellipse cx="250" cy="160" rx="140" ry="40" fill="url(#grsf)" opacity=".7"/>
+    <path d="M240 160 C238 120 242 95 240 70 L262 70 C260 95 264 120 262 160 Z" fill="#d8b890" opacity=".9"/>
+    <ellipse cx="251" cy="62" rx="62" ry="30" fill="#e8c8a0"/>
+    <ellipse cx="251" cy="54" rx="48" ry="22" fill="#f4dcb8"/>
+    <ellipse cx="251" cy="72" rx="56" ry="10" fill="#b88a68" opacity=".8"/>
+    <ellipse cx="251" cy="150" rx="30" ry="12" fill="url(#grsf)"/>
+    <path d="M0 168 Q120 158 200 166 T400 164 V200 H0 Z" fill="#a67c4e"/>
+    <path d="M0 180 Q150 172 260 182 T400 178 V200 H0 Z" fill="#8a6440"/>
+    <g fill="#3a3f26"><rect x="40" y="158" width="34" height="12"/><rect x="34" y="166" width="46" height="6"/><rect x="52" y="161" width="10" height="2" fill="#111"/></g>
+    <g stroke="#2a2c27" stroke-width="2"><line x1="110" y1="170" x2="128" y2="132"/></g><path d="M126 128 l6 -10 l3 12 z" fill="#ddd"/>
+  `,
+  bombrush: `
+    <defs><linearGradient id="gbr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1e3a"/><stop offset=".6" stop-color="#b8502e"/><stop offset="1" stop-color="#f2a83a"/></linearGradient>
+    <radialGradient id="gbrb" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff3b0"/><stop offset=".45" stop-color="#ffb030" stop-opacity=".95"/><stop offset="1" stop-color="#ff5a20" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#gbr)"/>
+    <g fill="#1d1622" opacity=".55"><rect x="0" y="70" width="34" height="90"/><rect x="38" y="52" width="28" height="108"/><rect x="300" y="60" width="36" height="100"/><rect x="342" y="78" width="58" height="82"/></g>
+    <g fill="#2a2030"><rect x="30" y="112" width="70" height="48"/><path d="M26 112l39-26 39 26z"/><rect x="250" y="104" width="86" height="56"/><rect x="250" y="98" width="86" height="8" fill="#3a2c40"/></g>
+    <g fill="#ffcf6a" opacity=".8"><rect x="44" y="126" width="12" height="10"/><rect x="74" y="126" width="12" height="10"/><rect x="262" y="118" width="18" height="12"/><rect x="306" y="118" width="18" height="12"/></g>
+    <path d="M128 160v-40l18-14 18 10 16-8 22 18v34z" fill="#2a2030"/>
+    <circle cx="168" cy="104" r="62" fill="url(#gbrb)"/>
+    <g fill="#3a2c40"><rect x="140" y="62" width="9" height="6" transform="rotate(20 144 65)"/><rect x="196" y="56" width="10" height="6" transform="rotate(-30 201 59)"/><rect x="118" y="88" width="8" height="5" transform="rotate(50 122 90)"/><rect x="214" y="84" width="9" height="6" transform="rotate(12 218 87)"/><rect x="170" y="40" width="7" height="5"/></g>
+    <rect y="160" width="400" height="40" fill="#24202a"/><g fill="#f2c230"><path d="M0 196l14-10h22l-14 10zM60 196l14-10h22l-14 10zM120 196l14-10h22l-14 10zM180 196l14-10h22l-14 10zM240 196l14-10h22l-14 10zM300 196l14-10h22l-14 10zM360 196l14-10h22l-14 10z"/></g>
+    <g transform="translate(330 150)"><circle r="24" fill="#141416"/><path d="M-10 -10a14 14 0 0 1 10 -6" stroke="#555" stroke-width="3" fill="none"/><rect x="-6" y="-30" width="12" height="8" fill="#555"/><path d="M0 -30q6 -14 18 -16" stroke="#c8a060" stroke-width="3" fill="none"/><circle cx="19" cy="-46" r="6" fill="#ffe27a"/><circle cx="19" cy="-46" r="3" fill="#fff"/></g>`,
+  rats: `
+    <defs><radialGradient id="grs" cx=".5" cy=".55" r=".75"><stop offset="0" stop-color="#2b2f38"/><stop offset="1" stop-color="#07080b"/></radialGradient>
+    <radialGradient id="grsg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd650" stop-opacity=".75"/><stop offset="1" stop-color="#ffd650" stop-opacity="0"/></radialGradient>
+    <radialGradient id="grsl" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0" stop-opacity=".9"/><stop offset="1" stop-color="#fffbe0" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#grs)"/>
+    <path d="M40 200Q40 40 200 34Q360 40 360 200z" fill="#14161b"/>
+    <g fill="#3a2a1e"><rect x="150" y="128" width="100" height="5"/><rect x="128" y="146" width="144" height="6"/><rect x="100" y="168" width="200" height="7"/><rect x="66" y="192" width="268" height="8"/></g>
+    <path d="M186 110L120 200M214 110L280 200" stroke="#8d939a" stroke-width="4"/>
+    <circle cx="200" cy="104" r="36" fill="url(#grsl)"/><circle cx="190" cy="104" r="4" fill="#fff"/><circle cx="210" cy="104" r="4" fill="#fff"/>
+    <g fill="#ff3b2f" opacity=".85"><circle cx="72" cy="150" r="2.5"/><circle cx="80" cy="150" r="2.5"/><circle cx="318" cy="128" r="2.5"/><circle cx="326" cy="128" r="2.5"/><circle cx="96" cy="112" r="2"/><circle cx="103" cy="112" r="2"/><circle cx="300" cy="170" r="2.5"/><circle cx="308" cy="170" r="2.5"/></g>
+    <circle cx="70" cy="70" r="5" fill="#ff2a20"/><circle cx="330" cy="70" r="5" fill="#ff2a20"/>
+    <ellipse cx="236" cy="170" rx="70" ry="34" fill="url(#grsg)"/>
+    <g transform="translate(236 168)"><path d="M-30 0q-26 4-44 -10" stroke="#d99a9a" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <ellipse cx="0" cy="0" rx="34" ry="19" fill="#e3b22a"/><ellipse cx="-6" cy="0" rx="20" ry="12" fill="#c49618"/>
+      <path d="M22 -14q42 14 0 28z" fill="#e3b22a"/><circle cx="54" cy="0" r="3.5" fill="#e8a0a8"/>
+      <circle cx="22" cy="-15" r="8" fill="#c49618"/><circle cx="22" cy="15" r="8" fill="#c49618"/><circle cx="22" cy="-15" r="4.5" fill="#e8a0a8"/><circle cx="22" cy="15" r="4.5" fill="#e8a0a8"/>
+      <circle cx="37" cy="-7" r="2.5" fill="#111"/><circle cx="37" cy="7" r="2.5" fill="#111"/>
+      <path d="M-4 -8h3M-2.5 -9.5v3M10 4h3M11.5 2.5v3" stroke="#fff" stroke-width="1.2"/></g>`,
+  cooking: `
+    <defs><linearGradient id="gcf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ec4b6"/><stop offset="1" stop-color="#1d6f78"/></linearGradient>
+    <radialGradient id="gcff" cx=".5" cy=".7" r=".5"><stop offset="0" stop-color="#ffd166" stop-opacity=".95"/><stop offset="1" stop-color="#ff6b5b" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#gcf)"/>
+    <g fill="#fff" opacity=".12"><rect x="0" y="0" width="40" height="40"/><rect x="80" y="0" width="40" height="40"/><rect x="160" y="0" width="40" height="40"/><rect x="240" y="0" width="40" height="40"/><rect x="320" y="0" width="40" height="40"/><rect x="40" y="40" width="40" height="40"/><rect x="120" y="40" width="40" height="40"/><rect x="200" y="40" width="40" height="40"/><rect x="280" y="40" width="40" height="40"/><rect x="360" y="40" width="40" height="40"/></g>
+    <rect y="142" width="400" height="58" fill="#d5dbe0"/><rect y="142" width="400" height="6" fill="#eef1f3"/><rect y="160" width="400" height="40" fill="#ff6b5b"/>
+    <ellipse cx="128" cy="128" rx="56" ry="26" fill="url(#gcff)"/>
+    <g fill="#ffb02e"><path d="M96 140q-6-22 8-34q-2 16 8 22q2-14 12-20q-2 14 6 22q4-10 12-12q-4 12 2 22z"/></g>
+    <ellipse cx="128" cy="124" rx="50" ry="13" fill="#23272b"/><ellipse cx="128" cy="121" rx="42" ry="9" fill="#3a3f45"/><path d="M176 122l58-10" stroke="#1d1f22" stroke-width="9" stroke-linecap="round"/>
+    <ellipse cx="128" cy="118" rx="22" ry="6" fill="#7a3f22"/><ellipse cx="128" cy="116" rx="20" ry="4.5" fill="#9a5530"/>
+    <g fill="#fff" opacity=".55"><circle cx="120" cy="96" r="6"/><circle cx="132" cy="82" r="8"/><circle cx="122" cy="66" r="6"/></g>
+    <g transform="translate(300 104)"><path d="M-30 30h60l-4 8h-52z" fill="#fbfaf6"/><path d="M-26 24q26-6 52 0v6h-52z" fill="#d59a52"/><rect x="-27" y="17" width="54" height="7" rx="3" fill="#6b3a22"/><path d="M-28 15l56 0-4 4h-48z" fill="#ffd34a"/><path d="M-27 13q8-4 14 0t14 0 14 0 12 0v2h-54z" fill="#7fcf4a"/><path d="M-26 12q26-36 52 0z" fill="#e0a85a"/><g fill="#fff3d6"><ellipse cx="-8" cy="-4" rx="2" ry="1"/><ellipse cx="6" cy="-8" rx="2" ry="1"/><ellipse cx="14" cy="0" rx="2" ry="1"/><ellipse cx="-16" cy="4" rx="2" ry="1"/></g></g>
+    <g transform="translate(236 44)"><rect x="-17" y="10" width="34" height="12" rx="3" fill="#ff6b5b"/><path d="M-20 12q-8-18 6-22q4-12 14-6q10-8 18 4q14 2 6 24z" fill="#fbfaf6"/></g>`,
+  prism: `
+    <defs><linearGradient id="gpp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140c24"/><stop offset=".65" stop-color="#3a2558"/><stop offset="1" stop-color="#6b4a3a"/></linearGradient>
+    <radialGradient id="gppg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c49bff" stop-opacity=".95"/><stop offset="1" stop-color="#a36bff" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#gpp)"/>
+    <g fill="#24183a"><path d="M0 200V120h26v-30h18v30h20V96h14l8-12v116z"/><path d="M96 200v-64h22l6-14h20v78z"/><path d="M262 200v-88h16v-14h22v16l12 6v80z"/><path d="M330 200v-56h20l10-18h12v20h28v54z"/></g>
+    <g fill="#1a1029"><path d="M150 200l6-26h18l-4-12h26l4 38z"/><path d="M226 200l4-20 14 4 6-16 10 32z"/></g>
+    <path d="M0 186q100-8 200-2t200-4v20H0z" fill="#4a3528"/>
+    <ellipse cx="200" cy="184" rx="60" ry="5" fill="#a36bff" opacity=".35"/>
+    <circle cx="200" cy="148" r="22" fill="url(#gppg)"/>
+    <g transform="translate(200 92)"><path d="M0-56L28 4 0 16-28 4z" fill="#f1eef8"/><path d="M0-56L28 4 0 16z" fill="#c9c2dc"/><path d="M-28 4L0 16 28 4 14 26H-14z" fill="#d9d3ea"/><path d="M0 16L28 4 14 26z" fill="#aaa2c2"/>
+      <path d="M0-56L28 4 0 16-28 4zM-28 4L-14 26H14L28 4" fill="none" stroke="#1a1426" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M-8 30h16l-8 26z" fill="#e6dcff"/></g>
+    <g fill="#a36bff" opacity=".7"><circle cx="60" cy="40" r="1.4"/><circle cx="120" cy="22" r="1"/><circle cx="300" cy="34" r="1.3"/><circle cx="350" cy="62" r="1"/></g>
+    <g fill="none" stroke="#a36bff" stroke-opacity=".5" stroke-width="2"><path d="M244 70q10 18 0 36"/><path d="M256 62q16 26 0 52"/><path d="M156 70q-10 18 0 36"/><path d="M144 62q-16 26 0 52"/></g>`,
+  ships: `
+    <defs><linearGradient id="g13" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb3d9"/><stop offset=".55" stop-color="#bfd9e8"/><stop offset=".56" stop-color="#2f6f8f"/><stop offset="1" stop-color="#123a52"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#g13)"/>
+    <path d="M232 78h112l-10 32h-96z" fill="#e8e6e0"/><path d="M246 60h70v18h-70z" fill="#e8e6e0"/><path d="M258 46h40v14h-40z" fill="#e8e6e0"/>
+    <g fill="#1d3442"><rect x="250" y="64" width="62" height="6"/><rect x="240" y="84" width="96" height="5"/><rect x="262" y="50" width="32" height="5"/></g>
+    <rect x="300" y="28" width="14" height="22" rx="3" fill="#d8392b"/><rect x="300" y="28" width="14" height="5" fill="#1d1f22"/>
+    <path d="M214 110h150l-14 26H230z" fill="#1f3d5c"/><path d="M216 124h144" stroke="#d8392b" stroke-width="4"/>
+    <path d="M40 132h86l-10 20H52z" fill="#2a2a2e"/><rect x="62" y="116" width="40" height="16" fill="#b9b4a8"/>
+    <g fill="#ff8a2a"><circle cx="150" cy="122" r="16"/><circle cx="162" cy="112" r="10"/></g><g fill="#5a5856" opacity=".7"><circle cx="170" cy="96" r="12"/><circle cx="184" cy="80" r="9"/></g>
+    <path d="M118 128l90-8" stroke="#ffd27a" stroke-width="2" stroke-dasharray="4 4"/>
+    <path d="M0 150q50-8 100 0t100 0 100 0 100 0v50H0z" fill="#174a63"/>
+    <path d="M70 176l10-14 4 14z" fill="#3d474e"/><path d="M300 182l8-12 3 12z" fill="#3d474e"/>
+    <path d="M0 166q60-6 120 0t140 0 140 0" stroke="#e8f4f6" stroke-opacity=".5" stroke-width="2" fill="none"/>`,
+  farm: `
+    <defs><linearGradient id="g10" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9aa6b8"/><stop offset=".6" stop-color="#d9c79a"/><stop offset="1" stop-color="#c9a464"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#g10)"/>
+    <path d="M300 30q-30 0-34 8t26 10-18 12 14 14-6 14 8 22" stroke="#5f6878" stroke-width="10" stroke-linecap="round" fill="none" opacity=".75"/>
+    <path d="M296 34q-22 2-20 8t20 8" stroke="#7a8496" stroke-width="5" fill="none" opacity=".6"/>
+    <circle cx="70" cy="40" r="5" fill="#ffd27a"/><path d="M70 40l-26-22" stroke="#ffb35a" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+    <path d="M0 140q100-14 200-4t200-6v70H0z" fill="#8a6a3a"/>
+    <g stroke="#6e5230" stroke-width="3" opacity=".7"><path d="M0 160q100-10 200-2t200-6M0 178q100-8 200 0t200-4"/></g>
+    <g fill="#5f8f3a"><path d="M40 150q-6-14 0-20q6 8 0 20z"/><path d="M80 148q-6-14 0-20q6 8 0 20z"/><path d="M120 146q-6-14 0-20q6 8 0 20z"/><path d="M160 145q-6-14 0-20q6 8 0 20z"/></g>
+    <path d="M200 140v-40l24-18 24 18v40z" fill="#a3402c"/><path d="M196 102l28-22 28 22" stroke="#6e2a1c" stroke-width="5" fill="none"/>
+    <rect x="216" y="114" width="16" height="26" fill="#6e2a1c"/><path d="M216 114l16 26M232 114l-16 26" stroke="#d9c79a" stroke-width="2"/>
+    <rect x="256" y="96" width="14" height="44" rx="7" fill="#c9c2b0"/><path d="M256 102h14" stroke="#8a8474" stroke-width="2"/>`,
+  prison: `
+    <defs><linearGradient id="g8" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c7cdd3"/><stop offset="1" stop-color="#8b949c"/></linearGradient>
+    <radialGradient id="g8b" cx=".72" cy=".3" r=".45"><stop offset="0" stop-color="#fff1cf" stop-opacity=".9"/><stop offset="1" stop-color="#fff1cf" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#g8)"/><rect width="400" height="200" fill="url(#g8b)"/>
+    <rect x="250" y="34" width="70" height="44" fill="#fff4d6" opacity=".9"/><path d="M262 34v44M274 34v44M286 34v44M298 34v44M310 34v44" stroke="#5b636b" stroke-width="3"/>
+    <rect y="150" width="400" height="50" fill="#5b636b"/>
+    <path d="M70 150l18-40h20l18 40z" fill="#8a6a4a" opacity=".85"/><rect x="60" y="100" width="76" height="10" rx="2" fill="#3f454b"/>
+    <g fill="#3f454b"><circle cx="190" cy="108" r="9"/><rect x="182" y="117" width="16" height="33" rx="4"/><rect x="198" y="122" width="22" height="5" rx="2"/></g>
+    <g stroke="#2e3338" stroke-width="7"><path d="M20 0v200M60 0v200M100 0v200M140 0v200M180 0v200M220 0v200M260 0v200M300 0v200M340 0v200M380 0v200" opacity=".55"/></g>
+    <path d="M0 14h400" stroke="#2e3338" stroke-width="10" opacity=".55"/>`,
+  containment: `
+    <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9a48a"/><stop offset="1" stop-color="#a8473a"/></linearGradient>
+    <radialGradient id="g1b" cx=".5" cy=".55" r=".35"><stop offset="0" stop-color="#ffe2c9" stop-opacity=".9"/><stop offset="1" stop-color="#ffe2c9" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#g1)"/><rect width="400" height="200" fill="url(#g1b)"/>
+    <path d="M0 200V60h60v-20h60v20h160v-20h60v20h60v140z" fill="#7c3029" opacity=".55"/>
+    <path d="M0 200v-40h400v40z" fill="#5d221d"/>
+    <g fill="#5d221d"><circle cx="200" cy="110" r="16"/><rect x="194" y="124" width="12" height="36"/><path d="M180 132h40v6h-40z"/>
+    <circle cx="120" cy="140" r="8"/><rect x="116" y="146" width="8" height="14"/><circle cx="290" cy="138" r="9"/><rect x="286" y="145" width="9" height="15"/></g>
+    <circle cx="200" cy="110" r="4" fill="#ffd7b5"/>`,
+  tides: `
+    <defs><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe0df"/><stop offset=".6" stop-color="#8fb4b8"/><stop offset="1" stop-color="#3d6a73"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#g2)"/><circle cx="300" cy="58" r="22" fill="#f4f1e6" opacity=".85"/>
+    <path d="M0 120q40-8 80 0t80 0 80 0 80 0 80 0v80H0z" fill="#557f86" opacity=".7"/>
+    <path d="M150 122h90l-14 18h-62z" fill="#2c4a52"/><path d="M188 122V70l30 38h-30z" fill="#2c4a52"/><rect x="170" y="108" width="16" height="14" fill="#2c4a52"/>
+    <circle cx="178" cy="114" r="2.5" fill="#ffd98a"/>
+    <path d="M0 150q50-10 100 0t100 0 100 0 100 0v50H0z" fill="#2c4a52"/>
+    <path d="M60 175q20-30 50-18q-20 4-30 22z" fill="#1f363c"/>`,
+  shelter: `
+    <defs><linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9cbb8"/><stop offset="1" stop-color="#b8a58e"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#g3)"/>
+    <path d="M0 62l30-14 20 8 40-22 30 18 50-8 40 16 60-10 40 12 50-6 40 10v-10H0z" fill="#9c8a74"/>
+    <rect y="60" width="400" height="140" fill="#6e5a48"/>
+    <g fill="#e8c88a" opacity=".9"><rect x="60" y="90" width="80" height="36" rx="3"/><rect x="160" y="90" width="80" height="36" rx="3"/><rect x="110" y="146" width="80" height="36" rx="3"/></g>
+    <rect x="270" y="60" width="16" height="122" fill="#4e3f33"/>
+    <g fill="#4e3f33"><circle cx="90" cy="112" r="5"/><rect x="87" y="116" width="6" height="10"/><circle cx="200" cy="112" r="5"/><rect x="197" y="116" width="6" height="10"/><circle cx="150" cy="168" r="5"/><rect x="147" y="172" width="6" height="10"/></g>`,
+  rooftop: `
+    <defs><linearGradient id="g4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3c98b"/><stop offset="1" stop-color="#e2875f"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#g4)"/><circle cx="200" cy="120" r="40" fill="#fbe2b3" opacity=".8"/>
+    <g fill="#c9684a" opacity=".6"><rect x="130" y="110" width="30" height="90"/><rect x="170" y="90" width="24" height="110"/><rect x="205" y="120" width="34" height="80"/><rect x="250" y="100" width="22" height="100"/></g>
+    <g fill="#5a2c25"><rect x="0" y="120" width="120" height="80"/><rect x="280" y="108" width="120" height="92"/>
+    <circle cx="70" cy="94" r="7"/><rect x="66" y="100" width="8" height="20"/><rect x="72" y="104" width="26" height="3"/>
+    <circle cx="330" cy="82" r="7"/><rect x="326" y="88" width="8" height="20"/><rect x="302" y="92" width="26" height="3"/></g>`,
+  island: `
+    <defs><linearGradient id="g5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfd9cf"/><stop offset="1" stop-color="#f1dfb8"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#g5)"/>
+    <path d="M0 140h400v60H0z" fill="#6f9fa0"/>
+    <path d="M90 142q110-40 220 0z" fill="#d9c08f"/>
+    <path d="M190 132q4-40 -4-74" stroke="#3f5e4b" stroke-width="5" fill="none"/>
+    <g fill="#3f5e4b"><path d="M186 58q-30-8-50 12q24-6 50-6z"/><path d="M186 58q30-12 54 4q-26-2-54 2z"/><path d="M186 58q-8-22 10-34q-4 18-6 34z"/><path d="M186 58q-24 6-34 30q16-18 34-24z"/></g>
+    <path d="M260 138v-34l14 34z" fill="#8a5a3c"/><circle cx="267" cy="100" r="4" fill="#f2b45a"/>
+    <path d="M0 160q50-6 100 0t100 0 100 0 100 0v40H0z" fill="#4f8285"/>`,
+  pong: `
+    <defs><linearGradient id="g6" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3360"/><stop offset="1" stop-color="#6a3a6c"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#g6)"/>
+    <path d="M200 20v160" stroke="#ffffff" stroke-opacity=".25" stroke-width="2" stroke-dasharray="6 8"/>
+    <rect x="40" y="62" width="8" height="56" rx="4" fill="#7fe3ff"/><rect x="352" y="84" width="8" height="56" rx="4" fill="#ff8cc6"/>
+    <rect x="34" y="56" width="20" height="68" rx="10" fill="#7fe3ff" opacity=".2"/>
+    <circle cx="262" cy="80" r="7" fill="#fff4b0"/><circle cx="262" cy="80" r="16" fill="#fff4b0" opacity=".18"/>
+    <path d="M70 92q90-30 186-12" stroke="#fff4b0" stroke-opacity=".25" stroke-width="2" fill="none"/>`,
+  hive: `
+    <defs><linearGradient id="g7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e2a8"/><stop offset="1" stop-color="#e9b860"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#g7)"/>
+    <g fill="#c98a2b" opacity=".75"><path d="M170 50l24-14 24 14v28l-24 14-24-14z"/><path d="M218 78l24-14 24 14v28l-24 14-24-14z"/><path d="M170 106l24-14 24 14v28l-24 14-24-14z"/><path d="M122 78l24-14 24 14v28l-24 14-24-14z"/></g>
+    <path d="M0 170q60-14 120 0t140 0 140 0v30H0z" fill="#8b6a2c"/>
+    <g fill="#8b6a2c"><circle cx="80" cy="166" r="6"/><circle cx="310" cy="164" r="7"/></g>
+    <g fill="#4a3615"><ellipse cx="300" cy="70" rx="9" ry="6"/><ellipse cx="80" cy="96" rx="7" ry="5"/></g>
+    <g fill="#fff" opacity=".7"><ellipse cx="297" cy="62" rx="6" ry="4"/><ellipse cx="78" cy="90" rx="5" ry="3"/></g>`,
+  pawn: `
+    <defs><linearGradient id="g11" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2340"/><stop offset="1" stop-color="#6a3a3a"/></linearGradient>
+    <radialGradient id="g11b" cx=".5" cy=".45" r=".4"><stop offset="0" stop-color="#ff5a3a" stop-opacity=".45"/><stop offset="1" stop-color="#ff5a3a" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#g11)"/><rect width="400" height="200" fill="url(#g11b)"/>
+    <g fill="#1c1626" opacity=".8"><rect x="0" y="60" width="70" height="140"/><rect x="330" y="50" width="70" height="150"/></g>
+    <rect x="90" y="70" width="220" height="130" fill="#4a2a22"/>
+    <rect x="140" y="58" width="120" height="22" rx="3" fill="#120808"/><rect x="146" y="64" width="108" height="10" rx="2" fill="#ff3b2f" opacity=".9"/>
+    <rect x="110" y="104" width="80" height="58" fill="#ffcf7a" opacity=".85"/><path d="M150 104v58M110 133h80" stroke="#4a2a22" stroke-width="3"/>
+    <rect x="216" y="112" width="40" height="88" fill="#2a1a12"/><circle cx="249" cy="158" r="3" fill="#c9973f"/>
+    <g fill="#c9973f"><circle cx="286" cy="96" r="7"/><circle cx="276" cy="112" r="7"/><circle cx="296" cy="112" r="7"/><path d="M286 82v8" stroke="#c9973f" stroke-width="2"/></g>
+    <rect y="186" width="400" height="14" fill="#1a1a1e"/>`,
+  scrap: `
+    <defs><linearGradient id="g12" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1b2a"/><stop offset="1" stop-color="#1f3b4d"/></linearGradient>
+    <radialGradient id="g12b" cx=".5" cy=".55" r=".45"><stop offset="0" stop-color="#2ad4ff" stop-opacity=".35"/><stop offset="1" stop-color="#2ad4ff" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#g12)"/><rect width="400" height="200" fill="url(#g12b)"/>
+    <ellipse cx="200" cy="186" rx="190" ry="22" fill="#14252f"/><ellipse cx="200" cy="186" rx="150" ry="14" fill="none" stroke="#2ad4ff" stroke-opacity=".5" stroke-width="2"/>
+    <g fill="#3a4a55"><rect x="176" y="60" width="48" height="40" rx="6"/><rect x="166" y="104" width="68" height="62" rx="8"/><rect x="146" y="110" width="16" height="44" rx="6"/><rect x="238" y="110" width="16" height="44" rx="6"/><rect x="176" y="166" width="16" height="20"/><rect x="208" y="166" width="16" height="20"/></g>
+    <g fill="#ff5a3a"><rect x="186" y="74" width="10" height="8" rx="2"/><rect x="204" y="74" width="10" height="8" rx="2"/></g>
+    <g fill="#c9d2d8" opacity=".9"><rect x="40" y="110" width="54" height="40" rx="10"/><rect x="306" y="96" width="54" height="40" rx="10"/></g>
+    <g stroke="#c9d2d8" stroke-width="3" opacity=".5"><path d="M98 130h30M298 116h-30"/></g>`,
+  bonk: `
+    <defs><linearGradient id="gbd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b1d5e"/><stop offset=".7" stop-color="#7a2f6b"/><stop offset="1" stop-color="#ff7a3a"/></linearGradient></defs>
+    <rect width="400" height="200" fill="url(#gbd)"/>
+    <g fill="#fff" opacity=".7"><circle cx="40" cy="30" r="1.6"/><circle cx="120" cy="18" r="1.2"/><circle cx="300" cy="26" r="1.6"/><circle cx="360" cy="54" r="1.2"/><circle cx="230" cy="14" r="1"/></g>
+    <path d="M0 150 Q60 128 120 146 T240 140 T400 136 V200 H0z" fill="#2c6b3a"/><path d="M0 160 Q70 142 140 158 T280 152 T400 150 V200 H0z" fill="#1f4a2a"/>
+    <g transform="translate(118 112)"><rect x="0" y="12" width="70" height="22" rx="8" fill="#ff4d6d"/><rect x="18" y="0" width="30" height="16" rx="6" fill="#ff8fa3"/><circle cx="33" cy="-8" r="11" fill="#ffd6a5"/><circle cx="37" cy="-10" r="2" fill="#222"/><circle cx="14" cy="36" r="9" fill="#222"/><circle cx="56" cy="36" r="9" fill="#222"/></g>
+    <g transform="translate(282 112) scale(-1 1)"><rect x="0" y="12" width="70" height="22" rx="8" fill="#3ac0ff"/><rect x="18" y="0" width="30" height="16" rx="6" fill="#9ae1ff"/><circle cx="33" cy="-8" r="11" fill="#ffd6a5"/><circle cx="37" cy="-10" r="2" fill="#222"/><circle cx="14" cy="36" r="9" fill="#222"/><circle cx="56" cy="36" r="9" fill="#222"/></g>
+    <path d="M200 70 l8 14 16 2 -12 10 4 16 -16 -8 -16 8 4 -16 -12 -10 16 -2z" fill="#ffe14d" stroke="#fff" stroke-width="2"/>
+    <text x="200" y="44" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="26" fill="#ffe14d" stroke="#3b1d5e" stroke-width="3" paint-order="stroke">BONK!</text>`,
+  whiteout: `
+    <defs><linearGradient id="gwo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050c18"/><stop offset="1" stop-color="#1c3346"/></linearGradient>
+    <linearGradient id="gwoa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a5cff" stop-opacity="0"/><stop offset=".55" stop-color="#3dffa8" stop-opacity=".55"/><stop offset="1" stop-color="#3dffa8" stop-opacity="0"/></linearGradient>
+    <radialGradient id="gwow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffb35c" stop-opacity=".9"/><stop offset="1" stop-color="#ff8a3a" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#gwo)"/>
+    <g fill="#fff" opacity=".75"><circle cx="30" cy="20" r="1"/><circle cx="90" cy="44" r="1.2"/><circle cx="160" cy="16" r="1"/><circle cx="250" cy="30" r="1.3"/><circle cx="330" cy="14" r="1"/><circle cx="372" cy="46" r="1.1"/></g>
+    <path d="M-10 70 C60 20 120 90 200 40 S330 70 410 20 L410 70 C330 110 270 60 200 90 S60 60 -10 110z" fill="url(#gwoa)" opacity=".8"/>
+    <path d="M0 150 Q90 118 190 134 T400 124 V200 H0z" fill="#c9d9e6"/><path d="M0 166 Q110 150 220 160 T400 156 V200 H0z" fill="#e8f0f6"/>
+    <g fill="#14262f"><path d="M40 150 l10 -34 10 34z"/><path d="M58 152 l8 -26 8 26z"/><path d="M342 140 l11 -38 11 38z"/><path d="M362 142 l8 -26 8 26z"/></g>
+    <circle cx="196" cy="128" r="34" fill="url(#gwow)"/>
+    <g transform="translate(160 104)"><rect x="0" y="16" width="72" height="34" fill="#4a3324"/><path d="M-6 18 L36 -6 L78 18z" fill="#2e2018"/><path d="M-8 18 L36 -8 L80 18 L76 20 L36 -3 L-4 20z" fill="#f2f7fb"/><rect x="50" y="-10" width="8" height="16" fill="#555b62"/><rect x="12" y="25" width="16" height="12" fill="#ffc06a"/><rect x="44" y="26" width="12" height="24" fill="#24170f"/></g>
+    <g fill="#cfd8e0" opacity=".55"><circle cx="232" cy="84" r="5"/><circle cx="240" cy="72" r="7"/><circle cx="252" cy="58" r="9"/></g>
+    <g fill="#fff" opacity=".85"><circle cx="70" cy="90" r="1.4"/><circle cx="130" cy="64" r="1.2"/><circle cx="288" cy="98" r="1.5"/><circle cx="310" cy="70" r="1.1"/><circle cx="110" cy="120" r="1.3"/><circle cx="260" cy="120" r="1.2"/></g>`
+};
+
+const ICON_MP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 13.6c2.6.2 4.5 2 4.5 4.9"/></svg>';
+const ICON_SOLO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="3.4"/><path d="M5.5 19.5c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/></svg>';
+const ICON_PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="#1f1b16"><path d="M8 5.5v13l11-6.5z"/></svg>';
+
+const grid = document.getElementById('grid');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ls = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+};
+
+/* "Updated" / "New" badges: compare each game's newest changelog entry with what this browser saw last visit.
+   The old list is kept for this browser tab (sessionStorage), so the badges survive a refresh. */
+const topKey = g => { const c = (g.changelog || [])[0]; return c ? (c.version || c.title || '') + '|' + (c.date || '') : '-'; };
+const nowSeen = Object.fromEntries(GAMES.map(g => [g.title, topKey(g)]));
+let seenBefore = null;
+try { seenBefore = JSON.parse(sessionStorage.getItem('hub_prev')); } catch (e) { }
+if (!seenBefore) {
+  seenBefore = ls.get('hub_seen', null) || nowSeen; // first visit ever: nothing is marked
+  try { sessionStorage.setItem('hub_prev', JSON.stringify(seenBefore)); } catch (e) { }
 }
+ls.set('hub_seen', nowSeen);
+const badgeOf = g => !(g.title in seenBefore) ? 'New' : seenBefore[g.title] !== nowSeen[g.title] ? 'Updated' : '';
+
+const favs = new Set(ls.get('hub_favs', []));
+let sortNew = ls.get('hub_sort_new', false);
+const newestDate = g => ((g.changelog || [])[0] || {}).date || '';
+
+GAMES.forEach((g, i) => {
+  const badge = badgeOf(g);
+  const item = document.createElement('div');
+  item.className = 'item';
+  item.dataset.mp = g.mp ? 'mp' : 'solo';
+  item.dataset.idx = i;
+  item.innerHTML = `
+    <a class="card" href="${encodeURI(g.file)}">
+      <div class="art">
+        <svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${ART[g.art] || ''}</svg>
+        ${badge || g.big || g.updating || g.vrtest || g.playtest ? `<div class="flags">${badge ? `<span class="flag upd">✦ ${badge}</span>` : ''}${g.big ? '<span class="flag big">★ Big project</span>' : ''}${g.playtest ? '<span class="flag pt">Playtesting</span>' : ''}${g.vrtest ? '<span class="flag vr">🥽 VR test</span>' : ''}${g.updating ? '<span class="flag"><i></i>In development</span>' : ''}</div>` : ''}
+        <span class="play">${ICON_PLAY}</span>
+      </div>
+      <div class="body">
+        <div class="title"><h2>${esc(g.title)}</h2>${g.subtitle ? `<span class="sub">${esc(g.subtitle)}</span>` : ''}</div>
+        <p>${esc(g.desc)}</p>
+        <div class="meta">
+          <span class="mode ${g.mp ? 'mp' : ''}">${g.mp ? ICON_MP + esc(g.mp) : ICON_SOLO + 'Single player'}</span>
+          <span class="sep"></span><span>${esc(g.genre)}</span>
+          <span class="sep"></span><span>${esc(g.lang)}</span>
+        </div>
+      </div>
+    </a>
+    <div class="below"><button class="logbtn${g.updating ? ' live' : ''}" data-i="${i}"><span class="dot"></span>Changelog</button><span class="ptime" data-pt="${i}"></span><button class="fav" data-fav="${i}" aria-pressed="${favs.has(g.title)}" aria-label="Favourite" title="Favourite: keeps it at the top">★</button></div>`;
+  grid.appendChild(item);
+});
+
+// order: favourites first, then (if chosen) the most recently updated, then the list's own order
+function arrange() {
+  const items = [...grid.children];
+  items.sort((a, b) => {
+    const ga = GAMES[a.dataset.idx], gb = GAMES[b.dataset.idx];
+    const fa = favs.has(ga.title), fb = favs.has(gb.title);
+    if (fa !== fb) return fa ? -1 : 1;
+    if (sortNew) { const d = newestDate(gb).localeCompare(newestDate(ga)); if (d) return d; }
+    return a.dataset.idx - b.dataset.idx;
+  });
+  items.forEach(it => grid.appendChild(it));
+}
+const sortBtn = document.getElementById('sortNew');
+sortBtn.setAttribute('aria-pressed', sortNew);
+sortBtn.onclick = () => { sortNew = !sortNew; ls.set('hub_sort_new', sortNew); sortBtn.setAttribute('aria-pressed', sortNew); arrange(); };
+grid.addEventListener('click', e => {
+  const b = e.target.closest('.fav');
+  if (!b) return;
+  const t = GAMES[b.dataset.fav].title;
+  favs.has(t) ? favs.delete(t) : favs.add(t);
+  ls.set('hub_favs', [...favs]);
+  b.setAttribute('aria-pressed', favs.has(t));
+  arrange();
+});
+arrange();
+
+// filter counts
+const nMp = GAMES.filter(g => g.mp).length;
+const counts = { all: GAMES.length, mp: nMp, solo: GAMES.length - nMp };
+document.querySelectorAll('.chip').forEach(c => c.insertAdjacentHTML('beforeend', `<span class="count">${counts[c.dataset.f]}</span>`));
+document.getElementById('total').textContent = GAMES.length + ' games';
+
+document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === chip));
+  const f = chip.dataset.f;
+  document.querySelectorAll('.item').forEach(it => it.classList.toggle('hidden', f !== 'all' && it.dataset.mp !== f));
+}));
+
+// changelog
+const dlg = document.getElementById('log');
+grid.addEventListener('click', e => {
+  const b = e.target.closest('.logbtn');
+  if (!b) return;
+  const g = GAMES[b.dataset.i];
+  const log = g.changelog || [];
+  document.getElementById('logTitle').textContent = g.title;
+  document.getElementById('logStatus').innerHTML = g.updating
+    ? '<span class="status live"><i></i>Receiving updates</span>'
+    : '<span class="status"><i></i>Not currently updated</span>';
+  let h = g.mpNote ? `<p class="note">${esc(g.mpNote)}</p>` : '';
+  h += log.length
+    ? log.map(c => `<div class="entry"><b>${esc(c.title || 'v' + c.version)}</b>${c.date ? `<small>${esc(c.date)}</small>` : ''}<ul>${c.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>`).join('')
+    : '<p class="empty">No changelog entries yet.</p>';
+  document.getElementById('logBody').innerHTML = h;
+  dlg.showModal();
+});
+document.getElementById('logClose').onclick = () => dlg.close();
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+// playtime (party.js counts it while a game is open in the hub)
+const fmtTime = s => s < 60 ? '<1 min' : s < 3600 ? Math.floor(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+const ptData = () => (window.HubPlaytime ? HubPlaytime.get() : ls.get('hub_play', {})) || {};
+const ptDlg = document.getElementById('pt');
+function showPlaytime() {
+  const t = ptData();
+  document.querySelectorAll('.ptime').forEach(el => {
+    const s = t[GAMES[el.dataset.pt].title] || 0;
+    el.textContent = s >= 60 ? '⏱ ' + fmtTime(s) : '';
+  });
+  if (!ptDlg.open) return;
+  const rows = Object.entries(t).filter(([, s]) => s >= 1).sort((a, b) => b[1] - a[1]);
+  const total = rows.reduce((n, [, s]) => n + s, 0), top = rows.length ? rows[0][1] : 1;
+  document.getElementById('ptBody').innerHTML = rows.length
+    ? `<p class="ptotal">${fmtTime(total)}</p><p class="note">Counts while a game is open here on the page and you're not away for over 5 minutes.</p>`
+      + rows.map(([title, s]) => `<div class="prow"><b>${esc(title)}</b><span>${fmtTime(s)}</span><i><em style="width:${Math.max(2, s / top * 100)}%"></em></i></div>`).join('')
+      + '<button class="preset" id="ptReset">Reset playtime</button>'
+    : '<p class="empty">No playtime yet. Open a game from this page and it starts counting.</p>';
+}
+document.getElementById('ptBtn').onclick = () => { ptDlg.showModal(); showPlaytime(); };
+document.getElementById('ptClose').onclick = () => ptDlg.close();
+ptDlg.addEventListener('click', e => {
+  if (e.target === ptDlg) ptDlg.close();
+  if (e.target.id === 'ptReset' && confirm('Reset all playtime in this browser?')) { window.HubPlaytime ? HubPlaytime.reset() : ls.set('hub_play', {}); showPlaytime(); }
+});
+window.addEventListener('hubplaytime', showPlaytime);
+showPlaytime();
 </script>
+<!-- Party lobby: party.js runs the lobby, each game folder's party-adapter.js knows that game's menu -->
+<script src="Prison%20boss/party-adapter.js"></script>
+<script src="Containment/party-adapter.js"></script>
+<script src="Dredge%202/party-adapter.js"></script>
+<script src="Last%20shelter/party-adapter.js"></script>
+<script src="Rooftop%20snipers/party-adapter.js"></script>
+<script src="Survival/party-adapter.js"></script>
+<script src="Farm%20Chaos/party-adapter.js"></script>
+<script src="Chucky's%20house/party-adapter.js"></script>
+<script src="Ship%20madness/party-adapter.js"></script>
+<script src="Bonk%20derby/party-adapter.js"></script>
+<script src="Cooking%20Frenzy/party-adapter.js"></script>
+<script src="Rat%20simulator/party-adapter.js"></script>
+<script src="Bomb%20rush/party-adapter.js"></script>
+<script src="party.js"></script>
+<!-- File share (left panel): sends files over the party connection, see files.js -->
+<script src="files.js"></script>
+<!-- Global chat (bottom corner): everyone on the site, live, through ntfy.sh, see chat.js -->
+<script src="chat.js"></script>
 </body>
 </html>
