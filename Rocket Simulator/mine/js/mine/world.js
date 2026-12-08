@@ -72,11 +72,11 @@ export function walkable(x, z, fromY) { return floorH(x, z) <= fromY + 0.45; }
 
 // fog: as usual near you, thinner far off, so the far mountains stand in the haze instead of vanishing into it
 const FAR_FOG = `#ifdef USE_FOG
-  float fdx = vFogDepth * mix(1.0, 0.5, smoothstep(110.0, 260.0, vFogDepth));
+  float rsFogD = vFogDepth * mix(1.0, 0.5, smoothstep(110.0, 260.0, vFogDepth));
   #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp(- fogDensity * fogDensity * fdx * fdx);
+    float fogFactor = 1.0 - exp(- fogDensity * fogDensity * rsFogD * rsFogD);
   #else
-    float fogFactor = smoothstep(fogNear, fogFar, fdx);
+    float fogFactor = smoothstep(fogNear, fogFar, rsFogD);
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
 #endif`;
