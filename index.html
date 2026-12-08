@@ -186,6 +186,49 @@ const GAMES = [
     desc: 'Test real explosives on a desert military range, from a firecracker to a 50-megaton bomb. Blasts follow real physics: fireballs, shock waves, craters and mushroom clouds at true scale. Place devices by hand or order them flown out by helicopter or cargo plane, link them into timed chains, watch from the bunker, earn money from every test and clear new tiers at the Quartermaster. Drive your jeep around the base, and stay out of the red ring.',
     mp: 'Online co-op · up to 6', mpNote: 'Online with up to 6 players: one hosts a room (J in the game) and friends join with its 5-letter code.', lang: 'English', genre: 'Simulation · First person',
     updating: true, changelog: [
+      { version: '2.7', date: '2026-12-08', notes: [
+        'THE MINE, a whole world outside: the small yard is now the top of a long valley, with hills on both sides and high mountains closing the view all round.',
+        'Hollow Peak, the old town, stands down the valley road: a mercantile and a saloon with painted false fronts, a bunkhouse, cabins (one with its roof fallen in), a chapel with its bell, a water tower, a well, a broken wagon and a little graveyard. Nobody has lived there since 1881. Walls stop you, doorways let you in, and you stand on the floors and boardwalks.',
+        'A real rock face round the mine entrance: broken crags along the cut, either side of the portal and over it, and boulders along the foot of the cliff. They come down with the mountain in the ending.',
+        'The ground shows grain, pebbles and rock up close and plain colour far off, so the distance costs less. The view distance setting now reaches the far mountains (far 700 m, lighter haze).',
+        'An opening film before the first shift: the empty town, the three of you over an old assay slip, the walk up the road, the first stick in the face, the shot, and gold. Space skips it. The letter on the start screen can play it again.',
+        'Fixed: you could walk up the cliff a step at a time, over the tunnels, and fall into the rock out of the mine. Steep ground can no longer be climbed, an invisible fence keeps you in the valley, and anyone left inside rock is moved to the nearest open tunnel.',
+      ] },
+      { version: '2.6', date: '2026-12-07', notes: [
+        'THE MINE, the first shift: everyone works one short, playable shift with Hale, the foreman, before their own claim (about three minutes). Set the plunger box on his chalk ring, the stick on his chalk cross, run the wire, fire, scoop the ore and sell it. He talks you through it at the foot of the screen; nothing pops up. It is never saved, and your own claim waits untouched.',
+        'No more popup notes. Everything the foreman used to pin up is now in a Notebook tab in the pause card, to read when you like.',
+        'Dynamite only: the pick is gone from the game. A new claim starts with a plain stick, a wire coil and a plunger box. An old pick in a saved game becomes an ore bucket, and the old rusted pick among the rare finds is now an old miner\'s candlestick.',
+        'The ore bucket ($12 at the office): hold it and press E on ore to scoop it up, five pieces at a time. E on the cart tips it in, the office buys the whole bucket, and G tips it out on the floor.',
+        'Yard jobs: a real hammer. Hold the mouse button to raise it, let go to strike. Tap a nail first to set it (a full swing on a loose nail bends it), then drive it home with full swings, but do not hold too long. Two nails a board. The jobs pay less ($30 and $50), and after one the office has no more work for five minutes.',
+        'A longer claim: the workbench parts cost half as much again to stock, and the mountain shot is sold after $4,000 earned (was $2,500) for $800.',
+        'Fixed: a rare find coming out of a blast could break the blast, and holding a charge made at the workbench did not show it in your hand.'
+      ] },
+      { version: '2.5', date: '2026-12-07', notes: [
+        'THE MINE, look: new rock. The tunnel walls are smooth, rounded stone with cracks, dust low down and ore that runs through the rock in streaks and specks, instead of flat blocks.',
+        'Better light: the tunnel is a little brighter and your cap lamp fills the space around you, so you can see where you are going.',
+        'The assay office is redone: an open ledger with your purse on a brass plate and three tabs (Buy & sell, Yard work, Credit). Selling is a big rubber stamp that thumps PAID onto the card. Things to buy are cards with price tags, and a card you cannot buy says why (need $X more, pockets full). Jobs and loans are notes pinned to the board, and you sign a loan with the pen.',
+        'Workbench buttons: each part has a key (1–6) and a mark when you have changed it. Make one and Make three are brass buttons with the price on them that say why they cannot be pressed (need $X more, no free pocket). Enter makes one, Shift+Enter makes three. The fitted part in the drawer has a FITTED tag, and each option shows if it adds or takes away power.'
+      ] },
+      { version: '2.4', date: '2026-12-07', notes: [
+        'THE MINE, sound: everything is quieter. The loud wind is gone: the yard has a soft breeze that comes and goes, and the tunnel has a quiet cave draught, drips and the rock settling now and then.',
+        'Quiet guitar music: one tune for the yard and one for the old mine. It plays now and then, always, or never (your choice).',
+        'New Sound tab with separate sliders: master, blasts and the rock, tools and footsteps, the mine around you, and the guitar. The ringing ears after a close blast can be switched off.',
+        'New Picture tab: Low, Medium, High and Ultra quality, view distance, resolution, shadow quality, how many lamps light the rock at once, dust and sparks, field of view, screen shake and smooth edges.',
+      ] },
+      { version: '2.3', date: '2026-12-07', notes: [
+        'THE MINE, wiring and blasting: look at any part of a circuit and the whole circuit lights up. It glows warm if it reaches a plunger box and cold if it does not, and a brass tag over each charge shows its turn in the firing order.',
+        'While you lay wire, a dashed line shows the way to the charge or box you look at: green if the coil reaches, red if not, with the metres it needs.',
+        'Firing: the current now runs down the wires as a crackling spark, and each charge goes off when the spark reaches it.',
+        'New timing dial on the plunger box: press R (or right-click) on it to fire all together, or in a ripple a quarter or half a second apart.',
+        'New wire sounds: the clip snaps onto a charge, wires twist together, the posts screw down on the box, a small bell rings when a circuit closes, and the wire creaks tight when the coil runs low.',
+        'Bigger blasts, not louder: glowing embers, a shock of dust along the floor, more rubble from every broken block, and a punch to the view.',
+      ] },
+      { version: '2.2', date: '2026-12-07', notes: [
+        'THE MINE, bug fixes: the workbench turntable now follows your mouse while you drag it, and a quick flick sets it spinning.',
+        'You can no longer get stuck in the mine cart. If it rolls over you, you step out beside it, and pushing it never shoves you into the rock.',
+        'The assay office no longer sells you something when your pockets are full (it used to get stuck on the counter). Anything already lying on the counter or the bench can be picked up again.',
+        'Loose wire ends never land between the rails or sink into the ground: they are moved beside the track and lifted onto the floor. Ends left on the rails in old saves come out when you load.',
+      ] },
       { version: '2.1', date: '2026-12-07', notes: [
         'Rocket Simulator now opens on a map picker in the Banger Games style: choose the Desert Test Range or the Old Mountain Mine. Each card shows whether you already have a save there.',
         'The two maps are now separate games in their own folders, so each loads only its own files. Your old saves still load on both maps.',
@@ -972,6 +1015,10 @@ const GAMES = [
     desc: 'Sink ships in first person. Blow voxel holes in tugboats, yachts, ferries, container ships and cruise liners, patch the leaks with planks, bail out the water, board the enemy and kill their captain. Watch out for the sharks.',
     mp: 'Online · up to 4 · voice chat', lang: 'English', genre: 'Naval FPS · voxel destruction',
     updating: true, changelog: [
+      { version: '0.6.11', date: '2026-12-07', notes: [
+        'Remaster part 1, ship fixes: your own shells, rockets and turret shots no longer hit the ship that fired them (a mortar lobbed too close can still come back down on you), and online, guests no longer see their friends\' shots blow up on their own ship.',
+        'You can always walk to the back of the ship: on the tugboat the engine blocked the door to the stern hold and the plank storage. Every ship is now checked when it\'s built, so the engine never blocks the way to the planks.',
+      ] },
       { version: '0.6.10', date: '2026-11-28', notes: [
         'The nuke, even bigger: lightning crackles through the mushroom cloud and down its stem to the sea (with thunder), a crown of sea water is thrown high into the air around ground zero, and burning wreckage arcs out of the fireball trailing smoke.',
       ] },
