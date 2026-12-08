@@ -7,6 +7,13 @@ import * as THREE from 'three';
 const MAX = { charge: 2, det: 2, splitter: 3, end: 2, splice: 2 };   // a loose end takes one more wire and becomes a splice
 const R = 0.0075;
 
+// the track (z 8.3 .. -12.3, rails and sleepers): a wire crossing it lies over the rail heads, ramping down to
+// the floor on either side, instead of going through the steel
+function trackLift(x, z) {
+  if (z > 8.3 || z < -12.3) return 0;
+  const ax = Math.abs(x);
+  return ax < 0.62 ? 0.19 : ax < 0.85 ? 0.19 * (0.85 - ax) / 0.23 : 0;
+}
 function tube(pts, r = R, sides = 5) {
   const pos = [], idx = [];
   const n = pts.length;
@@ -127,7 +134,7 @@ export class Wires {
       const a = pts[i - 1], b = pts[i], L = a.distanceTo(b);
       for (let s = 0; s < L; s += 0.2) {
         const d = [a.clone().lerp(b, s / L), a.clone().lerp(b, Math.min(1, (s + 0.12) / L))];
-        for (const p of d) { const f = this.floorY(p.x, p.z); if (p.y < f + 0.3) p.y = Math.max(p.y, f + R * 1.4 + 0.012); }
+        for (const p of d) { const f = this.floorY(p.x, p.z) + trackLift(p.x, p.z); if (p.y < f + 0.3) p.y = Math.max(p.y, f + R * 1.4 + 0.012); }
         dashes.push(d);
       }
     }
@@ -214,7 +221,7 @@ export class Wires {
         const p = a.clone().lerp(b, k / n);
         const end = (i === 1 && k === 0) || (i === pts.length - 1 && k === n);
         // only where the wire is near the floor (not the climb up to a box or charge in the wall)
-        const f = this.floorY(p.x, p.z);
+        const f = this.floorY(p.x, p.z) + trackLift(p.x, p.z);
         if (!end && p.y < f + 0.3) p.y = Math.max(p.y, f + lift);
         out.push(p);
       }
@@ -263,7 +270,7 @@ export class Wires {
       const t = i / 8;
       const p = new THREE.Vector3().lerpVectors(a, hand, t);
       p.y -= Math.sin(t * Math.PI) * 0.18 * Math.min(1, a.distanceTo(hand));
-      if (i > 0 && i < 8) p.y = Math.max(p.y, this.floorY(p.x, p.z) + R + 0.012);
+      if (i > 0 && i < 8) p.y = Math.max(p.y, this.floorY(p.x, p.z) + trackLift(p.x, p.z) + R + 0.012);
       pts.push(p);
     }
     this.tail.geometry.dispose();

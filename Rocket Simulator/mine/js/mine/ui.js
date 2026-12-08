@@ -58,7 +58,7 @@ const NOTEBOOK = ['welcome', 'slots', 'bench', 'assembly', 'charge', 'det', 'coi
 // the settings and their first values
 export const SETTINGS0 = {
   sens: 1,
-  vol: 0.7, vBlast: 0.7, vFx: 0.8, vAmb: 0.6, vMusic: 0.5, music: 'some', ring: true,
+  vol: 0.7, vBlast: 0.7, vFx: 0.8, vAmb: 0.6, vMusic: 0.5, vWind: 0.4, music: 'some', ring: true,
   quality: 'high', view: 'far', res: 1, shadowQ: 'high', lamps: 6, fxq: 'full', fov: 75, shake: 'full', aa: true,
 };
 // the picture presets (each sets these; touching one of them by hand makes the quality your own)
@@ -172,7 +172,7 @@ export class MineUI {
     $('notebook').innerHTML = NOTEBOOK.map(k => NOTES[k] ? `<article><h4>${NOTES[k][0]}</h4><p>${NOTES[k][1]}</p></article>` : '').join('');
     // sliders, each with its value written beside it
     const pct = (v) => Math.round(v * 100) + ' %';
-    const sliders = [['sVol', 'oVol', 'vol', pct], ['sBlast', 'oBlast', 'vBlast', pct], ['sFx', 'oFx', 'vFx', pct], ['sAmb', 'oAmb', 'vAmb', pct], ['sMusic', 'oMusic', 'vMusic', pct],
+    const sliders = [['sVol', 'oVol', 'vol', pct], ['sBlast', 'oBlast', 'vBlast', pct], ['sFx', 'oFx', 'vFx', pct], ['sAmb', 'oAmb', 'vAmb', pct], ['sWind', 'oWind', 'vWind', pct], ['sMusic', 'oMusic', 'vMusic', pct],
       ['sRes', 'oRes', 'res', pct], ['sFov', 'oFov', 'fov', (v) => v + '°'], ['sSens', 'oSens', 'sens', (v) => '×' + (+v).toFixed(2)]];
     for (const [id, , key] of sliders) {
       const el = $(id);
@@ -210,7 +210,7 @@ export class MineUI {
     this.showSettings();
     h.apply();
     this.saveSettings();
-    const slider = ['vol', 'vBlast', 'vFx', 'vAmb', 'vMusic', 'res', 'fov', 'sens'].includes(key);
+    const slider = ['vol', 'vBlast', 'vFx', 'vAmb', 'vWind', 'vMusic', 'res', 'fov', 'sens'].includes(key);
     if (!slider && this.sound?.clack) this.sound.clack(0.4);
   }
   showMenu(on) {

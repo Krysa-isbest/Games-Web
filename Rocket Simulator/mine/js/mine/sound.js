@@ -11,7 +11,7 @@ export const MUSIC = [
 export class MineSound {
   constructor() {
     this.ctx = null; this.volume = 0.7; this.inside = 0;
-    this.lv = { blast: 0.7, fx: 0.8, amb: 0.6, music: 0.5 };
+    this.lv = { blast: 0.7, fx: 0.8, amb: 0.6, music: 0.5, wind: 0.4 };
     this.musicMode = 'some';         // 'off' | 'some' (now and then) | 'always'
     this.ring = true;                // the ringing in the ears after a close blast
     this.t = 0;
@@ -75,7 +75,10 @@ export class MineSound {
     const cart = this.noise(this.brown, true);
     const cf = ctx.createBiquadFilter(); cf.type = 'bandpass'; cf.frequency.value = 160; cf.Q.value = 0.8;
     this.cartG = ctx.createGain(); this.cartG.gain.value = 0;
-    cart.connect(cf).connect(this.cartG).connect(this.master); cart.connect(this.verbIn); cart.start(0, 2.1);
+    // (v2.7.1: the echo is fed AFTER the cart's gain; the raw noise used to go straight into the tunnel tail, so
+    // once any echoing sound had opened it, a loud rushing "wind" played everywhere, all the time)
+    const cv = ctx.createGain(); cv.gain.value = 0.5;
+    cart.connect(cf).connect(this.cartG).connect(this.master); this.cartG.connect(cv).connect(this.verbIn); cart.start(0, 2.1);
     this.cartV = 0;
     this.dripT = 2; this.settleT = 14; this.moanT = 30; this.gustT = 0; this.gust = 0.6; this.bedT = 0;
   }
@@ -101,6 +104,7 @@ export class MineSound {
   setLevels(s) {
     this.setVolume(s.vol);
     this.lv.blast = s.vBlast; this.lv.fx = s.vFx; this.lv.amb = s.vAmb; this.lv.music = s.vMusic;
+    this.lv.wind = s.vWind ?? 0.4;
     this.musicMode = s.music; this.ring = s.ring;
     this.bedT = 0;     // set the beds again now
     // the music answers at once, even from the pause card
@@ -279,9 +283,11 @@ export class MineSound {
       this.windG.gain.setTargetAtTime(0, now, 0.5);
       // inside: the draught breathes, slow and uneven (kept faint)
       const breath = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.t * 0.55) * Math.sin(this.t * 0.21 + 1.3));
-      this.drG.gain.setTargetAtTime(0.004 * breath * f * A, now, 1.2);
+      // the draught and the room tone have their own slider, "Cave wind"; only inside (f = 0 outside)
+      const Wd = this.L('wind') * A;
+      this.drG.gain.setTargetAtTime(0.006 * breath * f * Wd, now, 1.2);
       this.drF.frequency.setTargetAtTime(180 + 70 * breath, now, 1.5);
-      this.roomG.gain.setTargetAtTime(0.009 * f * A, now, 0.6);
+      this.roomG.gain.setTargetAtTime(0.012 * f * Wd, now, 0.6);
     }
     if (f > 0.5 && A > 0.01) {
       // water drips, now and then, with the tunnel tail
