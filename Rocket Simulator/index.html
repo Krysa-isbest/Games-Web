@@ -1,176 +1,196 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rocket Simulator · Pick a map</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9A%80%3C/text%3E%3C/svg%3E">
+<title>Rocket Simulator · The Old Mountain Mine</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%A8%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
-/* the same look as the Banger Games hub */
-:root{
-  --bg:#f3eee6; --paper:#fbf8f3; --ink:#1f1b16; --soft:#6b6257; --faint:#a39a8e;
-  --line:#e2d9cc; --accent:#b8502f; --live:#3f8a5f;
-  --serif:Fraunces,Georgia,serif; --sans:Inter,system-ui,sans-serif;
-}
-*{box-sizing:border-box}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:100vh;-webkit-font-smoothing:antialiased}
-.wrap{max-width:1160px;margin:0 auto;padding:56px 24px 72px}
-
-header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:40px;padding-bottom:28px;border-bottom:1px solid var(--line)}
-.eyebrow{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
-h1{font-family:var(--serif);font-weight:400;font-size:clamp(40px,6vw,64px);line-height:1.02;margin:0;letter-spacing:-.02em}
-h1 em{font-style:italic;color:var(--accent)}
-.tagline{color:var(--soft);font-size:16px;margin:12px 0 0;max-width:480px;line-height:1.5}
-.back{font:500 14px var(--sans);color:var(--soft);background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:12px 18px;text-decoration:none;transition:background .15s,color .15s,border-color .15s}
-.back:hover{color:var(--paper);background:var(--ink);border-color:var(--ink)}
-
-.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:32px}
-.card{
-  display:flex;flex-direction:column;text-decoration:none;color:inherit;
-  background:var(--paper);border:1px solid var(--line);border-radius:18px;overflow:hidden;
-  box-shadow:0 1px 2px rgba(60,40,20,.04);transition:transform .25s ease,box-shadow .25s ease;
-}
-.card:hover,.card:focus-visible{transform:translateY(-5px);box-shadow:0 24px 50px -20px rgba(60,40,20,.4);outline:none}
-.art{position:relative;aspect-ratio:16/9;overflow:hidden}
-.art svg{width:100%;height:100%;display:block;transition:transform .7s ease}
-.card:hover .art svg{transform:scale(1.04)}
-.flags{position:absolute;top:16px;left:16px;display:flex;gap:6px}
-.flag{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;background:rgba(251,248,243,.92);color:var(--ink);border-radius:999px;padding:5px 11px}
-.flag.new{color:#fff;background:rgba(214,124,30,.95)}
-.go{
-  position:absolute;right:18px;bottom:18px;display:flex;align-items:center;gap:8px;
-  font:600 14px var(--sans);color:var(--ink);background:rgba(251,248,243,.94);border-radius:999px;padding:10px 16px 10px 14px;
-  opacity:0;transform:translateY(6px);transition:all .25s ease;
-}
-.go svg{width:16px;height:16px}
-.card:hover .go,.card:focus-visible .go{opacity:1;transform:none}
-.body{padding:24px 26px 24px;display:flex;flex-direction:column;gap:10px;flex:1}
-.title{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.body h2{font-family:var(--serif);font-weight:600;font-size:30px;margin:0;letter-spacing:-.01em}
-.sub{font-size:13px;color:var(--faint)}
-.body p{margin:0;color:var(--soft);font-size:15px;line-height:1.6}
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-.tags span{font-size:12.5px;color:var(--soft);background:var(--bg);border-radius:999px;padding:5px 11px}
-.meta{margin-top:auto;padding-top:16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--soft)}
-.mode{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--accent)}
-.mode svg{width:16px;height:16px}
-.meta .sep{width:3px;height:3px;border-radius:50%;background:var(--faint)}
-.save{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--live);font-weight:500;min-height:20px}
-.save i{width:7px;height:7px;border-radius:50%;background:var(--live)}
-.save.none{color:var(--faint);font-weight:400}
-.save.none i{background:var(--line)}
-
-footer{margin-top:56px;padding-top:24px;border-top:1px solid var(--line);color:var(--faint);font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
-
-@media (max-width:560px){
-  .wrap{padding:36px 16px 56px}
-  .maps{grid-template-columns:1fr}
-  .go{opacity:1;transform:none}
-}
-</style>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Special+Elite&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="mine.css">
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div>
-      <p class="eyebrow">Rocket Simulator</p>
-      <h1>Pick a <em>map</em></h1>
-      <p class="tagline">Two places to blow things up. Each map is its own game with its own save, and friends join you on the map you pick.</p>
-    </div>
-    <a class="back" href="../index.html" target="_top">← All games</a>
-  </header>
+<canvas id="view"></canvas>
+<div id="dustveil"></div>
+<div id="fade"></div>
 
-  <main class="maps">
-    <a class="card" href="desert/index.html">
-      <div class="art">
-        <svg viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs><linearGradient id="grs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2a3e"/><stop offset=".55" stop-color="#c2643a"/><stop offset="1" stop-color="#f0b060"/></linearGradient>
-          <radialGradient id="grsf" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0"/><stop offset=".4" stop-color="#ffc040"/><stop offset="1" stop-color="#ff5a20" stop-opacity="0"/></radialGradient></defs>
-          <rect width="400" height="225" fill="url(#grs)"/>
-          <g fill="#7a4a3a" opacity=".55"><path d="M0 172 L40 150 L70 160 L110 140 L150 158 L190 150 L230 166 L400 160 V190 H0 Z"/></g>
-          <ellipse cx="250" cy="178" rx="150" ry="44" fill="url(#grsf)" opacity=".7"/>
-          <path d="M240 178 C238 136 242 108 240 80 L262 80 C260 108 264 136 262 178 Z" fill="#d8b890" opacity=".9"/>
-          <ellipse cx="251" cy="71" rx="66" ry="32" fill="#e8c8a0"/>
-          <ellipse cx="251" cy="62" rx="51" ry="23" fill="#f4dcb8"/>
-          <ellipse cx="251" cy="82" rx="60" ry="11" fill="#b88a68" opacity=".8"/>
-          <ellipse cx="251" cy="168" rx="32" ry="13" fill="url(#grsf)"/>
-          <path d="M0 188 Q120 178 200 186 T400 184 V225 H0 Z" fill="#a67c4e"/>
-          <path d="M0 202 Q150 194 260 204 T400 200 V225 H0 Z" fill="#8a6440"/>
-          <g fill="#3a3f26"><rect x="40" y="178" width="34" height="12"/><rect x="34" y="186" width="46" height="6"/><rect x="52" y="181" width="10" height="2" fill="#111"/></g>
-          <g stroke="#2a2c27" stroke-width="2"><line x1="110" y1="190" x2="128" y2="150"/></g><path d="M126 146 l6 -10 l3 12 z" fill="#ddd"/>
-        </svg>
-        <div class="flags"><span class="flag">Map 1</span></div>
-        <span class="go">Play the desert <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      </div>
-      <div class="body">
-        <div class="title"><h2>Desert Test Range</h2><span class="sub">Range 7 · modern day</span></div>
-        <p>Test real explosives on a military range, from a firecracker to a 50-megaton bomb. Place devices by hand or order them flown out, chain them, watch from the bunker, earn money from every test and drive your jeep around the base.</p>
-        <div class="tags"><span>Real blast physics</span><span>Jeeps &amp; aircraft</span><span>The bunker</span><span>Tiers to clear</span></div>
-        <div class="save none" id="saveDesert"><i></i>No saved range yet</div>
-        <div class="meta">
-          <span class="mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c0-3 2.5-5.2 5.5-5.2s5.5 2.2 5.5 5.2"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 13.9c3 .1 5 2.1 5 5.1"/></svg>Online co-op · up to 6</span>
-          <span class="sep"></span><span>Simulation · First person</span>
-        </div>
-      </div>
-    </a>
-
-    <a class="card" href="mine/index.html">
-      <div class="art">
-        <svg viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs>
-            <linearGradient id="gmk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2236"/><stop offset=".5" stop-color="#6b4a5a"/><stop offset="1" stop-color="#e0955a"/></linearGradient>
-            <radialGradient id="gml" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe7a8"/><stop offset=".35" stop-color="#ffb04a" stop-opacity=".9"/><stop offset="1" stop-color="#ff7a20" stop-opacity="0"/></radialGradient>
-            <linearGradient id="gmm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3a36"/><stop offset="1" stop-color="#2a201c"/></linearGradient>
-          </defs>
-          <rect width="400" height="225" fill="url(#gmk)"/>
-          <circle cx="318" cy="52" r="15" fill="#f6dfb4" opacity=".85"/>
-          <path d="M0 140 L45 98 L80 120 L128 76 L170 110 L210 90 L250 118 L300 84 L345 112 L400 96 V170 H0 Z" fill="#5a4656" opacity=".75"/>
-          <path d="M0 168 L60 120 L120 60 L160 84 L200 40 L246 78 L290 66 L340 112 L400 128 V200 H0 Z" fill="url(#gmm)"/>
-          <path d="M200 40 L212 58 L205 56 L198 66 L192 54 Z" fill="#d8cfc4" opacity=".7"/>
-          <g fill="#1c1a14"><path d="M28 176 l10 -34 l10 34 z"/><path d="M44 178 l8 -26 l8 26 z"/><path d="M348 176 l11 -38 l11 38 z"/><path d="M366 178 l8 -26 l8 26 z"/><path d="M330 180 l7 -22 l7 22 z"/></g>
-          <ellipse cx="200" cy="150" rx="70" ry="44" fill="url(#gml)" opacity=".55"/>
-          <path d="M176 176 V136 Q200 122 224 136 V176 Z" fill="#120d0a"/>
-          <ellipse cx="200" cy="160" rx="16" ry="12" fill="url(#gml)"/>
-          <g fill="#8a6440"><rect x="170" y="128" width="8" height="50"/><rect x="222" y="128" width="8" height="50"/><rect x="164" y="122" width="72" height="9"/></g>
-          <rect x="184" y="108" width="32" height="12" fill="#c9b48e"/><rect x="186" y="110" width="28" height="2" fill="#5a4030"/><rect x="186" y="114" width="20" height="2" fill="#5a4030"/>
-          <path d="M0 176 Q200 170 400 178 V225 H0 Z" fill="#6e5038"/>
-          <g fill="#3a2a1e"><path d="M190 176 L120 225 H136 L194 176 Z"/><path d="M210 176 L280 225 H264 L206 176 Z"/></g>
-          <g fill="#4e3826"><rect x="180" y="180" width="40" height="3"/><rect x="170" y="190" width="60" height="4"/><rect x="156" y="203" width="88" height="5"/><rect x="138" y="218" width="124" height="6"/></g>
-          <g transform="translate(220 172)"><path d="M0 0 h46 l-5 20 h-36 z" fill="#2c2420"/><rect x="2" y="-2" width="42" height="4" fill="#4a3c30"/><circle cx="12" cy="22" r="4" fill="#1a1410"/><circle cx="34" cy="22" r="4" fill="#1a1410"/><g fill="#c9a24a"><circle cx="14" cy="-4" r="4"/><circle cx="22" cy="-6" r="3.5"/><circle cx="30" cy="-4" r="4"/></g></g>
-          <g transform="translate(148 150)"><rect x="-1" y="0" width="2" height="26" fill="#3a2a1e"/><rect x="-5" y="-8" width="10" height="11" rx="2" fill="#2a2018"/><rect x="-3" y="-6" width="6" height="7" fill="#ffcf6a"/></g>
-          <circle cx="148" cy="147" r="20" fill="url(#gml)" opacity=".6"/>
-        </svg>
-        <div class="flags"><span class="flag">Map 2</span><span class="flag new">New</span></div>
-        <span class="go">Go up to the mine <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      </div>
-      <div class="body">
-        <div class="title"><h2>The Old Mountain Mine</h2><span class="sub">Hollow Peak No. 3 · 1897</span></div>
-        <p>Blast an abandoned gold mine with dynamite you build at the workbench. Lay wire to a plunger box, shore up the roof before it falls, cart the ore out and sell every piece at the assay office. Then bring the whole mountain down.</p>
-        <div class="tags"><span>Dynamite workbench</span><span>Wire &amp; plunger</span><span>Roof collapses</span><span>Rare finds</span></div>
-        <div class="save none" id="saveMine"><i></i>No claim yet</div>
-        <div class="meta">
-          <span class="mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c0-3 2.5-5.2 5.5-5.2s5.5 2.2 5.5 5.2"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 13.9c3 .1 5 2.1 5 5.1"/></svg>Online co-op · up to 4</span>
-          <span class="sep"></span><span>Mining · First person</span>
-        </div>
-      </div>
-    </a>
-  </main>
-
-  <footer><span>Banger Games · Rocket Simulator</span><span>Each map keeps its own saves in this browser.</span></footer>
+<div id="hud" class="hidden">
+  <div id="cross"><i></i></div>
+  <div id="prompt" class="hidden"></div>
+  <div id="wireMeter" class="hidden"><span>WIRE LEFT ON THE COIL</span><b>25.0 m</b></div>
+  <div id="purse" title="Your purse"><small>PURSE</small><b id="money">$0</b><span id="debt" class="debt hidden"></span></div>
+  <div id="where"><b id="whereName">THE YARD</b><span id="whereSub"></span><div id="roofGauge" class="hidden"><span>The roof</span><em><i></i></em><b>sound</b></div></div>
+  <div id="collapse" class="hidden"><small>Hollow Peak No. 3 · warning</small><b>The roof is giving way</b><span id="colWhere"></span><em id="colTime">60</em><p>Bring timber and raise a full support set in there before it comes down.</p></div>
+  <div id="crewDots"></div>
+  <div id="slots"></div>
+  <div id="log"></div>
+  <div id="task" class="hidden"></div>
+  <div id="say" class="hidden"></div>
 </div>
-<script>
-// what you have saved on each map (both maps save in this browser, so the old saves still load here)
-function read(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
-function show(id, text) { const el = document.getElementById(id); if (!text) return; el.classList.remove('none'); el.lastChild.textContent = text; }
-{
-  const idx = read('rocketsim.saves.v1');
-  if (Array.isArray(idx) && idx.length) show('saveDesert', idx.length === 1 ? '1 saved range' : idx.length + ' saved ranges');
-  const m = read('rs-mine-save-1');
-  if (m && m.v === 1) show('saveMine', 'Your claim · $' + Math.floor(m.money || 0).toLocaleString('en-US') + ' in the purse · ' + Math.round((m.played || 0) / 60) + ' min worked');
-}
-</script>
+
+<!-- the boot card: a letter from the claim office -->
+<div id="boot">
+  <div class="letter">
+    <div class="lh">HOLLOW PEAK MINING &amp; ASSAY Co.</div>
+    <div class="lsub">Claim No. 3 · Hollow Peak, Colorado · 1897</div>
+    <h1>The Old Mountain Mine</h1>
+    <p class="body">The No. 3 tunnel was given up in '81, when the vein ran thin. You came up the valley to try your dynamite in its old drifts, and on the first shot the face showed <em>colour</em>.<br>Blast the rock. Gather the ore. Sell every piece at the office. Go deeper.</p>
+    <div id="bootBtns" class="lbtns"></div>
+    <div class="bjoin"><input id="bCode" maxlength="5" placeholder="CODE" spellcheck="false"><button class="pbtn small" id="bJoin">Join a friend's crew</button><span id="bStatus"></span></div>
+    <div class="lfoot"><a href="../index.html">&larr; back to the map picker</a><span id="bootLoad">loading the mine…</span></div>
+  </div>
+</div>
+
+<!-- the workbench: the charge turns on the table; modules on the left, the card on the right, a drawer of parts below -->
+<div id="bench" class="hidden">
+  <div class="bn-left">
+    <div class="bn-plate"><b>The Workbench</b><span>click a part of the charge, or its name · keys 1–6</span></div>
+    <div id="bnMods"></div>
+    <button class="bn-plain" id="bnPlain" title="Strip the charge back to a plain paper stick">↺ back to a plain stick</button>
+  </div>
+  <div class="bn-card">
+    <small>On the turntable</small>
+    <h3 id="bnName">Plain stick</h3>
+    <div id="bnBars" class="bn-bars"></div>
+    <div class="bn-cost"><span>Cost <b id="bnCost">free</b></span><span>Purse <b id="bnPurse">$0</b></span></div>
+    <div class="bn-make">
+      <button class="bn-stamp big" id="bnMake1"></button>
+      <button class="bn-stamp" id="bnMake3"></button>
+    </div>
+    <button class="bn-done" id="bnDone">Done <kbd>Esc</kbd></button>
+    <p class="bn-help">drag across the bench to turn the table · <kbd>Enter</kbd> makes one</p>
+  </div>
+  <div id="bnTray"><div class="bn-tray-head"><b id="bnTrayName"></b><span>stock a part once, then each charge costs a little</span><button class="x" id="bnTrayClose" title="Close the drawer">×</button></div><div id="bnOpts"></div></div>
+</div>
+<!-- the assay office: a ledger -->
+<div id="store" class="hidden">
+  <div class="ledger">
+    <div class="lg-head">
+      <div class="lg-title"><small>Hollow Peak Mining &amp; Assay Co. · Claim No. 3</small><b>The Assay Office</b></div>
+      <div class="lg-purse" id="lgPurse"><small>Your purse</small><b id="storeMoney">$0</b><span id="storeDebt" class="hidden"></span></div>
+      <button class="x" id="storeClose" title="Leave the counter (Esc)">×</button>
+    </div>
+    <div class="lg-tabs" id="lgTabs">
+      <button data-page="trade" class="on">Buy &amp; sell</button><button data-page="work">Yard work</button><button data-page="credit">Credit</button>
+    </div>
+    <div class="lg-body">
+      <div class="lg-page" data-page="trade">
+        <div class="lg-cols">
+          <section>
+            <h3>We buy <span>ore by the piece</span></h3>
+            <div id="sellBox"></div>
+            <h4>Today's prices</h4>
+            <div class="prices" id="priceTable"></div>
+          </section>
+          <section>
+            <h3>We sell <span id="pocketLine">click a card to buy</span></h3>
+            <div id="buyList" class="buygrid"></div>
+          </section>
+        </div>
+      </div>
+      <div class="lg-page hidden" data-page="work"><h3>Work in the yard <span>carpentry for the office, paid by the job</span></h3><div id="jobBox" class="notices"></div></div>
+      <div class="lg-page hidden" data-page="credit"><h3>Credit <span>the office lends against your claim</span></h3><div id="loanBox" class="notices"></div></div>
+    </div>
+    <div class="lg-foot"><p class="lg-note" id="buyNote"></p><span class="sig">— J. Marsh, assayer</span></div>
+  </div>
+</div>
+
+<!-- pause: a paper card -->
+<div id="menu" class="hidden">
+  <div class="card">
+    <h2>Paused</h2>
+    <div class="tabs"><button data-tab="main" class="on">Mine</button><button data-tab="crew">Crew</button><button data-tab="snd">Sound</button><button data-tab="pic">Picture</button><button data-tab="keys">Controls</button><button data-tab="book">Notebook</button></div>
+    <div class="tab hidden" data-tab="crew">
+      <div id="crewOff">
+        <label class="row"><span>Your name <small>(on your hat tag)</small></span><input id="cName" maxlength="16" spellcheck="false"></label>
+        <button class="pbtn big" id="cHost">Open the claim to a crew</button>
+        <div class="row cjoin"><input id="cCode" maxlength="5" placeholder="CODE" spellcheck="false"><button class="pbtn small" id="cJoin">Join a friend's crew</button></div>
+        <p class="cnote">Up to 4 miners. The one who opens the claim keeps the mine, the purse and the save; the others work in it with them.</p>
+      </div>
+      <div id="crewOn" class="hidden">
+        <div class="ccode"><small>Claim code</small><b id="cCodeBig">-----</b><button class="pbtn small" id="cCopy">Copy the invite</button></div>
+        <ul id="cList"></ul>
+        <button class="pbtn warn" id="cLeave">Leave the crew</button>
+      </div>
+      <p id="cStatus" class="cstat"></p>
+    </div>
+    <div class="tab" data-tab="main">
+      <button class="pbtn big" id="mResume">Back to work</button>
+      <button class="pbtn" id="mSave">Save now</button>
+      <button class="pbtn warn" id="mNew">Start the mine over…</button>
+      <a class="pbtn" href="../desert/index.html">To the desert test range</a>
+    </div>
+    <div class="tab hidden" data-tab="snd">
+      <label class="row"><span>Master volume</span><span class="rng"><input type="range" id="sVol" min="0" max="1" step="0.05"><output id="oVol"></output></span></label>
+      <label class="row"><span>Blasts and the rock</span><span class="rng"><input type="range" id="sBlast" min="0" max="1" step="0.05"><output id="oBlast"></output></span></label>
+      <label class="row"><span>Tools, wire and footsteps</span><span class="rng"><input type="range" id="sFx" min="0" max="1" step="0.05"><output id="oFx"></output></span></label>
+      <label class="row"><span>The mine around you <small>(drips, the rock)</small></span><span class="rng"><input type="range" id="sAmb" min="0" max="1" step="0.05"><output id="oAmb"></output></span></label>
+      <label class="row"><span>Cave wind <small>(the draught in the drifts)</small></span><span class="rng"><input type="range" id="sWind" min="0" max="1" step="0.05"><output id="oWind"></output></span></label>
+      <label class="row"><span>Guitar music</span><span class="rng"><input type="range" id="sMusic" min="0" max="1" step="0.05"><output id="oMusic"></output></span></label>
+      <div class="row"><span>Music plays</span><div class="seg" data-key="music"><button data-v="off">Never</button><button data-v="some">Now and then</button><button data-v="always">Always</button></div></div>
+      <label class="row"><span>Ringing ears <small>(after a close blast)</small></span><input type="checkbox" id="sRing"><i class="sw"></i></label>
+      <p class="fine">Guitar: “Canyon Lullaby” and “Shafts of the Old Mine” by Parlour at Dusk.</p>
+    </div>
+    <div class="tab hidden" data-tab="pic">
+      <div class="row"><span>Quality <small id="qCustom" class="hidden">(your own)</small></span><div class="seg" data-key="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button><button data-v="ultra">Ultra</button></div></div>
+      <div class="row"><span>View distance</span><div class="seg" data-key="view"><button data-v="near">Near</button><button data-v="mid">Middle</button><button data-v="far">Far</button></div></div>
+      <label class="row"><span>Resolution</span><span class="rng"><input type="range" id="sRes" min="0.5" max="1" step="0.05"><output id="oRes"></output></span></label>
+      <div class="row"><span>Shadows</span><div class="seg" data-key="shadowQ"><button data-v="off">Off</button><button data-v="low">Low</button><button data-v="high">High</button><button data-v="ultra">Ultra</button></div></div>
+      <div class="row"><span>Lamps lighting the rock <small>(at once)</small></span><div class="seg" data-key="lamps"><button data-v="3">3</button><button data-v="6">6</button><button data-v="8">8</button></div></div>
+      <div class="row"><span>Dust and sparks</span><div class="seg" data-key="fxq"><button data-v="light">Light</button><button data-v="full">Full</button></div></div>
+      <label class="row"><span>Field of view</span><span class="rng"><input type="range" id="sFov" min="60" max="95" step="1"><output id="oFov"></output></span></label>
+      <div class="row"><span>Screen shake</span><div class="seg" data-key="shake"><button data-v="off">Off</button><button data-v="half">Half</button><button data-v="full">Full</button></div></div>
+      <label class="row"><span>Smooth edges <small>(after a reload)</small></span><input type="checkbox" id="sAA"><i class="sw"></i></label>
+    </div>
+    <div class="tab hidden" data-tab="keys">
+      <label class="row"><span>Mouse speed</span><span class="rng"><input type="range" id="sSens" min="0.3" max="2.5" step="0.05"><output id="oSens"></output></span></label>
+      <table class="keys">
+        <tr><td>W A S D</td><td>walk · <b>Shift</b> run · <b>Space</b> jump</td></tr>
+        <tr><td>1 2 3</td><td>the three item slots</td></tr>
+        <tr><td>4</td><td>empty hands (carry ore, push the cart)</td></tr>
+        <tr><td>Click</td><td>use what you hold: set a charge, set down a plunger box or splitter, hang a lantern, scoop ore into the bucket, throw a rock, clip the wire on</td></tr>
+        <tr><td>Hold click</td><td>on a yard job: raise the hammer, let go to strike (tap first to set a nail)</td></tr>
+        <tr><td>Right-click</td><td>while laying wire: drop the loose end here</td></tr>
+        <tr><td>R</td><td>on a plunger box: turn its timing dial (together, ripple ¼ s, ripple ½ s) · also right-click</td></tr>
+        <tr><td>E</td><td>use what you look at: fire a plunger box, the bench, the office, the cart, the rack, carry ore (or scoop it with the bucket), tip the bucket into the cart, reel in a wire</td></tr>
+        <tr><td>Q</td><td>pick up a placed thing (charge, plunger box, splitter, lantern)</td></tr>
+        <tr><td>G</td><td>put down what you hold (a full bucket is tipped out first)</td></tr>
+        <tr><td>Esc</td><td>this card</td></tr>
+      </table>
+    </div>
+    <div class="tab hidden" data-tab="book">
+      <p class="fine">The foreman's notebook. Everything Hale would tell you, to read when you like.</p>
+      <div id="notebook" class="notebook"></div>
+    </div>
+    <div class="confirm hidden" id="mConfirm"><p>Start the mine over? The tunnels fill in again and the purse goes back to the start.</p><button class="pbtn warn" id="mConfirmYes">Yes, start over</button><button class="pbtn" id="mConfirmNo">No</button></div>
+  </div>
+</div>
+
+<div id="ko" class="hidden"><b>Knocked down by the blast</b><span>You come to by the office…</span></div>
+
+<!-- the ending: a newspaper page -->
+<div id="ending" class="hidden">
+  <div class="paper">
+    <div class="np-head">THE HOLLOW PEAK GAZETTE</div>
+    <div class="np-date">Extra edition · price five cents</div>
+    <h1>The Mountain Came Down</h1>
+    <p class="np-lead">A shot heard in three counties. The face of Hollow Peak fell into the valley in a single afternoon, and the No. 3 claim with it. The crew watched from the road.</p>
+    <table class="np-stats" id="endStats"></table>
+    <div class="np-btns"><button class="pbtn big" id="endNew">Start a new claim</button><button class="pbtn ghost" id="endStay">Walk the yard a while</button></div>
+    <p class="np-wait hidden" id="endWait">The one who opened the claim decides what comes next.</p>
+  </div>
+</div>
+<div id="cine" class="hidden"><i></i><i></i></div>
+<!-- the opening film: words like a silent film's, under the picture; black between the shots -->
+<div id="filmBlack"></div>
+<div id="film" class="hidden">
+  <div id="filmCap"></div>
+  <button id="filmSkip" type="button"><kbd>Space</kbd> skip the film</button>
+</div>
+
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+<script type="module" src="js/mine/main.js"></script>
 </body>
 </html>
