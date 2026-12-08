@@ -49,6 +49,96 @@ export class Wires {
     this.tail.frustumCulled = false;
     scene.add(this.tail);
     this.onCut = null;
+    // the circuit you look at: live (it reaches a plunger box) glows warm, dead (it does not) shows cold
+    this.liveMat = new THREE.MeshStandardMaterial({ color: 0xb5462c, roughness: 0.6, emissive: 0xff7a2e, emissiveIntensity: 0.4 });
+    this.deadMat = new THREE.MeshStandardMaterial({ color: 0x5e5552, roughness: 0.8, emissive: 0x3a5272, emissiveIntensity: 0.35 });
+    this.lit = new Set();
+    // the ghost line from the last laid point to the terminal you aim at: green if the coil reaches, red if not
+    this.ghostOk = new THREE.MeshBasicMaterial({ color: 0x8fe39a, transparent: true, opacity: 0.6, depthWrite: false });
+    this.ghostNo = new THREE.MeshBasicMaterial({ color: 0xff6a50, transparent: true, opacity: 0.6, depthWrite: false });
+    this.ghost = new THREE.Mesh(new THREE.BufferGeometry(), this.ghostOk);
+    this.ghost.frustumCulled = false; this.ghost.visible = false; this.ghost.renderOrder = 4;
+    scene.add(this.ghost);
+    this.ghostKey = '';
+  }
+
+  // ---- the circuit ----
+  // every wire and node joined to node id (through anything: the whole circuit as you see it)
+  component(id) {
+    const nodes = new Set([id]), wires = new Set(), q = [id];
+    while (q.length) {
+      const n = q.shift();
+      for (const w of this.wires) {
+        if (w.a !== n && w.b !== n) continue;
+        wires.add(w);
+        const o = w.a === n ? w.b : w.a;
+        if (o != null && !nodes.has(o)) { nodes.add(o); q.push(o); }
+      }
+    }
+    return { nodes, wires };
+  }
+  // the way the current runs from a plunger box to each charge it fires (the same walk as network()):
+  // [{ node, pts: floor path from the box to the charge, len }], nearest charge first
+  paths(det) {
+    const from = new Map([[det.id, null]]), q = [det.id], out = [];
+    while (q.length) {
+      const id = q.shift();
+      for (const w of this.wires) {
+        if (w.b == null) continue;
+        const other = w.a === id ? w.b : w.b === id ? w.a : null;
+        if (other == null || from.has(other)) continue;
+        from.set(other, { prev: id, w });
+        const n = this.nodes.get(other);
+        if (!n) continue;
+        if (n.kind === 'charge') {
+          const pts = [];
+          for (let at = other; from.get(at); at = from.get(at).prev) {
+            const { prev, w: ww } = from.get(at);
+            const seg = ww.a === prev ? ww.pts : [...ww.pts].reverse();     // from prev toward at
+            pts.unshift(...(pts.length ? seg.slice(0, -1) : seg));
+          }
+          out.push({ node: n, pts, len: pathLength(pts) });
+        }
+        if (n.kind !== 'end' && n.kind !== 'det') q.push(other);
+      }
+    }
+    return out.sort((a, b) => a.len - b.len);
+  }
+  // light up a set of wires (null: none); live = it reaches a plunger box
+  glow(set, live, t = 0) {
+    this.liveMat.emissiveIntensity = 0.32 + 0.22 * Math.sin(t * 5);
+    for (const w of this.wires) {
+      if (!w.mesh) continue;
+      const m = set && set.has(w) ? (live ? this.liveMat : this.deadMat) : this.mat;
+      if (w.mesh.material !== m) w.mesh.material = m;
+    }
+  }
+  // the ghost line: pts (null hides it), ok = the coil reaches
+  preview(pts, ok) {
+    if (!pts) { this.ghost.visible = false; this.ghostKey = ''; return; }
+    const key = pts.map(p => p.x.toFixed(2) + p.z.toFixed(2)).join() + ok;
+    this.ghost.visible = true;
+    this.ghost.material = ok ? this.ghostOk : this.ghostNo;
+    if (key === this.ghostKey) return;
+    this.ghostKey = key;
+    // dashes 12 cm long with 8 cm gaps along the line
+    const dashes = [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], L = a.distanceTo(b);
+      for (let s = 0; s < L; s += 0.2) dashes.push([a.clone().lerp(b, s / L), a.clone().lerp(b, Math.min(1, (s + 0.12) / L))]);
+    }
+    const pos = [], idx = [];
+    for (const [a, b] of dashes) {
+      const g = tube([a, b], R * 1.4, 4), base = pos.length / 3;
+      pos.push(...g.attributes.position.array);
+      for (const k of g.index.array) idx.push(k + base);
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    this.ghost.geometry.dispose();
+    this.ghost.geometry = geo;
   }
 
   // ---- nodes ----
@@ -95,6 +185,7 @@ export class Wires {
       if (w.a === n.id) { w.a = e.id; w.pts[0] = n.foot.clone(); } else { w.b = e.id; w.pts[w.pts.length - 1] = n.foot.clone(); }
       this.draw(w);
       this.dress(e);
+      this.rescue(e);
     }
     if (n.obj && (n.kind === 'end' || n.kind === 'splice')) this.scene.remove(n.obj);
     this.nodes.delete(n.id);
@@ -192,7 +283,22 @@ export class Wires {
     if (this.length(w) < 0.3) { L.coil.m += this.length(w); this.drop(w); return null; }
     this.draw(w);
     this.dress(e);
+    this.rescue(e);
     return e;
+  }
+
+  // a loose end or splice somewhere it cannot be reached (on the rails, sunk in the floor) is moved to where
+  // the game's settle() says it can be; its wires run on to the new spot
+  rescue(n) {
+    if (!this.settle || (n.kind !== 'end' && n.kind !== 'splice')) return;
+    const s = this.settle(n.foot.clone());
+    if (s.distanceTo(n.foot) < 0.01) return;
+    for (const w of this.wiresOf(n)) {
+      if (w.a === n.id) w.pts.unshift(s.clone()); else w.pts.push(s.clone());
+      this.draw(w);
+    }
+    n.foot.copy(s); n.at.copy(s);
+    this.dress(n);
   }
 
   drop(w) {
@@ -326,7 +432,7 @@ export class Wires {
       this.wires.push(nw);
       this.draw(nw);
     }
-    for (const n of this.nodes.values()) if (n.kind === 'end' || n.kind === 'splice') this.dress(n);
+    for (const n of this.nodes.values()) if (n.kind === 'end' || n.kind === 'splice') { this.dress(n); this.rescue(n); }   // old saves: ends left on the rails come out
     this.nextId = Math.max(this.nextId, d.next || 1);
   }
 }

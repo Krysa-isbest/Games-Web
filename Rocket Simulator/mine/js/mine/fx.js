@@ -66,12 +66,14 @@ export class MineFX {
     const tex = softTex();
     this.dust = new Cloud(scene, 2600, THREE.NormalBlending, tex);
     this.fire = new Cloud(scene, 400, THREE.AdditiveBlending, tex);
-    this.chips = new Cloud(scene, 1200, THREE.NormalBlending, tex);
+    this.chips = new Cloud(scene, 1600, THREE.NormalBlending, tex);
+    this.embers = new Cloud(scene, 500, THREE.AdditiveBlending, tex);   // hot bits that fly, fall and fade
     this.flash = new THREE.PointLight(0xffc070, 0, 22, 1.4);
     scene.add(this.flash);
     this.flashT = 0;
     this.light = 1;          // how lit the dust looks (set from the lamps around the camera)
     this.nearDust = 0;       // dust density at the camera, for the fog
+    this.detail = 1;         // 1 = full, 0.5 = light (a picture setting: fewer, bigger particles)
   }
 
   // one charge goes off at p (Vector3), n: the face it was set in (Vector3), power 1 = a plain stick
@@ -80,25 +82,38 @@ export class MineFX {
     this.flash.position.copy(p).addScaledVector(out, 0.5);
     this.flash.intensity = 90 * Math.min(2.5, power);
     this.flashT = 0.22;
+    const D = this.detail, big = D < 1 ? 1.3 : 1;
     // fireball: short, small, hot
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 40 * D; i++) {
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 5).addScaledVector(out, 3);
       this.fire.spawn(p.x, p.y, p.z, v.x, v.y, v.z, 0.12 + Math.random() * 0.15, 0.3, 1.2 + power * 0.4, 0.9, 1.0, 0.62 + Math.random() * 0.2, 0.3);
     }
+    // embers: hot bits thrown out of the hole; they arc, bounce and go dark
+    for (let i = 0; i < (36 + power * 10) * D; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize().multiplyScalar(3 + Math.random() * 7).addScaledVector(out, 4);
+      this.embers.spawn(p.x, p.y, p.z, v.x, v.y, v.z, 0.5 + Math.random() * 0.9, 0.06, 0.03, 0.9, 1.0, 0.55 + Math.random() * 0.25, 0.18);
+    }
+    // the shock along the floor: a ring of dust thrown flat out from under the blast
+    const ring = Math.round(40 * D);
+    for (let i = 0; i < ring; i++) {
+      const a = (i / ring) * Math.PI * 2, sp = 5 + Math.random() * 4;
+      const tone = 0.5 + Math.random() * 0.15;
+      this.dust.spawn(p.x, 0.25 + Math.random() * 0.2, p.z, Math.cos(a) * sp, 0.2, Math.sin(a) * sp, 3 + Math.random() * 3, 0.4 * big, (1.6 + Math.random()) * big, 0.3, tone, tone * 0.93, tone * 0.84);
+    }
     // chips: fast, dark, they fall
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 230 * D; i++) {
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(4 + Math.random() * 12).addScaledVector(out, 5);
       const c = 0.18 + Math.random() * 0.15;
       this.chips.spawn(p.x, p.y, p.z, v.x, v.y, v.z, 0.7 + Math.random() * 0.9, 0.035, 0.03, 1, c, c * 0.92, c * 0.85);
     }
     // dust: the main event. A thick core, then billows that push out along the open tunnel and hang
-    const N = Math.round(260 * Math.min(2.4, (0.7 + power * 0.4) * dust));
+    const N = Math.round(260 * D * Math.min(2.4, (0.7 + power * 0.4) * dust));
     for (let i = 0; i < N; i++) {
       const sp = Math.random() < 0.6 ? 1 + Math.random() * 3 : 3 + Math.random() * 6;
       const v = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.4) * 0.6, Math.random() - 0.5).normalize().multiplyScalar(sp).addScaledVector(out, 1.5 + Math.random() * 2.5);
       const tone = 0.55 + Math.random() * 0.2;
       this.dust.spawn(p.x + (Math.random() - 0.5) * 0.4, p.y + (Math.random() - 0.5) * 0.4, p.z + (Math.random() - 0.5) * 0.4, v.x, v.y, v.z,
-        14 + Math.random() * 16, 0.5 + Math.random() * 0.6, 2.2 + Math.random() * 2.0, 0.34 + Math.random() * 0.2, tone, tone * 0.93, tone * 0.84);
+        14 + Math.random() * 16, (0.5 + Math.random() * 0.6) * big, (2.2 + Math.random() * 2.0) * big, 0.34 + Math.random() * 0.2, tone, tone * 0.93, tone * 0.84);
     }
   }
 
@@ -111,6 +126,11 @@ export class MineFX {
   }
   sparks(p, n = 8) {
     for (let i = 0; i < n; i++) this.fire.spawn(p.x, p.y, p.z, (Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4, 0.15 + Math.random() * 0.15, 0.04, 0.02, 1, 1, 0.75, 0.35);
+  }
+  // the current running along a wire: a hot white head and a few sparks that spit off and fall
+  trail(p) {
+    this.fire.spawn(p.x, p.y + 0.02, p.z, 0, 0.1, 0, 0.12, 0.09, 0.02, 1, 1, 0.92, 0.7);
+    for (let i = 0; i < 2; i++) this.embers.spawn(p.x, p.y + 0.02, p.z, (Math.random() - 0.5) * 1.6, 0.6 + Math.random() * 1.4, (Math.random() - 0.5) * 1.6, 0.2 + Math.random() * 0.25, 0.025, 0.01, 0.9, 1, 0.7, 0.3);
   }
 
   update(dt, eye) {
@@ -165,6 +185,20 @@ export class MineFX {
       ch.p[k3] = x; ch.p[k3 + 1] = y; ch.p[k3 + 2] = z;
     }
     this.write(ch, () => 1, this.light);
+    // embers: like chips, but glowing, and they fade as they cool
+    const em = this.embers;
+    for (let i = em.n - 1; i >= 0; i--) {
+      em.age[i] += dt;
+      if (em.age[i] >= em.life[i]) { em.kill(i); continue; }
+      const k3 = i * 3;
+      em.v[k3 + 1] -= 9.8 * dt;
+      let x = em.p[k3] + em.v[k3] * dt, y = em.p[k3 + 1] + em.v[k3 + 1] * dt, z = em.p[k3 + 2] + em.v[k3 + 2] * dt;
+      if (G.solidAt(x, z)) { x = em.p[k3]; z = em.p[k3 + 2]; em.v[k3] *= -0.4; em.v[k3 + 2] *= -0.4; }
+      if (y < 0.02) { y = 0.02; em.v[k3 + 1] *= -0.35; em.v[k3] *= 0.6; em.v[k3 + 2] *= 0.6; }
+      if (y > TH - 0.05) { y = TH - 0.05; em.v[k3 + 1] = -Math.abs(em.v[k3 + 1]) * 0.3; }
+      em.p[k3] = x; em.p[k3 + 1] = y; em.p[k3 + 2] = z;
+    }
+    this.write(em, (i, t, f) => em.a0[i] * (1 - f * f), 1);
   }
 
   write(c, alphaOf, light) {

@@ -25,8 +25,9 @@ export class Bodies {
 
   spawn(model, ore, p, v = new THREE.Vector3()) {
     let obj = this.A.clone(model);
+    if (!obj && ore && ORES[ore]?.make) obj = ORES[ore].make();
     if (!obj) {
-      const c = ore ? ORES[ore].vein : [0.4, 0.37, 0.33];
+      const c = (ore && ORES[ore]?.vein) || (ore ? [0.55, 0.42, 0.62] : [0.4, 0.37, 0.33]);
       obj = new THREE.Mesh(new THREE.IcosahedronGeometry(ore === 7 ? 0.03 : 0.07, 0), new THREE.MeshStandardMaterial({ color: new THREE.Color(c[0], c[1], c[2]), roughness: 0.8, flatShading: true }));
       obj.castShadow = true;
     }

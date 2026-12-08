@@ -1,8 +1,12 @@
-// The world around the tunnel: the mountain and the yard in front of it (one heightfield), the portal with its
-// timber set, the rails, the workbench and the assay office, trees, lanterns, the sun and the light pool.
+// The world around the tunnel: the mountain and the valley in front of it (one heightfield, fine near the claim and
+// coarser with distance), the old town of Hollow Peak down the road (village.js), crags round the portal, far
+// mountains that close the view all round, the portal with its timber set, the rails, the workbench and the assay
+// office, trees, lanterns, the sun and the light pool.
 import * as THREE from 'three';
 import { PZ, TH, S, ROCK_NOISE } from './grid.js';
+import { PADS, COLL, roadX, deckTop, buildVillage, inFence, pushOut, builtAt, FENCE } from './village.js';
 
+export { inFence, pushOut, builtAt, FENCE, roadX };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function h2(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vn(x, y) {
@@ -11,27 +15,112 @@ function vn(x, y) {
   const a = h2(xi, yi), b = h2(xi + 1, yi), c = h2(xi, yi + 1), d = h2(xi + 1, yi + 1);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
+// a seeded random for the crags and trees (the same rocks stand in everyone's yard)
+let rs = 3;
+const srnd = (a = 0, b = 1) => { rs = (rs + 0x6D2B79F5) | 0; let t = rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return a + (((t ^ (t >>> 14)) >>> 0) / 4294967296) * (b - a); };
 
 export const YARD = { cx: 0, cz: 9, r: 15 };      // the flat yard
 export const NOTCH = 2.6;                          // half width of the cut leading to the portal
 
-// ground height at (x, z): the yard is flat, the mountain rises behind it, the valley closes around it
-export function groundH(x, z) {
+// the ground before the town is levelled: the yard is flat, the mountain rises behind it, the road runs down a long
+// valley with hills either side, and far off a ring of high mountains closes the view
+export function groundRaw(x, z) {
   const n = vn(x * 0.07 + 10, z * 0.07 + 3), n2 = vn(x * 0.25, z * 0.25);
   let h = (n2 - 0.5) * 0.08;
-  // the mountain: a cliff from z 2.5 back, then slopes up
-  const cliff = smooth(2.5, -4.5, z) * (15 + 9 * n) + Math.max(0, -z - 6) * 0.55;
+  // the mountain: a cliff from z 2.5 back, then slopes up (gentler far behind, where it becomes a ridge)
+  const back = Math.max(0, -z - 6);
+  const cliff = smooth(2.5, -4.5, z) * (15 + 9 * n) + (back < 54 ? back * 0.55 : 29.7 + (back - 54) * 0.18);
   // the cut to the portal: no mountain for |x| < NOTCH while z > PZ - 0.25
   let cut = 1;
   if (z > PZ - 0.25) cut = smooth(NOTCH, NOTCH + 0.7, Math.abs(x));
   h += cliff * cut;
-  // the valley rim around the yard
-  const dx = x - YARD.cx, dz = (z - YARD.cz) * 0.85, r = Math.hypot(dx, dz);
-  h += Math.max(0, r - YARD.r) * (0.9 + 0.5 * n) + smooth(YARD.r - 2, YARD.r + 6, r) * 1.2;
+  // the valley: the yard, and the road valley running away from the mountain; hills rise either side
+  const dY = Math.hypot(x - YARD.cx, (z - YARD.cz) * 0.85) - YARD.r;
+  const w = 24 + Math.max(0, z - 80) * 0.05 + (vn(z * 0.03, 7.7) - 0.5) * 6;
+  const dV = Math.abs(x - roadX(z) * 0.6) - w + Math.max(0, 9 - z) * 2.5;
+  const d = Math.min(dY, dV), hill = d < 30 ? d : 30 + (d - 30) * 0.45;
+  h += Math.max(0, hill) * (0.75 + 0.5 * n) + smooth(-2, 6, d) * 1.2;
+  // the valley floor falls gently away down the road, and the road itself is worn a little lower
+  h -= Math.max(0, z - 18) * 0.035;
+  if (z > 11) h -= 0.07 * (1 - smooth(1.4, 2.6, Math.abs(x - roadX(z)))) * smooth(11, 14, z);
+  // the far mountains, all round
+  const Rr = Math.hypot(x, z - 40);
+  if (Rr > 150) {
+    const rid = 1 - Math.abs(vn(x * 0.011 + 3, z * 0.011) * 2 - 1);
+    h += smooth(150, 290, Rr) * (60 + 110 * rid + 30 * vn(x * 0.04, z * 0.04));
+  }
   return h;
 }
+// each building stands on ground levelled to the height at its middle
+for (const p of PADS) p.y = groundRaw(p.x, p.z);
+// ground height at (x, z)
+export function groundH(x, z) {
+  let h = groundRaw(x, z);
+  for (const p of PADS) {
+    const dx = x - p.x, dz = z - p.z;
+    if (dx * dx + dz * dz > p.R2) continue;
+    const lx = Math.abs(p.c * dx - p.s * dz) - p.hx, lz = Math.abs(p.s * dx + p.c * dz) - p.hz;
+    const k = smooth(0, 3, Math.hypot(Math.max(0, lx), Math.max(0, lz)));
+    h = p.y + (h - p.y) * k;
+  }
+  return h;
+}
+// what you stand on outside: the ground, or a floor or boardwalk in the town
+export function floorH(x, z) { return Math.max(groundH(x, z), deckTop(x, z)); }
 // where people can walk outside: steps of more than 0.45 m are walls
-export function walkable(x, z, fromY) { return groundH(x, z) <= fromY + 0.45; }
+export function walkable(x, z, fromY) { return floorH(x, z) <= fromY + 0.45; }
+
+// fog: as usual near you, thinner far off, so the far mountains stand in the haze instead of vanishing into it
+const FAR_FOG = `#ifdef USE_FOG
+  float fdx = vFogDepth * mix(1.0, 0.5, smoothstep(110.0, 260.0, vFogDepth));
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp(- fogDensity * fogDensity * fdx * fdx);
+  #else
+    float fogFactor = smoothstep(fogNear, fogFar, fdx);
+  #endif
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+#endif`;
+function farFog(m, key) {
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', FAR_FOG); };
+  m.customProgramCacheKey = () => key;
+  return m;
+}
+// the crags: broken rock in the same colours as the tunnel, plainer with distance
+function cragMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRW;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vRW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      #else
+        vRW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      #endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRW;\n' + ROCK_NOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { float near = 1.0 - smoothstep(25.0, 70.0, length(vRW - cameraPosition));
+        vec3 far = mix(vec3(0.30, 0.285, 0.27), vec3(0.37, 0.35, 0.32), rNoise(vRW * vec3(0.06, 0.5, 0.06)));
+        diffuseColor.rgb = mix(far, rockColour(vRW), near); }`)
+      .replace('#include <fog_fragment>', FAR_FOG);
+  };
+  m.customProgramCacheKey = () => 'crag1';
+  return m;
+}
+// a lump of broken rock: a sphere pushed about by noise, its foot flattened to sit on the ground
+function cragGeo(sd, detail = 2) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = 1 + (vn(x * 1.6 + sd, y * 1.6 + z * 0.7) - 0.5) * 0.6 + (vn(y * 3.3 - sd, z * 3.3 + x) - 0.5) * 0.22;
+    x *= k; y *= k; z *= k;
+    if (y < -0.4) y = -0.4 + (y + 0.4) * 0.2;
+    // a cleavage face on one side: broken rock has flat planes
+    if (x > 0.55) x = 0.55 + (x - 0.55) * 0.3;
+    p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 
 export function buildWorld(scene, A) {
   const W = {};
@@ -64,39 +153,76 @@ export function buildWorld(scene, A) {
   W.sun.shadow.bias = -0.0004; W.sun.shadow.normalBias = 0.03;
   scene.add(W.sun, W.sun.target);
 
-  // ---- the heightfield ----
+  // ---- the heightfield: half-metre squares round the claim and the town, wider and wider out to the far mountains ----
   {
-    const x0 = -60, x1 = 60, z0 = -70, z1 = 45, st = 0.5;
-    const nx = Math.round((x1 - x0) / st), nz = Math.round((z1 - z0) / st);
-    const pos = [], col = [], idx = [];
-    const c = new THREE.Color();
-    for (let k = 0; k <= nz; k++) for (let i = 0; i <= nx; i++) {
-      const x = x0 + i * st, z = z0 + k * st, y = groundH(x, z);
-      pos.push(x, y, z);
-      const slope = Math.min(1, Math.abs(groundH(x + 0.5, z) - y) + Math.abs(groundH(x, z + 0.5) - y));
+    const axis = (c0, c1, lo, hi) => {
+      const a = [];
+      for (let v = c0; v <= c1 + 1e-6; v += 0.5) a.push(v);
+      let s = 0.5, v = c1;
+      while (v < hi) { s = Math.min(14, s * 1.16); v += s; a.push(v); }
+      const b = []; s = 0.5; v = c0;
+      while (v > lo) { s = Math.min(14, s * 1.16); v -= s; b.push(v); }
+      return b.reverse().concat(a);
+    };
+    const xs = axis(-48, 48, -380, 380), zs = axis(-26, 84, -380, 420);
+    const nx = xs.length, nz = zs.length;
+    const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), rk = new Float32Array(nx * nz), idx = [];
+    const c = new THREE.Color(), dirt = new THREE.Color(), rock = new THREE.Color(), grass = new THREE.Color(), dry = new THREE.Color(), road = new THREE.Color(0x6f5c48);
+    let q = 0;
+    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++, q++) {
+      const x = xs[i], z = zs[k], y = groundH(x, z);
+      pos[q * 3] = x; pos[q * 3 + 1] = y; pos[q * 3 + 2] = z;
+      const slope = Math.min(2, Math.abs(groundH(x + 0.5, z) - y) + Math.abs(groundH(x, z + 0.5) - y));
       const n = vn(x * 0.6, z * 0.6);
-      // dirt in the yard, rock on the steep parts, a little grass up on the slopes
-      const dirt = new THREE.Color(0x8a7358).multiplyScalar(0.85 + n * 0.25);
-      const rock = new THREE.Color(0x6e665c).multiplyScalar(0.8 + n * 0.35);
-      const grass = new THREE.Color(0x5d6a3c).multiplyScalar(0.8 + n * 0.3);
-      c.copy(dirt).lerp(rock, smooth(0.15, 0.6, slope));
+      // dirt in the yard and the town, rock on the steep parts, dry grass on the valley floor, green up the slopes
+      dirt.setHex(0x8a7358).multiplyScalar(0.85 + n * 0.25);
+      rock.setHex(0x6e665c).multiplyScalar(0.8 + n * 0.35);
+      grass.setHex(0x5d6a3c).multiplyScalar(0.8 + n * 0.3);
+      dry.setHex(0x8f8650).multiplyScalar(0.8 + n * 0.3);
+      c.copy(dirt);
+      const rd = Math.abs(x - roadX(z));
+      c.lerp(dry, smooth(13, 24, z) * smooth(3, 8, rd) * (0.45 + 0.5 * vn(x * 0.12, z * 0.12)));
       if (y > 3 && slope < 0.5) c.lerp(grass, 0.6);
-      col.push(c.r, c.g, c.b);
+      c.lerp(rock, smooth(0.15, 0.6, slope));
+      if (z > 11) c.lerp(road, (1 - smooth(1.5, 2.5, rd)) * smooth(11, 14, z) * 0.8);
+      col[q * 3] = c.r; col[q * 3 + 1] = c.g; col[q * 3 + 2] = c.b;
+      rk[q] = smooth(0.45, 1.1, slope);
     }
     // leave out the triangles that would wall off the portal
     const keep = (x, z) => !(Math.abs(x) < NOTCH + 0.9 && z < PZ + 0.1 && z > PZ - 1.0);
-    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
-      const a = k * (nx + 1) + i, b = a + 1, d = a + nx + 1, e = d + 1;
-      const mx = x0 + (i + 0.5) * st, mz = z0 + (k + 0.5) * st;
-      if (!keep(mx, mz)) continue;
+    for (let k = 0; k < nz - 1; k++) for (let i = 0; i < nx - 1; i++) {
+      const a = k * nx + i, b = a + 1, d = a + nx, e = d + 1;
+      if (!keep((xs[i] + xs[i + 1]) / 2, (zs[k] + zs[k + 1]) / 2)) continue;
       idx.push(a, d, b, b, d, e);
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aRock', new THREE.BufferAttribute(rk, 1));
     g.setIndex(idx);
     g.computeVertexNormals();
-    W.ground = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, flatShading: true }));
+    // close up, the ground gets grain, pebbles and the tunnel's rock on its steep faces; far off it is plain colour
+    const gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, flatShading: true });
+    gm.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRock;\nvarying float vRock;\nvarying vec3 vGW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = aRock;\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRock;\nvarying vec3 vGW;\n' + ROCK_NOISE)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float near = 1.0 - smoothstep(20.0, 60.0, length(vGW - cameraPosition));
+          vec3 rc = mix(vec3(0.33, 0.31, 0.29) * (0.85 + 0.3 * rNoise(vGW * 0.08)), rockColour(vGW), near);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rc * 1.1, vRock);
+          if (near > 0.0) {
+            float g1 = rNoise(vGW * 2.3), g2 = rNoise(vGW * 9.0);
+            diffuseColor.rgb *= 1.0 + near * (1.0 - vRock) * ((g1 - 0.5) * 0.24 + (g2 - 0.5) * 0.16);
+            float peb = smoothstep(0.78, 0.9, rNoise(vGW * 5.5 + 3.0)) * near * (1.0 - vRock);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.49, 0.45), peb * 0.45);
+          }
+        }`)
+        .replace('#include <fog_fragment>', FAR_FOG);
+    };
+    gm.customProgramCacheKey = () => 'ground2';
+    W.ground = new THREE.Mesh(g, gm);
     W.ground.receiveShadow = true; W.ground.castShadow = true;
     scene.add(W.ground);
   }
@@ -224,28 +350,87 @@ export function buildWorld(scene, A) {
   put('rubble_stone', -7.5, groundH(-7.5, 2.8), 2.8, 0.4, 1.3);
   put('rubble_stone', 8.5, groundH(8.5, 3), 3.0, 2.1, 1.1);
   put('mine_cart', 9.5, groundH(9.5, 6.5), 6.5, 1.1)?.rotation.set(0.2, 1.1, 1.75);   // an old cart on its side
-  // pines on the valley rim and the slopes
+  // ---- the old town down the road (its walls and floors go into COLL and DECKS) ----
+  W.village = buildVillage(scene, groundH).group;
+  // ---- crags: a proper rock face round the portal, boulders along the foot of the cliff, outcrops on the hills,
+  //      and spires on the far mountains. 'near' ones come down with the mountain in the ending. ----
+  rs = 3;
+  {
+    const geos = [cragGeo(1.3), cragGeo(7.1), cragGeo(12.7)];
+    const near = [], far = [];
+    const add = (list, x, y, z, sx, sy, sz, ry = srnd(0, 6.28), rx = srnd(-0.15, 0.15), rz = srnd(-0.15, 0.15), r = 0) => {
+      list.push({ x, y, z, sx, sy, sz, ry, rx, rz });
+      if (r > 0) COLL.push({ x, z, r });
+    };
+    const cliffAt = (x, z) => groundRaw(x, z);
+    // the cut's sides: blasted rock either side of the way in
+    for (const s of [-1, 1]) for (const z of [1.7, 0.4, -0.9, -2.1]) {
+      const ch = Math.max(1.2, cliffAt(s * 4.6, z));
+      add(near, s * (3.5 + srnd(0, 0.25)), ch * 0.32, z + srnd(-0.2, 0.2), 0.72, ch * 0.5 + 0.5, srnd(0.8, 1.1), srnd(-0.3, 0.3) + (s > 0 ? Math.PI : 0), srnd(-0.08, 0.08), s * 0.06);
+    }
+    // the cheeks of the portal and the brow over it
+    for (const s of [-1, 1]) { const ch = cliffAt(s * 5, PZ + 0.5); add(near, s * 4.9, ch * 0.45, PZ + 0.7, 1.5, ch * 0.55, 1.3, s > 0 ? Math.PI : 0, 0, s * 0.08); }
+    add(near, 0, 7.4, PZ + 0.35, 4.2, 1.25, 1.35, 0.05, -0.12, 0.03);
+    add(near, -1.2, 10.2, PZ - 0.6, 3.0, 1.6, 1.6, 1.7);
+    // boulders along the foot of the cliff (these stop you)
+    for (let x = 6; x < 30; x += srnd(2.2, 3.4)) for (const s of [-1, 1]) {
+      const xx = s * x, z = 1.1 + srnd(-0.4, 0.5), sx = srnd(1.1, 2.3), sy = srnd(1.4, 3.6), sz = srnd(1.0, 1.8);
+      add(near, xx, groundH(xx, z) + sy * 0.22, z, sx, sy, sz, undefined, -0.18, undefined, Math.min(sx, sz) * 0.85);
+    }
+    // up the cliff face and over the mountain
+    for (let k = 0; k < 34; k++) { const x = srnd(4, 34) * (srnd() < 0.5 ? -1 : 1), z = srnd(-6, -0.6), s = srnd(1.4, 4.2); add(near, x, groundH(x, z) - s * 0.25, z, s * srnd(0.8, 1.3), s, s * srnd(0.8, 1.2)); }
+    for (let k = 0; k < 30; k++) { const x = srnd(-46, 46), z = srnd(-62, -8), s = srnd(2.5, 7); add(near, x, groundH(x, z) - s * 0.3, z, s * srnd(0.8, 1.4), s * srnd(0.7, 1.2), s); }
+    // outcrops on the valley sides (those inside the fence stop you)
+    for (let k = 0; k < 34; k++) {
+      const x = srnd(28, 95) * (srnd() < 0.5 ? -1 : 1), z = srnd(4, 140), s = srnd(1.8, 6);
+      add(far, x, groundH(x, z) - s * 0.35, z, s * srnd(0.8, 1.3), s * srnd(0.7, 1.4), s, undefined, undefined, undefined, inFence(x, z) ? s * 0.8 : 0);
+    }
+    // spires on the far mountains, against the sky
+    for (let k = 0; k < 40; k++) {
+      const a = srnd(0, 6.28), r = srnd(215, 300), x = Math.sin(a) * r, z = 40 + Math.cos(a) * r, s = srnd(18, 42);
+      add(far, x, groundH(x, z) - s * 0.3, z, s * srnd(0.7, 1.2), s * srnd(1.0, 2.0), s * srnd(0.7, 1.2));
+    }
+    const mat = cragMaterial(), m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), e = new THREE.Euler(), sv = new THREE.Vector3(), pv = new THREE.Vector3();
+    const inst = (list) => geos.map((g, gi) => {
+      const mine = list.filter((_, i) => i % 3 === gi);
+      const im = new THREE.InstancedMesh(g, mat, Math.max(1, mine.length));
+      mine.forEach((c, i) => { m4.compose(pv.set(c.x, c.y, c.z), qq.setFromEuler(e.set(c.rx, c.ry, c.rz)), sv.set(c.sx, c.sy, c.sz)); im.setMatrixAt(i, m4); });
+      im.count = mine.length; im.castShadow = true; im.receiveShadow = true;
+      im.computeBoundingSphere?.();
+      scene.add(im);
+      return im;
+    });
+    W.cliffRocks = inst(near);
+    W.farRocks = inst(far);
+  }
+  // ---- pines: on the hills round the valley and up toward the far mountains, a few at the edges of the town ----
   {
     const trunk = new THREE.CylinderGeometry(0.12, 0.18, 1.6, 6); trunk.translate(0, 0.8, 0);
     const crown = new THREE.ConeGeometry(1.3, 4.2, 7); crown.translate(0, 3.4, 0);
-    const N = 110;
-    const tm = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1, flatShading: true }), N);
-    const cm = new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ color: 0x2f4a32, roughness: 1, flatShading: true }), N);
+    const N = 560;
+    const tm = new THREE.InstancedMesh(trunk, farFog(new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1, flatShading: true }), 'pineT'), N);
+    const cm = new THREE.InstancedMesh(crown, farFog(new THREE.MeshStandardMaterial({ color: 0x2f4a32, roughness: 1, flatShading: true }), 'pineC'), N);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    const nearPad = (x, z) => PADS.some(pd => Math.hypot(x - pd.x, z - pd.z) < Math.max(pd.hx, pd.hz) + 4);
     let n = 0;
-    for (let tries = 0; tries < 2000 && n < N; tries++) {
-      const a = Math.random() * Math.PI * 2, r = rnd(YARD.r + 1.5, YARD.r + 22);
-      const x = YARD.cx + Math.cos(a) * r, z = YARD.cz + Math.sin(a) * r / 0.85;
-      if (z < -1) continue;
+    for (let tries = 0; tries < 9000 && n < N; tries++) {
+      const x = srnd(-230, 230), z = srnd(3, 270);
+      if (Math.hypot(x, z - 40) > 250) continue;
+      if (Math.hypot(x - YARD.cx, (z - YARD.cz) * 0.85) < YARD.r + 2.5) continue;
+      const fenced = inFence(x, z);
+      if (fenced && (Math.abs(x - roadX(z)) < 15 || nearPad(x, z) || srnd() < 0.5)) continue;
       const y = groundH(x, z);
-      if (Math.abs(groundH(x + 1, z) - y) > 1.4) continue;
-      const sc = rnd(0.7, 1.4);
-      s.set(sc, sc * rnd(0.9, 1.2), sc); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd(0, 6)); p.set(x, y - 0.1, z);
+      if (Math.abs(groundH(x + 1, z) - y) + Math.abs(groundH(x, z + 1) - y) > 1.3) continue;
+      if (Math.hypot(x, z - 40) < 60 && srnd() < 0.35) continue;
+      const sc = srnd(0.7, 1.5);
+      s.set(sc, sc * srnd(0.9, 1.25), sc); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), srnd(0, 6)); p.set(x, y - 0.1, z);
       m.compose(p, q, s);
       tm.setMatrixAt(n, m); cm.setMatrixAt(n, m); n++;
+      if (fenced) COLL.push({ x, z, r: 0.22 * sc });
     }
     tm.count = cm.count = n;
     tm.castShadow = cm.castShadow = true;
+    tm.computeBoundingSphere?.(); cm.computeBoundingSphere?.();
     scene.add(tm, cm);
   }
   return W;
@@ -263,6 +448,12 @@ export class LightPool {
     }
     this.sources = [];
     this.t = 0;
+    this.scene = scene;
+  }
+  // how many lamps light the rock at once (a picture setting)
+  resize(n) {
+    while (this.pool.length > n) this.scene.remove(this.pool.pop());
+    while (this.pool.length < n) { const l = new THREE.PointLight(0xffb35c, 0, 10, 1.6); l.castShadow = false; this.scene.add(l); this.pool.push(l); }
   }
   update(dt, eye) {
     this.t += dt;

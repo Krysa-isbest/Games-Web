@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rocket Simulator · The Old Mountain Mine</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%8F%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%A8%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Special+Elite&display=swap" rel="stylesheet">
@@ -25,8 +25,8 @@
   <div id="crewDots"></div>
   <div id="slots"></div>
   <div id="log"></div>
-  <div id="notes"></div>
-  <div id="nailBar" class="hidden"><span>Strike when the hammer is over the nail</span><div class="nb"><i id="nailZone"></i><b id="nailNeedle"></b></div><em id="nailHits">○○○</em></div>
+  <div id="task" class="hidden"></div>
+  <div id="say" class="hidden"></div>
 </div>
 
 <!-- the boot card: a letter from the claim office -->
@@ -45,44 +45,54 @@
 <!-- the workbench: the charge turns on the table; modules on the left, the card on the right, a drawer of parts below -->
 <div id="bench" class="hidden">
   <div class="bn-left">
-    <div class="bn-plate"><b>The Workbench</b><span>click a part of the charge, or its name</span></div>
+    <div class="bn-plate"><b>The Workbench</b><span>click a part of the charge, or its name · keys 1–6</span></div>
     <div id="bnMods"></div>
-    <button class="pbtn small ghostw" id="bnPlain">Back to a plain stick</button>
+    <button class="bn-plain" id="bnPlain" title="Strip the charge back to a plain paper stick">↺ back to a plain stick</button>
   </div>
   <div class="bn-card">
     <small>On the turntable</small>
     <h3 id="bnName">Plain stick</h3>
     <div id="bnBars" class="bn-bars"></div>
     <div class="bn-cost"><span>Cost <b id="bnCost">free</b></span><span>Purse <b id="bnPurse">$0</b></span></div>
-    <button class="pbtn big" id="bnMake1">Make one</button>
-    <button class="pbtn" id="bnMake3">Make three</button>
-    <button class="pbtn ghost" id="bnDone">Done · Esc</button>
-    <p class="bn-help">drag across the bench to turn the table</p>
+    <div class="bn-make">
+      <button class="bn-stamp big" id="bnMake1"></button>
+      <button class="bn-stamp" id="bnMake3"></button>
+    </div>
+    <button class="bn-done" id="bnDone">Done <kbd>Esc</kbd></button>
+    <p class="bn-help">drag across the bench to turn the table · <kbd>Enter</kbd> makes one</p>
   </div>
   <div id="bnTray"><div class="bn-tray-head"><b id="bnTrayName"></b><span>stock a part once, then each charge costs a little</span><button class="x" id="bnTrayClose" title="Close the drawer">×</button></div><div id="bnOpts"></div></div>
 </div>
 <!-- the assay office: a ledger -->
 <div id="store" class="hidden">
   <div class="ledger">
-    <div class="lg-head"><b>ASSAY OFFICE</b><span>Hollow Peak · ore bought by weight, supplies sold for cash</span><button class="x" id="storeClose" title="Close (Esc)">×</button></div>
-    <div class="lg-cols">
-      <section>
-        <h3>We buy</h3>
-        <div id="sellBox"></div>
-        <table class="prices" id="priceTable"></table>
-      </section>
-      <section>
-        <h3>We sell</h3>
-        <div id="buyList"></div>
-        <p class="lg-note" id="buyNote"></p>
-      </section>
+    <div class="lg-head">
+      <div class="lg-title"><small>Hollow Peak Mining &amp; Assay Co. · Claim No. 3</small><b>The Assay Office</b></div>
+      <div class="lg-purse" id="lgPurse"><small>Your purse</small><b id="storeMoney">$0</b><span id="storeDebt" class="hidden"></span></div>
+      <button class="x" id="storeClose" title="Leave the counter (Esc)">×</button>
     </div>
-    <div class="lg-cols lg-low">
-      <section><h3>Work in the yard</h3><div id="jobBox"></div></section>
-      <section><h3>Credit</h3><div id="loanBox"></div>
-      </section>
+    <div class="lg-tabs" id="lgTabs">
+      <button data-page="trade" class="on">Buy &amp; sell</button><button data-page="work">Yard work</button><button data-page="credit">Credit</button>
     </div>
-    <div class="lg-foot"><span>Purse: <b id="storeMoney">$0</b></span><span class="sig">— J. Marsh, assayer</span></div>
+    <div class="lg-body">
+      <div class="lg-page" data-page="trade">
+        <div class="lg-cols">
+          <section>
+            <h3>We buy <span>ore by the piece</span></h3>
+            <div id="sellBox"></div>
+            <h4>Today's prices</h4>
+            <div class="prices" id="priceTable"></div>
+          </section>
+          <section>
+            <h3>We sell <span id="pocketLine">click a card to buy</span></h3>
+            <div id="buyList" class="buygrid"></div>
+          </section>
+        </div>
+      </div>
+      <div class="lg-page hidden" data-page="work"><h3>Work in the yard <span>carpentry for the office, paid by the job</span></h3><div id="jobBox" class="notices"></div></div>
+      <div class="lg-page hidden" data-page="credit"><h3>Credit <span>the office lends against your claim</span></h3><div id="loanBox" class="notices"></div></div>
+    </div>
+    <div class="lg-foot"><p class="lg-note" id="buyNote"></p><span class="sig">— J. Marsh, assayer</span></div>
   </div>
 </div>
 
@@ -90,7 +100,7 @@
 <div id="menu" class="hidden">
   <div class="card">
     <h2>Paused</h2>
-    <div class="tabs"><button data-tab="main" class="on">Mine</button><button data-tab="crew">Crew</button><button data-tab="set">Settings</button><button data-tab="keys">Controls</button></div>
+    <div class="tabs"><button data-tab="main" class="on">Mine</button><button data-tab="crew">Crew</button><button data-tab="snd">Sound</button><button data-tab="pic">Picture</button><button data-tab="keys">Controls</button><button data-tab="book">Notebook</button></div>
     <div class="tab hidden" data-tab="crew">
       <div id="crewOff">
         <label class="row"><span>Your name <small>(on your hat tag)</small></span><input id="cName" maxlength="16" spellcheck="false"></label>
@@ -111,26 +121,46 @@
       <button class="pbtn warn" id="mNew">Start the mine over…</button>
       <a class="pbtn" href="../desert/index.html">To the desert test range</a>
     </div>
-    <div class="tab hidden" data-tab="set">
-      <label class="row"><span>Foreman's notes <small>(the hints)</small></span><input type="checkbox" id="sHints"><i class="sw"></i></label>
-      <div class="row"><span>Notes already read</span><button class="pbtn small" id="sHintsReset">Show them all again</button></div>
-      <label class="row"><span>Volume</span><input type="range" id="sVol" min="0" max="1" step="0.05"></label>
-      <label class="row"><span>Mouse speed</span><input type="range" id="sSens" min="0.3" max="2.5" step="0.05"></label>
-      <label class="row"><span>Field of view</span><input type="range" id="sFov" min="60" max="95" step="1"></label>
-      <label class="row"><span>Shadows</span><input type="checkbox" id="sShadows"><i class="sw"></i></label>
+    <div class="tab hidden" data-tab="snd">
+      <label class="row"><span>Master volume</span><span class="rng"><input type="range" id="sVol" min="0" max="1" step="0.05"><output id="oVol"></output></span></label>
+      <label class="row"><span>Blasts and the rock</span><span class="rng"><input type="range" id="sBlast" min="0" max="1" step="0.05"><output id="oBlast"></output></span></label>
+      <label class="row"><span>Tools, wire and footsteps</span><span class="rng"><input type="range" id="sFx" min="0" max="1" step="0.05"><output id="oFx"></output></span></label>
+      <label class="row"><span>The mine around you <small>(draught, drips)</small></span><span class="rng"><input type="range" id="sAmb" min="0" max="1" step="0.05"><output id="oAmb"></output></span></label>
+      <label class="row"><span>Guitar music</span><span class="rng"><input type="range" id="sMusic" min="0" max="1" step="0.05"><output id="oMusic"></output></span></label>
+      <div class="row"><span>Music plays</span><div class="seg" data-key="music"><button data-v="off">Never</button><button data-v="some">Now and then</button><button data-v="always">Always</button></div></div>
+      <label class="row"><span>Ringing ears <small>(after a close blast)</small></span><input type="checkbox" id="sRing"><i class="sw"></i></label>
+      <p class="fine">Guitar: “Canyon Lullaby” and “Shafts of the Old Mine” by Parlour at Dusk.</p>
+    </div>
+    <div class="tab hidden" data-tab="pic">
+      <div class="row"><span>Quality <small id="qCustom" class="hidden">(your own)</small></span><div class="seg" data-key="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button><button data-v="ultra">Ultra</button></div></div>
+      <div class="row"><span>View distance</span><div class="seg" data-key="view"><button data-v="near">Near</button><button data-v="mid">Middle</button><button data-v="far">Far</button></div></div>
+      <label class="row"><span>Resolution</span><span class="rng"><input type="range" id="sRes" min="0.5" max="1" step="0.05"><output id="oRes"></output></span></label>
+      <div class="row"><span>Shadows</span><div class="seg" data-key="shadowQ"><button data-v="off">Off</button><button data-v="low">Low</button><button data-v="high">High</button><button data-v="ultra">Ultra</button></div></div>
+      <div class="row"><span>Lamps lighting the rock <small>(at once)</small></span><div class="seg" data-key="lamps"><button data-v="3">3</button><button data-v="6">6</button><button data-v="8">8</button></div></div>
+      <div class="row"><span>Dust and sparks</span><div class="seg" data-key="fxq"><button data-v="light">Light</button><button data-v="full">Full</button></div></div>
+      <label class="row"><span>Field of view</span><span class="rng"><input type="range" id="sFov" min="60" max="95" step="1"><output id="oFov"></output></span></label>
+      <div class="row"><span>Screen shake</span><div class="seg" data-key="shake"><button data-v="off">Off</button><button data-v="half">Half</button><button data-v="full">Full</button></div></div>
+      <label class="row"><span>Smooth edges <small>(after a reload)</small></span><input type="checkbox" id="sAA"><i class="sw"></i></label>
     </div>
     <div class="tab hidden" data-tab="keys">
+      <label class="row"><span>Mouse speed</span><span class="rng"><input type="range" id="sSens" min="0.3" max="2.5" step="0.05"><output id="oSens"></output></span></label>
       <table class="keys">
         <tr><td>W A S D</td><td>walk · <b>Shift</b> run · <b>Space</b> jump</td></tr>
         <tr><td>1 2 3</td><td>the three item slots</td></tr>
         <tr><td>4</td><td>empty hands (carry ore, push the cart)</td></tr>
-        <tr><td>Click</td><td>use what you hold: set a charge, set down a plunger box or splitter, hang a lantern, swing the pick, throw a rock, clip the wire on</td></tr>
+        <tr><td>Click</td><td>use what you hold: set a charge, set down a plunger box or splitter, hang a lantern, scoop ore into the bucket, throw a rock, clip the wire on</td></tr>
+        <tr><td>Hold click</td><td>on a yard job: raise the hammer, let go to strike (tap first to set a nail)</td></tr>
         <tr><td>Right-click</td><td>while laying wire: drop the loose end here</td></tr>
-        <tr><td>E</td><td>use what you look at: fire a plunger box, take dynamite, the office, the cart, the rack, carry ore, reel in a wire</td></tr>
+        <tr><td>R</td><td>on a plunger box: turn its timing dial (together, ripple ¼ s, ripple ½ s) · also right-click</td></tr>
+        <tr><td>E</td><td>use what you look at: fire a plunger box, the bench, the office, the cart, the rack, carry ore (or scoop it with the bucket), tip the bucket into the cart, reel in a wire</td></tr>
         <tr><td>Q</td><td>pick up a placed thing (charge, plunger box, splitter, lantern)</td></tr>
-        <tr><td>G</td><td>put down what you hold</td></tr>
+        <tr><td>G</td><td>put down what you hold (a full bucket is tipped out first)</td></tr>
         <tr><td>Esc</td><td>this card</td></tr>
       </table>
+    </div>
+    <div class="tab hidden" data-tab="book">
+      <p class="fine">The foreman's notebook. Everything Hale would tell you, to read when you like.</p>
+      <div id="notebook" class="notebook"></div>
     </div>
     <div class="confirm hidden" id="mConfirm"><p>Start the mine over? The tunnels fill in again and the purse goes back to the start.</p><button class="pbtn warn" id="mConfirmYes">Yes, start over</button><button class="pbtn" id="mConfirmNo">No</button></div>
   </div>
@@ -151,6 +181,12 @@
   </div>
 </div>
 <div id="cine" class="hidden"><i></i><i></i></div>
+<!-- the opening film: words like a silent film's, under the picture; black between the shots -->
+<div id="filmBlack"></div>
+<div id="film" class="hidden">
+  <div id="filmCap"></div>
+  <button id="filmSkip" type="button"><kbd>Space</kbd> skip the film</button>
+</div>
 
 <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>

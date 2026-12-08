@@ -30,9 +30,22 @@ export const ORES = [
   { id: 10, name: 'Ammonite fossil', model: 'find_ammonite', price: 120, find: true },
   { id: 11, name: 'Trilobite fossil', model: 'find_trilobite', price: 180, find: true },
   { id: 12, name: "A miner's pocket watch", model: 'find_watch', price: 90, find: true },
-  { id: 13, name: 'An old rusted pick', model: 'find_pick', price: 40, find: true },
+  { id: 13, name: "An old miner's candlestick", model: 'find_candle', price: 40, find: true, vein: [0.3, 0.27, 0.24], make: candlestick },
   { id: 14, name: 'A pouch of old coins', model: 'find_pouch', price: 200, find: true },
 ];
+// a "sticking tommy": the iron candlestick the old miners drove into a crack in the rock (built here, no file)
+function candlestick() {
+  const iron = new THREE.MeshStandardMaterial({ color: 0x3d342c, roughness: 0.75, metalness: 0.6 });
+  const wax = new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.9 });
+  const g = new THREE.Group();
+  const spike = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.12, 6).rotateZ(Math.PI / 2), iron); spike.position.x = -0.07; g.add(spike);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.07, 6).rotateZ(Math.PI / 2), iron); bar.position.x = 0.02; g.add(bar);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.004, 6, 12), iron); ring.position.set(0.06, 0.012, 0); ring.rotation.x = Math.PI / 2; g.add(ring);
+  const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.035, 8), wax); candle.position.set(0.06, 0.028, 0); g.add(candle);
+  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.0035, 5, 10, Math.PI * 1.3), iron); hook.position.set(0.025, -0.012, 0); g.add(hook);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
 
 // small seeded noise for the generator
 function hash2(x, y, s) { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -50,42 +63,77 @@ float rHash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x
 float rNoise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(rHash(i), rHash(i + vec3(1,0,0)), f.x), mix(rHash(i + vec3(0,1,0)), rHash(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(rHash(i + vec3(0,0,1)), rHash(i + vec3(1,0,1)), f.x), mix(rHash(i + vec3(0,1,1)), rHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+// The rock's colour: grey-brown strata, a little rust here and there, fine grain and dark hairline cracks. Kept
+// close in tone (the old one had big orange and pale blotches that the cap lamp blew out to white).
 vec3 rockColour(vec3 w){
-  float st = rNoise(vec3(w.x * 0.35, w.y * 2.6, w.z * 0.35));
-  float big = rNoise(w * 0.6), fine = rNoise(w * 5.0);
-  vec3 c = mix(vec3(0.30, 0.27, 0.24), vec3(0.50, 0.45, 0.38), st);
-  c = mix(c, vec3(0.42, 0.33, 0.24), smoothstep(0.55, 0.85, big) * 0.55);
-  return c * (0.82 + 0.3 * fine);
-}`;
+  float st = rNoise(vec3(w.x * 0.35, w.y * 2.2, w.z * 0.35));
+  float big = rNoise(w * 0.45), mid = rNoise(w * 1.8), fine = rNoise(w * 6.0);
+  vec3 c = mix(vec3(0.25, 0.235, 0.22), vec3(0.37, 0.345, 0.315), st);
+  c = mix(c, vec3(0.33, 0.28, 0.235), smoothstep(0.62, 0.9, big) * 0.35);
+  float crack = smoothstep(0.04, 0.0, abs(rNoise(w * vec3(1.1, 2.4, 1.1) + 7.0) - 0.5)) * smoothstep(0.3, 0.6, mid);
+  c *= 1.0 - crack * 0.5;
+  return c * (0.86 + 0.16 * fine + 0.08 * mid);
+}
+// small-scale relief for the lighting only (no geometry): two octaves of grain
+float rBump(vec3 w){ return rNoise(w * 4.5) * 0.6 + rNoise(w * 12.0) * 0.3; }`;
+
+// how each kind of rock surface is pushed about (world position in, offset out): crags in the walls, a gentle
+// floor, a lumpy ceiling. Used for the vertices and, by finite differences, for their normals.
+const DISP = {
+  wall: `vec3 rDisp(vec3 w){ vec2 o = (vec2(rNoise(w * 1.25), rNoise(w * 1.25 + vec3(17.1, 3.2, 9.4))) - 0.5) * 0.36
+                 + (vec2(rNoise(w * 3.0 + 5.0), rNoise(w * 3.0 + 11.0)) - 0.5) * 0.05; return vec3(o.x, 0.0, o.y); }`,
+  floor: 'vec3 rDisp(vec3 w){ return vec3(0.0, (rNoise(w * 1.7) - 0.5) * 0.07 + (rNoise(w * 6.0) - 0.5) * 0.015, 0.0); }',
+  ceil: 'vec3 rDisp(vec3 w){ return vec3(0.0, -(rNoise(w * 0.9) * 0.32 + rNoise(w * 3.3) * 0.08), 0.0); }',
+};
 
 // mode: 'wall' (instanced, crags in x/z, veins per instance), 'floor' or 'ceil'
 export function rockMaterial(mode) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0.0, flatShading: true });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
-    const inst = mode === 'wall';
+    const inst = mode === 'wall', IM = inst ? 'instanceMatrix * ' : '';
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vRW;\n${inst ? 'attribute vec4 aVein; varying vec4 vVein;' : ''}\n${ROCK_NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vRW;\n${inst ? 'attribute vec4 aVein; varying vec4 vVein;' : ''}\n${ROCK_NOISE}\n${DISP[mode]}`)
+      // smooth normals that follow the crags: displace two nearby points along the face and take the cross product
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+  {
+    vec3 w0 = (modelMatrix * ${IM}vec4(position, 1.0)).xyz;
+    vec3 nT = normalize(abs(objectNormal.y) > 0.9 ? cross(objectNormal, vec3(1.0, 0.0, 0.0)) : cross(objectNormal, vec3(0.0, 1.0, 0.0)));
+    vec3 nB = cross(objectNormal, nT);
+    vec3 q0 = w0 + rDisp(w0), q1 = w0 + nT * 0.06 + rDisp(w0 + nT * 0.06), q2 = w0 + nB * 0.06 + rDisp(w0 + nB * 0.06);
+    vec3 nn = normalize(cross(q1 - q0, q2 - q0));
+    objectNormal = dot(nn, objectNormal) < 0.0 ? -nn : nn;
+  }`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  vec3 wq = (modelMatrix * ${inst ? 'instanceMatrix * ' : ''}vec4(transformed, 1.0)).xyz;
-  ${mode === 'wall' ? `transformed.xz += (vec2(rNoise(wq * 1.25), rNoise(wq * 1.25 + vec3(17.1, 3.2, 9.4))) - 0.5) * 0.42
-                 + (vec2(rNoise(wq * 3.6 + 5.0), rNoise(wq * 3.6 + 11.0)) - 0.5) * 0.12;`
-        : mode === 'floor' ? 'transformed.y += (rNoise(wq * 1.7) - 0.5) * 0.07 + (rNoise(wq * 6.0) - 0.5) * 0.02;'
-        : 'transformed.y -= rNoise(wq * 0.9) * 0.32 + rNoise(wq * 3.3) * 0.1;'}
-  vRW = (modelMatrix * ${inst ? 'instanceMatrix * ' : ''}vec4(transformed, 1.0)).xyz;
+  vec3 wq = (modelMatrix * ${IM}vec4(transformed, 1.0)).xyz;
+  transformed += rDisp(wq);
+  vRW = (modelMatrix * ${IM}vec4(transformed, 1.0)).xyz;
   ${inst ? 'vVein = aVein;' : ''}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vRW;\n${inst ? 'varying vec4 vVein;' : ''}\n${ROCK_NOISE}\nfloat gSpeck = 0.0; float gMetal = 0.0;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-  diffuseColor.rgb = rockColour(vRW)${mode === 'floor' ? ' * vec3(0.92, 0.88, 0.82)' : ''};
+  diffuseColor.rgb = rockColour(vRW)${mode === 'floor' ? ' * vec3(0.9, 0.86, 0.8)' : ''};
+  // dust settles low on the walls and on the floor: a little paler and flatter near the ground
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.33, 0.29), ${mode === 'floor' ? '0.25' : 'smoothstep(0.45, 0.0, vRW.y) * 0.3'});
   ${inst ? `if (vVein.r + vVein.g + vVein.b > 0.001) {
-    float sp = smoothstep(0.66, 0.8, rNoise(vRW * 7.0 + 3.0)) + smoothstep(0.72, 0.9, rNoise(vec3(vRW.x * 1.4 + vRW.z * 1.4, vRW.y * 9.0, 2.0))) * 0.8;
-    gSpeck = clamp(sp, 0.0, 1.0); gMetal = vVein.a;
-    diffuseColor.rgb = mix(diffuseColor.rgb, vVein.rgb, gSpeck);
+    // a vein: thin streaks along the strata and small glinting specks, set in slightly darker host rock
+    float streak = smoothstep(0.80, 0.93, rNoise(vec3(vRW.x * 1.3 + vRW.z * 1.3, vRW.y * 7.0, 2.0)));
+    float specks = smoothstep(0.76, 0.86, rNoise(vRW * 11.0 + 3.0));
+    gSpeck = clamp(streak * 0.9 + specks, 0.0, 1.0); gMetal = vVein.a;
+    diffuseColor.rgb *= 0.88;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vVein.rgb * 0.9, gSpeck * 0.85);
   }` : ''}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.32, gSpeck * gMetal);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = gSpeck * gMetal;');
+      // the grain: tilt the normal by the gradient of a fine noise (lighting only)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    float e = 0.015, b0 = rBump(vRW);
+    vec3 g = vec3(rBump(vRW + vec3(e, 0.0, 0.0)) - b0, rBump(vRW + vec3(0.0, e, 0.0)) - b0, rBump(vRW + vec3(0.0, 0.0, e)) - b0) / e;
+    vec3 gv = mat3(viewMatrix) * g;
+    normal = normalize(normal - 0.07 * (gv - dot(gv, normal) * normal));
+  }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.35, gSpeck * gMetal);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = gSpeck * gMetal * 0.85;');
   };
-  m.customProgramCacheKey = () => 'mineRock_' + mode;
+  m.customProgramCacheKey = () => 'mineRock2_' + mode;
   return m;
 }
 
