@@ -275,12 +275,13 @@ export class MineSound {
       this.bedT = 0.25;
       if ((this.gustT -= 0.25) <= 0) { this.gustT = 3 + Math.random() * 5; this.gust = 0.25 + Math.random() * 0.75; }
       // the yard: a breeze that rises and falls in gusts
-      this.windG.gain.setTargetAtTime(0.022 * this.gust * (1 - f) * A, now, 1.4);
-      // inside: the draught breathes, slow and uneven
+      // (v2.7.1: no wind outside any more, the yard is still)
+      this.windG.gain.setTargetAtTime(0, now, 0.5);
+      // inside: the draught breathes, slow and uneven (kept faint)
       const breath = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.t * 0.55) * Math.sin(this.t * 0.21 + 1.3));
-      this.drG.gain.setTargetAtTime(0.011 * breath * f * A, now, 1.2);
+      this.drG.gain.setTargetAtTime(0.004 * breath * f * A, now, 1.2);
       this.drF.frequency.setTargetAtTime(180 + 70 * breath, now, 1.5);
-      this.roomG.gain.setTargetAtTime(0.022 * f * A, now, 0.6);
+      this.roomG.gain.setTargetAtTime(0.009 * f * A, now, 0.6);
     }
     if (f > 0.5 && A > 0.01) {
       // water drips, now and then, with the tunnel tail

@@ -125,7 +125,11 @@ export class Wires {
     const dashes = [];
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i], L = a.distanceTo(b);
-      for (let s = 0; s < L; s += 0.2) dashes.push([a.clone().lerp(b, s / L), a.clone().lerp(b, Math.min(1, (s + 0.12) / L))]);
+      for (let s = 0; s < L; s += 0.2) {
+        const d = [a.clone().lerp(b, s / L), a.clone().lerp(b, Math.min(1, (s + 0.12) / L))];
+        for (const p of d) { const f = this.floorY(p.x, p.z); if (p.y < f + 0.3) p.y = Math.max(p.y, f + R * 1.4 + 0.012); }
+        dashes.push(d);
+      }
     }
     const pos = [], idx = [];
     for (const [a, b] of dashes) {
@@ -194,10 +198,28 @@ export class Wires {
   // ---- wires ----
   draw(w) {
     if (w.mesh) { w.mesh.geometry.dispose(); this.scene.remove(w.mesh); }
-    w.mesh = new THREE.Mesh(tube(w.pts), this.mat);
+    w.mesh = new THREE.Mesh(tube(this.hug(w.pts)), this.mat);
     w.mesh.castShadow = false; w.mesh.receiveShadow = true;
     w.mesh.userData.wire = w;
     this.scene.add(w.mesh);
+  }
+  // the drawn wire lies ON the floor: the laid points are ~0.35 m apart, and a straight piece between them cut
+  // through every bump of the rock, so it is resampled every 10 cm and each sample kept just above the floor
+  hug(pts) {
+    if (pts.length < 2) return pts;
+    const out = [pts[0]], lift = R + 0.012;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], L = a.distanceTo(b), n = Math.max(1, Math.ceil(L / 0.1));
+      for (let k = 1; k <= n; k++) {
+        const p = a.clone().lerp(b, k / n);
+        const end = (i === 1 && k === 0) || (i === pts.length - 1 && k === n);
+        // only where the wire is near the floor (not the climb up to a box or charge in the wall)
+        const f = this.floorY(p.x, p.z);
+        if (!end && p.y < f + 0.3) p.y = Math.max(p.y, f + lift);
+        out.push(p);
+      }
+    }
+    return out;
   }
   length(w) { return pathLength(w.pts); }
 
@@ -241,7 +263,7 @@ export class Wires {
       const t = i / 8;
       const p = new THREE.Vector3().lerpVectors(a, hand, t);
       p.y -= Math.sin(t * Math.PI) * 0.18 * Math.min(1, a.distanceTo(hand));
-      if (i > 0 && i < 8) p.y = Math.max(p.y, this.floorY(p.x, p.z) + 0.01);
+      if (i > 0 && i < 8) p.y = Math.max(p.y, this.floorY(p.x, p.z) + R + 0.012);
       pts.push(p);
     }
     this.tail.geometry.dispose();
