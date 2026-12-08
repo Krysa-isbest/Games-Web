@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { G, P, rand, pick, clamp, mulberry32, saveProfile, isHost, isGuest, isOnline } from './state.js';
 import { spawnShip, despawnShip, SHIP_TYPES } from './ship.js';
-import { ISLANDS } from './islands.js';
+import { ISLANDS, groundHeight } from './islands.js';
 import { populateShip, spawnShark, spawnSharksNear, spawnCrate, clearSharks, rollLoot, updateStorage, destroyItem } from './entities.js';
 import { Player } from './player.js';
 import { makeAI, DIFF, Bot, spawnCrew } from './ai.js';
@@ -21,7 +21,7 @@ export function openSpot(cx = 0, cz = 0, spread = 60, clear = 35) {
   for (let i = 0; i < 60; i++) {
     x = cx + rand(-spread, spread); z = cz + rand(-spread, spread);
     if (Math.abs(x) > 380 || Math.abs(z) > 380) continue;
-    if (!ISLANDS.some(isl => Math.hypot(isl.x - x, isl.z - z) < isl.r * 1.3 + clear) && !G.ships.some(s => !s.sunk && Math.hypot(s.x - x, s.z - z) < clear + 10)) break;
+    if (!ISLANDS.some(isl => Math.hypot(isl.x - x, isl.z - z) < isl.r * 1.5 + clear) && groundHeight(x, z) < -10 && !G.ships.some(s => !s.sunk && Math.hypot(s.x - x, s.z - z) < clear + 10)) break;
   }
   return { x, z };
 }
@@ -410,7 +410,7 @@ export class Campaign {
       for (let i = 0; i < 8 + crewBonus * 2; i++) { const cr = spawnCrate(new THREE.Vector3(c.x + rand(-25, 25), 0, c.z + rand(-25, 25)), rollLoot(), false); cr.state = 'float'; }
       for (let i = 0; i < 5 + depth; i++) spawnShark(c.x + rand(-40, 40), c.z + rand(-40, 40));
       if (depth >= 3) enemy('tug');
-      G.announce(`⚓ A wreck! Grab ${this.enc.goal} crates (by hand or with the crane). Watch the sharks.`, 'warn');
+      G.announce(`⚓ A wreck! Swim out and grab ${this.enc.goal} crates. Watch the sharks.`, 'warn');
     } else if (node.type === 'storm') {
       this.enc.goal = 100;
       if (depth >= 2) setTimeout(() => this.enc && !this.enc.done && enemy('tug'), 40000);

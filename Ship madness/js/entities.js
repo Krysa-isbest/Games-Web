@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { G, rand, pick, damp, angDiff, isGuest, nextId, bumpId } from './state.js';
 import { waveHeight } from './ocean.js';
 import { groundHeight } from './islands.js';
-import { VS } from './ship.js';
+import { VS, STORAGE } from './ship.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
 
@@ -178,9 +178,9 @@ function lineWall(s, list, side, y, z0, z1, wallX, skip = () => false) {
 // every ship comes with planks in storage and furniture (items: host / solo only)
 export function populateShip(s) {
   const fl = VS, dt = s.deckTop, [b0] = s.bulks;
-  s.storage = { lp: new THREE.Vector3(-1.0, fl, s.zAt(1.9)), planks: s.startPlanks ?? 6 };
+  s.storage = { lp: new THREE.Vector3(STORAGE.x, fl, s.zAt(STORAGE.z)), planks: s.startPlanks ?? 6 };
   const st = new THREE.Group();
-  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 1.8), darkWood); crate.position.y = 0.25; crate.castShadow = true;
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(STORAGE.w, 0.5, STORAGE.l), darkWood); crate.position.y = 0.25; crate.castShadow = true;
   st.add(crate);
   s.storage.stack = [];
   for (let i = 0; i < 12; i++) {
@@ -211,7 +211,10 @@ export function populateShip(s) {
   // the holds, along the hull sides
   const stw = s.stair, sz0 = s.zOf(stw.k0) - 0.4, sz1 = s.zOf(stw.k1) + 0.6;
   s.comps.forEach((c, ci) => {
-    const z0 = s.zOf(c.k0) + 0.5 + (ci === 0 ? 2.5 : 0), z1 = s.zOf(c.k1) - 0.5;      // the plank storage sits at the very stern
+    const z0 = s.zOf(c.k0) + 0.5 + (ci === 0 ? 2.5 : 0);      // the plank storage sits at the very stern
+    // ...and nothing goes where the raked bow is already too narrow low down (it would poke through the hull)
+    let z1 = s.zOf(c.k1) - 0.5;
+    while (z1 > z0 && s.halfAt(0.3 / s.deckTop, (z1 + 0.6) / s.hl) - VS - 0.1 < 1.2) z1 -= 0.2;
     const wx = z => Math.max(0.9, s.halfAt(0.9 / s.deckTop, z / s.hl) - VS - 0.1);
     const eng = s.engineLp, eh = s.engineSize.z / 2 + 0.5, skip = (a, b) => (ci === 0 && b > eng.z - eh && a < eng.z + eh) || (b > sz0 && a < sz1 && stw.wide);
     lineWall(s, HOLDS[ci].L, -1, fl, z0, z1, wx, skip);
@@ -262,8 +265,6 @@ function toWorldState(c, state) {
   c.mesh.parent?.remove(c.mesh); G.scene.add(c.mesh);
   c.ship = null; c.lp = null; c.state = state; c.vy = 0;
 }
-export function hookCrate(c, ship) { toWorldState(c, 'hook'); c.hookShip = ship; c.chute = false; c.mesh.userData.chute.visible = false; }
-export function releaseCrate(c) { c.state = 'fall'; c.vy = 0; c.hookShip = null; }
 // guests: put a crate where the host says it is
 // (the mesh glides there in updateCrates)
 export function placeCrate(c, state, ship, p) {
@@ -332,10 +333,6 @@ export function updateCrates(dt) {
       if (!c.ship || c.ship.sunk) { toWorldState(c, 'float'); continue; }
       const [i, j, k] = c.ship.cellOf(c.lp.x, c.lp.y - 0.5, c.lp.z);
       if (!c.ship.get(i, j, k)) { toWorldState(c, 'fall'); continue; }
-    } else if (c.state === 'hook') {
-      if (!c.hookShip || c.hookShip.sunk) { releaseCrate(c); continue; }
-      c.hookShip.hookWorld(c.wp); c.wp.y -= 0.6;
-      c.mesh.rotation.y += dt * 0.4;
     }
     c.mesh.position.copy(c.state === 'deck' ? c.lp : c.wp);
     if (c.wp && c.wp.y < -60) removeCrate(c);

@@ -1,22 +1,23 @@
 // The local player: first-person movement that rides on moving ships (positions are kept in the ship's
-// own space while aboard), swimming, ladders, the helm, the crane, deck guns, tools (bucket, hammer, wrench),
+// own space while aboard), swimming, ladders, the helm, deck guns, tools (bucket, hammer, wrench),
 // carrying planks and furniture, and putting out fires. Online, guests ask the host (act) for anything that
 // changes the world.
 import * as THREE from 'three';
 import { G, P, clamp, S, rand, lerp, damp, isGuest, isOnline } from './state.js';
 import { waveHeight } from './ocean.js';
-import { groundHeight } from './islands.js';
+import { groundHeight, terrainHeight } from './islands.js';
 import { VS, T, PLANK_FIX, FURN_K, THROTTLE_NAME } from './ship.js';
 import { IN } from './input.js';
 import { down, hit, kn, BINDS } from './keys.js';
 import { Gunner, makeInventory, WEAPONS, fireCannon, arcPoints, PRIMARIES, gunState, gunStats, PSPEC } from './weapons.js';
 import { cannonOf } from './cannons.js';
-import { holdItem, dropItem, destroyItem, makeItem, itemWorld, crateWorld, removeCrate, hookCrate, releaseCrate, updateStorage, LOOT, raySphere, HEAVY } from './entities.js';
+import { holdItem, dropItem, destroyItem, makeItem, itemWorld, crateWorld, removeCrate, updateStorage, LOOT, raySphere, HEAVY } from './entities.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
 import { showRepair, showLeaks } from './repairfx.js';
 
 const HALF = 0.3, STAND_H = 1.7, CROUCH_H = 1.15, STAND_EYE = 1.6, CROUCH_EYE = 1.05;
+const CLIFF = 1.25;          // ground steeper than this (rise per metre) can't be walked up
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), vT = new THREE.Vector3(), vO = new THREE.Vector3();
 const act = (...a) => G.netAct(...a);
 const arr = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100];
@@ -129,10 +130,6 @@ export class Player {
       if (isGuest()) act('helm', s.id, false);
       else { if (s.driver === this) s.driver = null; s.rudderIn = 0; }
     }
-    if (this.mode === 'crane') {
-      if (isGuest()) act('crane', s.id, false);
-      if (s.crane.user === this) s.crane.user = null;
-    }
     if (this.mode === 'cannon') {
       const { ship, c } = s;
       if (isGuest()) act('cannon', ship.id, ship.cannons.indexOf(c), false);
@@ -182,7 +179,6 @@ export class Player {
       this.yaw -= IN.mdx * sens; this.pitch = clamp(this.pitch - IN.mdy * sens * (S.invertY ? -1 : 1), -1.5, 1.5);
     }
     if (this.mode === 'wheel') this.updateWheel(dt);
-    else if (this.mode === 'crane') this.updateCrane(dt, sens);
     else if (this.mode === 'cannon') this.updateCannon(dt);
     else if (this.mode === 'ladder') this.updateLadder(dt);
     else this.updateWalk(dt);
@@ -405,12 +401,36 @@ export class Player {
     for (const ax of ['x', 'z', 'y']) {
       const d = this.vel[ax] * dt;
       if (!d) continue;
+      if (ax !== 'y' && !this.stepWorld(ax, d)) { this.vel[ax] = 0; continue; }
       p[ax] += d;
       if (this.hitsOtherShip(p, null)) { p[ax] -= d; if (ax === 'y' && d < 0) this.onGround = true; this.vel[ax] = 0; }
     }
-    const g = groundHeight(p.x, p.z);
-    if (p.y < g + 0.05) { if (p.y < g) p.y = g; if (this.vel.y < 0) this.vel.y = 0; this.onGround = true; }
+    const g = groundHeight(p.x, p.z, p.y + 0.6);
+    if (p.y < g + 0.05) {
+      if (p.y < g) p.y = g;
+      if (this.vel.y < 0) this.vel.y = 0;
+      this.onGround = true;
+      // on a slope too steep to stand on (a cliff face you jumped onto) you slide off
+      const e = 0.4, gx = terrainHeight(p.x + e, p.z) - terrainHeight(p.x - e, p.z), gz = terrainHeight(p.x, p.z + e) - terrainHeight(p.x, p.z - e);
+      const sl = Math.hypot(gx, gz) / (2 * e);
+      if (sl > CLIFF && g - terrainHeight(p.x, p.z) < 0.05) { this.vel.x -= gx / (sl * 2 * e) * 14 * dt; this.vel.z -= gz / (sl * 2 * e) * 14 * dt; this.onGround = false; }
+    }
     this.onGroundPrev = this.onGround;
+  }
+  // can we move d along ax on land? Cliffs and the sides of buildings stop you; a low step (a jetty, a rock) you walk up.
+  // From the water you climb out onto anything up to ~1.9 m above the sea (dive with C to swim under the jetty).
+  stepWorld(ax, d) {
+    const p = this.pos, nx = ax === 'x' ? p.x + d : p.x, nz = ax === 'z' ? p.z + d : p.z;
+    if (this.swimming && p.y > waveHeight(p.x, p.z) - 1.8) {
+      const sea = waveHeight(p.x, p.z), top1 = groundHeight(nx, nz, sea + 1.2), top0 = groundHeight(p.x, p.z, sea + 1.2);
+      if (top1 - top0 > 0.3 && top1 > sea - 0.3 && top1 - sea < 1.9 && top1 - terrainHeight(nx, nz) > 0.2) { p.y = top1; this.vel.y = 0; return true; }
+    }
+    const g1 = groundHeight(nx, nz, p.y + 0.6);
+    if (g1 <= p.y + 0.05) return true;                   // nothing above our feet there
+    const t0 = terrainHeight(p.x, p.z), t1 = terrainHeight(nx, nz);
+    if (t1 > p.y + 0.05 && (t1 - t0) / Math.abs(d) > CLIFF) return false;   // a cliff
+    if (g1 - Math.max(t1, p.y) > 0.05 && g1 - p.y > 0.45) return false;        // a wall, a hut, a tree trunk, a big rock
+    return true;
   }
 
   // ---------- ladders ----------
@@ -471,10 +491,6 @@ export class Player {
     if (isGuest()) return s.driverId && s.driverId !== this.id;
     return s.driver && s.driver.alive && s.driver !== this;
   }
-  craneTaken(s) {
-    if (isGuest()) return s.craneUserId && s.craneUserId !== this.id;
-    return s.crane.user && s.crane.user.alive !== false && s.crane.user !== this;
-  }
   interactables() {
     const out = [];
     const s = this.frame;
@@ -484,12 +500,11 @@ export class Player {
       // (your own crew gunner steps aside for you)
       s.cannons.forEach((c, ci) => { if (!c.user || c.user === this || (c.user.crew && c.user.team === this.team)) out.push({ kind: 'cannon', ship: s, c, ci, p: W(c.lp, 0.7), label: `Man the ${cannonOf(c).name.toLowerCase()}` }); });
       if (s.storage) out.push({ kind: 'storage', ship: s, p: W(s.storage.lp, 0.5), label: this.holding?.kind === 'plank' ? 'Put the plank back' : `Take a plank (${s.storage.planks} left)` });
-      if (!this.craneTaken(s)) out.push({ kind: 'crane', ship: s, p: W(s.crane.base, s.crane.pedH + 0.4), label: 'Operate the crane' });
       if (s.engineHp < 100) out.push({ kind: 'engine', ship: s, p: W(s.engineC, s.engineSize.y / 2 + 0.2), label: `Engine core ${pct(s.engineHp)}${s.engineFactor() <= 0 ? ' · WRECKED' : ''}: fix it with the wrench (${kn('slot7')})` });
       for (const L of s.ladders) if (this.pos.y > s.deckTop - 0.3) out.push({ kind: 'ladder', ship: s, L, p: W(new THREE.Vector3(L.x - L.side * 0.15, L.top, L.z), 0.6), label: 'Climb down the ladder' });
     }
     for (const it of G.items) if (!it.holder) out.push({ kind: 'item', it, p: itemWorld(it, new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), label: `Pick up the ${it.def.name.toLowerCase()}${it.def.fix ? ' (patches holes)' : ''}` });
-    for (const c of G.crates) if (c.state !== 'fall' && c.state !== 'hook') out.push({ kind: 'crate', c, p: crateWorld(c, new THREE.Vector3()), label: 'Open the supply crate' + (c.loot === 'nuke' ? ' ☢️' : c.loot === 'airstrike' ? ' ✈️' : '') });
+    for (const c of G.crates) if (c.state !== 'fall') out.push({ kind: 'crate', c, p: crateWorld(c, new THREE.Vector3()), label: 'Open the supply crate' + (c.loot === 'nuke' ? ' ☢️' : c.loot === 'airstrike' ? ' ✈️' : '') });
     for (const e of G.game?.interactables?.(this) || []) out.push(e);
     return out;
   }
@@ -530,12 +545,6 @@ export class Player {
     this.pos.copy(s.driverLp); this.vel.set(0, 0, 0); this.yaw = Math.PI; this.pitch = -0.1;
     G.toast?.(`Helm: ${kn('forward')}/${kn('back')} throttle (tap or hold) · ${kn('left')}/${kn('right')} rudder · ${kn('anchor')} anchor · ${kn('view')} camera · ${kn('use')} let go`);
   }
-  enterCrane(s) {
-    if (this.holding) this.drop();
-    this.mode = 'crane'; this.station = s; s.crane.user = this;
-    this.pos.copy(this.freeSpot(s, s.crane.stand)); this.vel.set(0, 0, 0);
-    G.toast?.(`Crane: mouse / ${kn('left')}/${kn('right')} turn · ${kn('forward')}/${kn('back')} boom · ${kn('craneDown')}/${kn('craneUp')} or wheel: hook · ${kn('grab')} grab · ${kn('use')} step away`);
-  }
   async interact(o) {
     if (o.use) return o.use(this);
     const guest = isGuest();
@@ -544,9 +553,6 @@ export class Player {
       if (o.kind === 'wheel') {
         if (guest) { if (await act('helm', o.ship.id, true)) this.enterHelm(o.ship); else G.toast?.('Someone else is at the helm.'); }
         else this.enterHelm(o.ship);
-      } else if (o.kind === 'crane') {
-        if (guest) { if (await act('crane', o.ship.id, true)) this.enterCrane(o.ship); else G.toast?.('Someone else is on the crane.'); }
-        else this.enterCrane(o.ship);
       } else if (o.kind === 'cannon') {
         if (guest && !(await act('cannon', o.ship.id, o.ci, true))) return G.toast?.('Someone is using that gun.');
         if (this.holding) this.drop();
@@ -777,35 +783,6 @@ export class Player {
     this.prompt = `${braking ? '🛑 BRAKING' : THROTTLE_NAME(s.throttle)}${eng}${anch}${s.aground > 0 ? ' · ⚠️ AGROUND: go astern!' : ''}  ·  ${kn('forward')}/${kn('back')} throttle (tap or hold)  ·  ${kn('left')}/${kn('right')} rudder  ·  ${kn('jump')} brake  ·  ${kn('anchor')} anchor  ·  ${kn('view')} camera  ·  ${kn('use')} let go`;
     if (hit('use')) this.leaveStation();
   }
-  async updateCrane(dt, sens) {
-    const s = this.station, cr = s.crane;
-    this.swimming = this.inSea = this.underwater = false; this.underKind = null;
-    cr.yaw -= IN.mdx * sens * 0.6;
-    if (down('left')) cr.yaw += dt * 1.0;
-    if (down('right')) cr.yaw -= dt * 1.0;
-    const lim = s.craneLimits();
-    if (down('forward')) cr.reach = Math.min(lim.rMax, cr.reach + dt * 2.2);
-    if (down('back')) cr.reach = Math.max(lim.rMin, cr.reach - dt * 2.2);
-    if (down('craneDown')) cr.drop += dt * 3;
-    if (down('craneUp')) cr.drop -= dt * 3;
-    if (IN.wheel) cr.drop += Math.sign(IN.wheel) * 0.5;
-    cr.drop = clamp(cr.drop, 0.6, lim.dMax);
-    if ((down('left') || down('right') || down('forward') || down('back') || down('craneDown') || down('craneUp') || Math.abs(IN.mdx) > 2) && Math.random() < dt * 8) sfx.crane();
-    const hook = s.hookWorld(v1);
-    let near = null;
-    for (const c of G.crates) {
-      if (c.state === 'fall' || c.state === 'hook') continue;
-      if (crateWorld(c, v2).distanceTo(hook) < 1.9) { near = c; break; }
-    }
-    const holding = isGuest() ? G.crates.some(c => c.state === 'hook' && c.wp.distanceTo(hook) < 2.2) : !!cr.held;
-    this.prompt = `🏗️ Crane · mouse or ${kn('left')}/${kn('right')} turn · ${kn('forward')}/${kn('back')} boom out / in · ${kn('craneDown')} lower · ${kn('craneUp')} raise · ${kn('grab')} ${holding ? 'RELEASE' : near ? 'GRAB IT' : 'grab'} · ${kn('use')} step away`;
-    if (hit('crane') || (hit('use') && BINDS.use !== BINDS.craneUp)) return this.leaveStation();
-    if (hit('grab')) {
-      if (isGuest()) { const r = await act('grab', s.id); if (r) sfx[r === 'grabbed' ? 'pickup' : 'wood'](); }
-      else if (cr.held) { releaseCrate(cr.held); cr.held = null; sfx.wood(); }
-      else if (near) { hookCrate(near, s); cr.held = near; sfx.pickup(); }
-    }
-  }
   // the gun: you look down the barrel; the mouse moves the gun itself. RMB zooms.
   updateCannon(dt) {
     const { ship: s, c } = this.station;
@@ -849,13 +826,7 @@ export class Player {
   updateCamera(cam) {
     const shake = G.shake || 0;
     let fov = S.fov;
-    if (this.mode === 'crane') {
-      // over the operator's shoulder: behind and above the crane house, watching the hook
-      const s = this.station, cr = s.crane, hook = s.hookWorld(v3);
-      const lp = v2.set(cr.base.x - Math.sin(cr.yaw) * 3.4, cr.base.y + cr.pedH + 3.2 + cr.boomL * 0.35, cr.base.z - Math.cos(cr.yaw) * 3.4);
-      cam.position.copy(s.toWorld(lp));
-      cam.lookAt(hook.lerp(s.toWorld(s.craneTipLocal(v1)), 0.2));
-    } else if (this.mode === 'cannon' && this.station.c.type === 'mortar' && this.mortarAim) {
+    if (this.mode === 'cannon' && this.station.c.type === 'mortar' && this.mortarAim) {
       // the mortar: a spotter's view from high above and behind the gun, looking down at where the bomb lands.
       // The landing ring sits in the middle of the screen; RMB pulls the view in closer.
       const from = this.mortarFrom, to = this.mortarAim;
@@ -896,7 +867,7 @@ export class Player {
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
     this.scoped = !!(st && st.scoped && this.gun.ads > 0.9);
   }
-  stationShip() { return this.mode === 'wheel' || this.mode === 'crane' ? this.station : this.mode === 'cannon' ? this.station.ship : this.frame; }
+  stationShip() { return this.mode === 'wheel' ? this.station : this.mode === 'cannon' ? this.station.ship : this.frame; }
 }
 
 // ---------- crate loot ----------

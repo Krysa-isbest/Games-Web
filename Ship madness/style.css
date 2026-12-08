@@ -187,6 +187,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .comps small { opacity: 0.6; font-size: 11px; }
 .leak { color: #8fe3ff; } .fire { color: #ffa24a; animation: pulse 0.8s infinite; }
 #minimap { right: 16px; top: 16px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.2); }
+#map-name { right: 17px; top: 186px; width: 190px; text-align: center; font-family: var(--ui); font-size: 12px; font-weight: 700; letter-spacing: 0.4px; color: #f4ecd2; text-shadow: 0 1px 3px #000; pointer-events: none; }
+#bigmap { left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 7; padding: 10px; background: rgba(8, 26, 36, 0.88); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 14px; text-align: center; }
+#bigmap canvas { display: block; width: min(760px, 82vmin); height: min(760px, 82vmin); border-radius: 8px; }
+#bigmap small { display: block; margin-top: 6px; opacity: 0.65; font-size: 12px; }
 #prompt { left: 50%; bottom: 120px; transform: translateX(-50%); background: rgba(8, 26, 36, 0.8); padding: 8px 14px; border-radius: 8px; font-size: 16px; white-space: nowrap; }
 #nuke { left: 50%; top: 70px; transform: translateX(-50%); font-family: var(--head); font-size: 34px; color: #ffe14a; background: rgba(140, 0, 0, 0.75); padding: 8px 20px; border-radius: 10px; animation: pulse 0.5s infinite; text-align: center; }
 #nuke small { display: block; margin-top: 2px; font-family: var(--ui); font-size: 17px; font-weight: 700; letter-spacing: 0.5px; color: #fff3d6; }

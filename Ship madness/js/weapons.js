@@ -9,6 +9,7 @@ import { sfx } from './sfx.js';
 import { IN } from './input.js';
 import { hit } from './keys.js';
 import { CANNONS, cannonOf } from './cannons.js';
+import { buildGun, VM, vmMat, makeArm, setArm, poseRig, SHOULDER_R, SHOULDER_L } from './viewmodels.js';
 
 // att = attachment slots the gun accepts
 export const WEAPONS = {
@@ -42,7 +43,7 @@ export const ATTACH = {
 };
 export const attachFits = (wid, aid) => WEAPONS[wid]?.att?.includes(ATTACH[aid].slot) && !(aid === 'scope4' && !['ak', 'smg', 'lmg'].includes(wid));
 
-const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
 
 // ---------- hitscan ----------
 // targets (players, bots, sharks): hitTest(origin, dir, max) -> {dist, head} | null, hurt(amount, by, kind), center(out)
@@ -80,7 +81,7 @@ export function hitscan(origin, dir, max, ignore = null) {
   const lim = best ? best.dist : max;
   for (let t = 1; t < lim; t += 2) {
     const p = tmp.copy(origin).addScaledVector(dir, t);
-    if (groundHeight(p.x, p.z) > p.y) { best = { kind: 'ground', dist: t, point: p.clone() }; break; }
+    if (groundHeight(p.x, p.z, p.y) > p.y) { best = { kind: 'ground', dist: t, point: p.clone() }; break; }
   }
   return best;
 }
@@ -89,7 +90,8 @@ export function bulletImpact(hit, dmg, vox, by) {
   if (hit.kind === 'ship') {
     if (isGuest()) G.netHit('cell', hit.ship.id, hit.n, vox); else hit.ship.damageCell(hit.n, vox, by);
     const col = new THREE.Color(); hit.ship.mesh.getColorAt(hit.ship.inst[hit.n], col);
-    if (Math.random() < 0.5) FX.debris(hit.point.x, hit.point.y, hit.point.z, col, 0.35);
+    const nm = hit.normal;
+    FX.chips(hit.point.x, hit.point.y, hit.point.z, col, nm?.x ?? 0, nm?.y ?? 1, nm?.z ?? 0, hit.ship.gibKind(hit.n));
     FX.dust(hit.point.x, hit.point.y, hit.point.z, col);
     sfx.wood(hit.point);
   } else if (hit.kind === 'target') {
@@ -106,7 +108,7 @@ export function bulletImpact(hit, dmg, vox, by) {
 
 // ---------- explosions ----------
 // on guests (or with visualOnly) an explosion is only fire and smoke: the host does the damage
-export function explode(pos, { r = 2, power = 6, dmg = 100, owner = null, sound = true, fire = 0.3, fromProj = false, visualOnly = false } = {}) {
+export function explode(pos, { r = 2, power = 6, dmg = 100, owner = null, sound = true, fire = 0.3, fromProj = false, visualOnly = false, surf } = {}) {
   if (!visualOnly && !isGuest()) {
     for (const s of G.ships) if (!s.gone && Math.hypot(s.x - pos.x, s.z - pos.z) < s.hl + r + 2) s.damageSphere(pos, r, power, owner, pos.y > waveHeight(pos.x, pos.z) + 0.3 ? fire : 0);
     for (const t of targets()) {
@@ -118,7 +120,7 @@ export function explode(pos, { r = 2, power = 6, dmg = 100, owner = null, sound 
     }
     if (isHost() && !fromProj) G.netFx?.({ k: 'boom', p: [pos.x, pos.y, pos.z], r, s: sound === 'c4' ? 'c4' : undefined });
   }
-  FX.explosion(pos.x, pos.y, pos.z, r);
+  FX.explosion(pos.x, pos.y, pos.z, r, { surf });
   if (sound === 'c4') sfx.c4(pos);
   else if (sound) sfx.boom(pos, r / 2);
 }
@@ -145,6 +147,12 @@ export const PSPEC = {
   flare: { grav: 9.8 }, grenade: { grav: 9.8 },
 };
 const acMat = new THREE.MeshBasicMaterial({ color: '#ffd27a' });
+// the ribbons each kind of shot draws behind it (see TRAILS in fx.js)
+const SHELL_TRAILS = {
+  ball: ['tracer', 'shellSmoke'], heavy: ['tracerBig', 'shellSmokeBig'], ac: ['tracerAc'], mortar: ['fuse', 'mortarSmoke'],
+  rocket: ['rocketFlame', 'rocketSmoke'], flare: ['flareGlow', 'flareSmoke'], bomb: ['bombSmoke'],
+};
+const endTrails = pr => { for (const t of pr.tr || []) FX.trailEnd(t); pr.tr = null; };
 const rocketMat = new THREE.MeshStandardMaterial({ color: '#d8d4c8', metalness: 0.4, roughness: 0.5 });
 const torpMat = new THREE.MeshStandardMaterial({ color: '#3a4046', metalness: 0.6, roughness: 0.4 });
 
@@ -172,13 +180,39 @@ export function fireCannon(ship, c, owner, reloadMul = 1) {
     const fire = () => addProjectile(T.proj, pos.clone().addScaledVector(d, i * 0.1), d.clone().multiplyScalar(T.speed).add(base), guest ? null : owner, { from: ship, by, visual: guest });
     if (i === 0) fire(); else setTimeout(fire, i * 110);
   }
-  const big = T.proj === 'ac' ? 0.35 : T.proj === 'torpedo' ? 0.5 : 1;
-  for (let i = 0; i < 8 * big; i++) FX.smoke(pos.x + dir.x * i * 0.3, pos.y, pos.z + dir.z * i * 0.3, 1.1 * big);
-  FX.flash(pos.x, pos.y, pos.z, 14 * big);
+  cannonFx(ship, c, pos, dir, T.proj);
   sfx.cannon(pos, T.proj);
-  if (!guest) G.netFx?.({ k: 'cannon', p: [pos.x, pos.y, pos.z], d: [dir.x, dir.y, dir.z], t: T.proj, by });
-  if (G.me && G.camera.position.distanceTo(pos) < 6) G.shake = Math.max(G.shake || 0, 0.5 * big);
+  if (!guest) G.netFx?.({ k: 'cannon', p: [pos.x, pos.y, pos.z], d: [dir.x, dir.y, dir.z], t: T.proj, by, s: ship.id, i: ship.cannons.indexOf(c) });
   return true;
+}
+// where a named point of a mount (a muzzle, a tube) is in the world right now, or `fallback`
+function mountPoint(c, name, fallback) {
+  const o = c?.parts?.[name];
+  if (!o) return fallback;
+  c.group.updateWorldMatrix(true, true);
+  return o.getWorldPosition(new THREE.Vector3());
+}
+// the look of a gun firing (v0.6.16): the barrel recoils (see poseMount), a flash, smoke, sparks, the water
+// blown flat under the muzzle; rockets leave their tubes one by one with a back-blast. Used for every shot on
+// this machine and for shots others fired (online, ship / c may be missing there: then it's at `pos`).
+export function cannonFx(ship, c, pos, dir, proj) {
+  if (c) {
+    c.shots = (c.shots || 0) + 1; c.shotT = G.t;
+    if (proj === 'ac') c[c.shots & 1 ? 'shotTB' : 'shotTA'] = G.t;
+  }
+  const vel = ship?.velocity ? ship.velocity(new THREE.Vector3()) : null;
+  const odd = (c?.shots || 0) & 1;
+  const n = proj === 'rocket' && c ? cannonOf(c).salvo || 1 : 1;
+  for (let i = 0; i < n; i++) {
+    const go = () => {
+      const p = mountPoint(c, proj === 'ac' ? (odd ? 'tipB' : 'tipA') : proj === 'rocket' ? 'tip' + i : 'tip', pos);
+      FX.muzzle(p.x, p.y, p.z, dir.x, dir.y, dir.z, proj, vel?.x || 0, vel?.z || 0);
+      if (proj === 'rocket') { const r = mountPoint(c, 'rear' + i, null); if (r) FX.backblast(r.x, r.y, r.z, -dir.x, -dir.y, -dir.z); if (i) sfx.rocket(p); }
+    };
+    if (i === 0) go(); else setTimeout(go, i * 110);
+  }
+  const big = proj === 'ac' ? 0.35 : proj === 'torpedo' ? 0.5 : proj === 'heavy' ? 1.3 : 1;
+  if (G.me && G.camera && G.camera.position.distanceTo(pos) < 6) G.shake = Math.max(G.shake || 0, 0.5 * big);
 }
 export function addProjectile(kind, pos, vel, owner, extra = {}) {
   let geo = ballGeo, mat = ballMat;
@@ -198,8 +232,10 @@ export function addProjectile(kind, pos, vel, owner, extra = {}) {
   if (kind === 'mortar') mesh.scale.setScalar(1.25);
   mesh.position.copy(pos); mesh.castShadow = true;
   G.scene.add(mesh);
-  PROJ.push({ kind, spec: PSPEC[kind] || PSPEC.ball, pos: pos.clone(), vel: vel.clone(), owner, mesh, life: kind === 'grenade' ? 2.6 : kind === 'torpedo' ? 16 : 12, ...extra });
-  if (isHost()) G.netFx?.({ k: 'proj', kind, p: [pos.x, pos.y, pos.z], v: [vel.x, vel.y, vel.z], by: extra.by ?? undefined });
+  const tr = (SHELL_TRAILS[kind] || []).map(k => FX.trail(k, pos.x, pos.y, pos.z)).filter(Boolean);
+  PROJ.push({ kind, spec: PSPEC[kind] || PSPEC.ball, pos: pos.clone(), vel: vel.clone(), owner, mesh, tr, life: kind === 'grenade' ? 2.6 : kind === 'torpedo' ? 16 : 12, ...extra });
+  // f = the ship that fired it: guests need it too, or their copy of the shell can hit their copy of that ship
+  if (isHost()) G.netFx?.({ k: 'proj', kind, p: [pos.x, pos.y, pos.z], v: [vel.x, vel.y, vel.z], by: extra.by ?? undefined, f: extra.from?.id });
 }
 // the flight path of a shot (for the dashed aiming line); `grav` per gun type
 export function arcPoints(pos, vel, grav = 9.8, n = 70) {
@@ -216,7 +252,7 @@ export function updateProjectiles(dt) {
     const pr = PROJ[i], sp = pr.spec;
     const vis = pr.visual || isGuest();
     pr.life -= dt;
-    if (pr.kind === 'grenade' && pr.life <= 0) { explode(pr.pos, { r: 1.6, power: 6, dmg: 120, owner: pr.owner, fire: 0.15, fromProj: true, visualOnly: vis }); G.scene.remove(pr.mesh); PROJ.splice(i, 1); continue; }
+    if (pr.kind === 'grenade' && pr.life <= 0) { explode(pr.pos, { r: 1.6, power: 6, dmg: 120, owner: pr.owner, fire: 0.15, fromProj: true, visualOnly: vis }); endTrails(pr); G.scene.remove(pr.mesh); PROJ.splice(i, 1); continue; }
     const prev = pr.pos.clone();
     const boom = (p, o) => explode(p, { ...o, owner: pr.owner, fromProj: true, visualOnly: vis });
     // torpedoes run just under the surface once they are in the water
@@ -232,9 +268,9 @@ export function updateProjectiles(dt) {
       }
       if (Math.random() < dt * 18) FX.foam(pr.pos.x, sea, pr.pos.z, 0.5);
       if (Math.random() < dt * 8) FX.bubbles?.(pr.pos.x, pr.pos.y, pr.pos.z, 2);
-      if (hit || groundHeight(pr.pos.x, pr.pos.z) > pr.pos.y || pr.life <= 0) {
-        if (hit || pr.life > 0) { boom(hit ? hit.point : pr.pos, sp); FX.splash(pr.pos.x, sea, pr.pos.z, 3); sfx.splash(pr.pos, 3); }
-        G.scene.remove(pr.mesh); PROJ.splice(i, 1); continue;
+      if (hit || groundHeight(pr.pos.x, pr.pos.z, pr.pos.y) > pr.pos.y || pr.life <= 0) {
+        if (hit || pr.life > 0) { boom(hit ? hit.point : pr.pos, sp); FX.shellSplash(pr.pos.x, sea, pr.pos.z, 3.2); sfx.splash(pr.pos, 3); }
+        endTrails(pr); G.scene.remove(pr.mesh); PROJ.splice(i, 1); continue;
       }
       pr.mesh.position.copy(pr.pos); pr.mesh.lookAt(tmp.copy(pr.pos).add(pr.vel)); pr.mesh.rotateX(Math.PI / 2);
       continue;
@@ -243,25 +279,29 @@ export function updateProjectiles(dt) {
     pr.pos.addScaledVector(pr.vel, dt);
     const seg = tmp.copy(pr.pos).sub(prev), len = seg.length();
     const dir = seg.clone().divideScalar(len || 1);
+    // a shot can't hit the ship that fired it until it has flown clear of that ship once (a turret swung over
+    // its own bridge, a gun on a rolling deck, a ship sailing into its own shells all used to hit themselves);
+    // after that it can (a mortar dropped too close still comes back down on you)
+    const own = pr.from && !pr.clear ? pr.from : null;
     let hit = null;
     for (const s of G.ships) {
-      if (s.gone || Math.hypot(s.x - prev.x, s.z - prev.z) > s.hl + len + 3) continue;
-      if (pr.kind === 'torpedo' && pr.life > 15.6 && s === pr.from) continue;
+      if (s.gone || s === own || Math.hypot(s.x - prev.x, s.z - prev.z) > s.hl + len + 3) continue;
       const h = s.raycast(prev, dir, len);
       if (h && (!hit || h.dist < hit.dist)) hit = h;
     }
+    if (own && (own.gone || !own.inBox(own.toLocal(tmp3.copy(pr.pos)), 1.5))) pr.clear = true;
     if (sp.hit && !vis) for (const t of targets()) {
       if (t.isShark) continue;
       const d = t.hitTest(prev, dir, hit ? hit.dist : len);
       if (d) hit = { dist: d.dist, point: prev.clone().addScaledVector(dir, d.dist), target: t };
     }
+    // tracers and smoke trails follow the shot (v0.6.16: ribbons instead of puffs)
+    if (pr.tr) { const tp = hit ? hit.point : pr.pos; for (const t of pr.tr) FX.trailTo(t, tp.x, tp.y, tp.z); }
+    shellSounds(pr, prev, dir, len);
     if (pr.kind === 'flare') FX.fire(pr.pos.x, pr.pos.y, pr.pos.z, 0.5);
-    if (pr.kind === 'bomb') FX.smoke(pr.pos.x, pr.pos.y + 0.8, pr.pos.z, 0.3);
-    if ((pr.kind === 'ball' || pr.kind === 'mortar' || pr.kind === 'heavy') && Math.random() < 0.6) FX.smoke(pr.pos.x, pr.pos.y, pr.pos.z, 0.25);
-    if (pr.kind === 'rocket') { FX.smoke(pr.pos.x, pr.pos.y, pr.pos.z, 0.45); if (Math.random() < 0.7) FX.fire(pr.pos.x - dir.x * 0.5, pr.pos.y - dir.y * 0.5, pr.pos.z - dir.z * 0.5, 0.35); }
-    if (pr.kind === 'ac' && Math.random() < 0.5) FX.spark(pr.pos.x, pr.pos.y, pr.pos.z);
+    if (pr.kind === 'rocket' && Math.random() < 0.35) FX.fire(pr.pos.x - dir.x * 0.5, pr.pos.y - dir.y * 0.5, pr.pos.z - dir.z * 0.5, 0.3);
     const sea = waveHeight(pr.pos.x, pr.pos.z);
-    const gr = groundHeight(pr.pos.x, pr.pos.z);
+    const gr = groundHeight(pr.pos.x, pr.pos.z, pr.pos.y + 0.3);
     let done = false;
     if (pr.kind === 'grenade') {
       if (hit) { pr.pos.copy(hit.point).addScaledVector(hit.normal, 0.08); const n = hit.normal; const vn = pr.vel.dot(n); pr.vel.addScaledVector(n, -1.6 * vn).multiplyScalar(0.45); if (Math.abs(vn) > 1.5) sfx.bounce(pr.pos); }
@@ -274,11 +314,11 @@ export function updateProjectiles(dt) {
       const p = hit.point;
       if (pr.kind === 'flare') { if (!vis) landFlare(p, hit.ship, pr.owner); }
       else if (pr.kind === 'torpedo') boom(p, { ...sp, r: 1.2, power: 6 });         // dropped onto a deck: a dud-ish blast
-      else { if (hit.target && !vis) hit.target.hurt(sp.hit, pr.owner, 'cannon'); boom(p, sp); }
+      else { if (hit.target && !vis) hit.target.hurt(sp.hit, pr.owner, 'cannon'); boom(p, hit.ship ? { ...sp, surf: 'hull' } : sp); }
       done = true;
     } else if (pr.pos.y < sea && !insideAnyHull(pr.pos)) {
       if (pr.kind === 'torpedo') {         // splash in, then run
-        pr.running = true; FX.splash(pr.pos.x, sea, pr.pos.z, 1.4); sfx.splash(pr.pos, 1.5);
+        pr.running = true; FX.splash(pr.pos.x, sea, pr.pos.z, 1.4); sfx.splash(pr.pos, 1.5); endTrails(pr);
         const h = Math.hypot(pr.vel.x, pr.vel.z) || 1; pr.vel.set(pr.vel.x / h * sp.run, 0, pr.vel.z / h * sp.run);
         pr.mesh.position.copy(pr.pos);
         continue;
@@ -286,29 +326,52 @@ export function updateProjectiles(dt) {
       if (pr.kind === 'bomb') boom(pr.pos, sp);
       else if (pr.kind === 'flare') { if (!vis) landFlare(pr.pos, null, pr.owner); }
       else {
-        const s = sp.small ? 0.7 : pr.kind === 'mortar' ? 3.2 : 2.4;
-        FX.splash(pr.pos.x, sea, pr.pos.z, s); sfx.splash(pr.pos, s * 0.8);
+        const s = sp.small ? 0.7 : pr.kind === 'mortar' ? 3.2 : pr.kind === 'heavy' ? 3 : 2.4;
+        FX.shellSplash(pr.pos.x, sea, pr.pos.z, s); sfx.splash(pr.pos, Math.min(s, 2.4) * 0.8);
         if (!vis && sp.near) nearMissDamage(pr, sp.near);
       }
       done = true;
     } else if (gr > pr.pos.y) {
       if (pr.kind === 'flare') { if (!vis) landFlare(pr.pos, null, pr.owner); }
-      else boom(pr.pos, { ...sp, power: 1 });
+      else boom(pr.pos, { ...sp, power: 1, surf: 'ground' });
       done = true;
     }
-    if (done || pr.life <= 0) { G.scene.remove(pr.mesh); PROJ.splice(i, 1); continue; }
+    if (done || pr.life <= 0) { endTrails(pr); G.scene.remove(pr.mesh); PROJ.splice(i, 1); continue; }
     pr.mesh.position.copy(pr.pos);
     if (pr.kind !== 'grenade' && pr.kind !== 'flare') { pr.mesh.lookAt(tmp.copy(pr.pos).add(pr.vel)); if (pr.kind === 'bomb' || pr.kind === 'rocket' || pr.kind === 'torpedo') pr.mesh.rotateX(Math.PI / 2); }
   }
 }
+// v0.6.17: a shell that flies close past you whizzes; a mortar bomb about to land near you whistles.
+// Not for shots fired right next to you (your own gun) - they get the bang instead.
+const WHIZ = { ac: 0, ball: 1, heavy: 1.5, mortar: 1, rocket: 0.7 };
+const camTmp = new THREE.Vector3();
+function shellSounds(pr, prev, dir, len) {
+  const big = WHIZ[pr.kind];
+  if (big == null || !G.camera) return;
+  const cam = G.camera.position;
+  if (pr.start == null) pr.start = prev.distanceTo(cam);
+  if (pr.start < 10) return;
+  if (!pr.whiz) {
+    const t = clamp(camTmp.copy(cam).sub(prev).dot(dir), 0, len);
+    const d = camTmp.copy(prev).addScaledVector(dir, t).distanceTo(cam);
+    if (d < (big ? 9 : 5)) { pr.whiz = true; sfx.whiz(camTmp.copy(prev).addScaledVector(dir, t), big); }
+  }
+  if (pr.kind === 'mortar' && !pr.whistled && pr.vel.y < 0) {
+    const sea = waveHeight(pr.pos.x, pr.pos.z), t = (pr.pos.y - sea) / -pr.vel.y;
+    if (t < 1.4) {
+      pr.whistled = true;
+      if (Math.hypot(pr.pos.x + pr.vel.x * t - cam.x, pr.pos.z + pr.vel.z * t - cam.z) < 40) sfx.incoming(pr.pos, Math.max(0.3, t));
+    }
+  }
+}
 function nearMissDamage(pr, power = 5) {
   for (const s of G.ships) {
-    if (s.gone) continue;
+    if (s.gone || (s === pr.from && !pr.clear)) continue;       // a splash right under your own gun doesn't hurt you
     const lp = s.toLocal(tmp2.copy(pr.pos));
     if (s.inBox(lp, 0.8)) s.damageSphere(pr.pos, 1.0, power, pr.owner);
   }
 }
-export function clearProjectiles() { for (const p of PROJ) G.scene.remove(p.mesh); PROJ.length = 0; }
+export function clearProjectiles() { for (const p of PROJ) G.scene.remove(p.mesh); PROJ.length = 0; FX.clearTrails(); }
 
 // ---------- airstrike ----------
 const STRIKES = [];
@@ -463,139 +526,7 @@ export function gunStats(s) {
   };
 }
 
-// ---------- viewmodels ----------
-const M = {
-  steel: new THREE.MeshStandardMaterial({ color: '#2b2d31', metalness: 0.85, roughness: 0.32 }),
-  dark: new THREE.MeshStandardMaterial({ color: '#18191b', metalness: 0.2, roughness: 0.65 }),
-  wood: new THREE.MeshStandardMaterial({ color: '#7a4a25', roughness: 0.6 }),
-  brass: new THREE.MeshStandardMaterial({ color: '#c9a03c', metalness: 0.8, roughness: 0.3 }),
-  olive: new THREE.MeshStandardMaterial({ color: '#4a5236', roughness: 0.6 }),
-  glass: new THREE.MeshStandardMaterial({ color: '#3a6a8a', metalness: 0.9, roughness: 0.05 }),
-  red: new THREE.MeshBasicMaterial({ color: '#ff2a2a' }),
-  skin: new THREE.MeshStandardMaterial({ color: '#c99a74', roughness: 0.75 }),
-  sleeve: new THREE.MeshStandardMaterial({ color: '#2f6fb3', roughness: 0.9 }),
-  glove: new THREE.MeshStandardMaterial({ color: '#2a2622', roughness: 0.8 }),
-};
-function part(g, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; }
-const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const CYL = (r, l, s = 10) => new THREE.CylinderGeometry(r, r, l, s).rotateX(Math.PI / 2);
-
-// builds a gun; returns { g, mag, pump, muzzle (Vector3), sightY, fore (left-hand point), eject }
-function buildGun(id, att = {}) {
-  const g = new THREE.Group();
-  let mag = null, pump = null, muzzle, sightY = 0.07, fore = new THREE.Vector3(0, -0.03, -0.22), eject = new THREE.Vector3(0.03, 0.05, -0.05);
-  if (id === 'pistol') {
-    part(g, B(0.046, 0.05, 0.2), M.steel, 0, 0.045, -0.06);
-    part(g, B(0.042, 0.03, 0.16), M.dark, 0, 0.008, -0.05);
-    part(g, B(0.04, 0.11, 0.055), M.dark, 0, -0.05, 0.02, 0.22);
-    part(g, B(0.008, 0.012, 0.01), M.steel, 0, 0.076, -0.15);
-    mag = part(g, B(0.03, 0.05, 0.04), M.steel, 0, -0.09, 0.025, 0.22);
-    muzzle = new THREE.Vector3(0, 0.045, -0.165); fore = null; sightY = 0.078; eject.set(0.03, 0.06, -0.04);
-  } else if (id === 'revolver') {
-    part(g, CYL(0.016, 0.2), M.steel, 0, 0.045, -0.15);
-    part(g, CYL(0.036, 0.07, 6), M.steel, 0, 0.032, -0.03);
-    part(g, B(0.03, 0.05, 0.08), M.steel, 0, 0.03, 0.02);
-    part(g, B(0.038, 0.11, 0.05), M.wood, 0, -0.045, 0.05, 0.3);
-    muzzle = new THREE.Vector3(0, 0.045, -0.255); fore = null; sightY = 0.07;
-  } else if (id === 'smg') {
-    part(g, B(0.05, 0.07, 0.3), M.dark, 0, 0.03, -0.08);
-    part(g, CYL(0.012, 0.12), M.steel, 0, 0.04, -0.28);
-    part(g, B(0.04, 0.1, 0.05), M.dark, 0, -0.04, 0.03, 0.25);
-    part(g, B(0.012, 0.03, 0.25), M.steel, 0, 0.03, 0.17);
-    part(g, B(0.03, 0.06, 0.012), M.steel, 0, 0.0, 0.29);
-    mag = part(g, B(0.03, 0.17, 0.04), M.steel, 0, -0.08, -0.12);
-    muzzle = new THREE.Vector3(0, 0.04, -0.34); fore.set(0, 0.0, -0.2); sightY = 0.08;
-  } else if (id === 'ak') {
-    part(g, B(0.055, 0.075, 0.42), M.steel, 0, 0.03, -0.1);
-    part(g, B(0.062, 0.062, 0.2), M.wood, 0, 0.022, -0.38);
-    part(g, CYL(0.011, 0.26), M.steel, 0, 0.04, -0.6);
-    part(g, CYL(0.01, 0.22), M.steel, 0, 0.068, -0.4);
-    part(g, B(0.008, 0.04, 0.008), M.steel, 0, 0.065, -0.66);
-    part(g, B(0.045, 0.085, 0.27), M.wood, 0, -0.005, 0.24, -0.08);
-    part(g, B(0.04, 0.1, 0.045), M.wood, 0, -0.05, 0.04, 0.3);
-    mag = new THREE.Group(); mag.position.set(0, -0.03, -0.14);
-    part(mag, B(0.032, 0.11, 0.06), M.steel, 0, -0.05, 0, 0.25); part(mag, B(0.032, 0.1, 0.06), M.steel, 0, -0.14, -0.04, 0.55);
-    g.add(mag);
-    muzzle = new THREE.Vector3(0, 0.04, -0.74); fore.set(0, -0.01, -0.38); sightY = 0.085;
-  } else if (id === 'lmg') {
-    part(g, B(0.075, 0.09, 0.5), M.dark, 0, 0.035, -0.12);
-    part(g, CYL(0.03, 0.4), M.steel, 0, 0.04, -0.55);
-    part(g, CYL(0.014, 0.2), M.steel, 0, 0.04, -0.82);
-    part(g, B(0.05, 0.09, 0.26), M.dark, 0, 0.0, 0.25);
-    part(g, B(0.04, 0.1, 0.045), M.dark, 0, -0.05, 0.05, 0.3);
-    part(g, B(0.08, 0.02, 0.2), M.steel, 0, 0.09, -0.1);
-    mag = part(g, B(0.11, 0.12, 0.12), M.olive, -0.01, -0.07, -0.12);
-    muzzle = new THREE.Vector3(0, 0.04, -0.93); fore.set(0, -0.0, -0.42); sightY = 0.1;
-  } else if (id === 'shotgun') {
-    part(g, CYL(0.016, 0.62), M.steel, 0, 0.045, -0.4);
-    part(g, CYL(0.014, 0.5), M.steel, 0, 0.012, -0.36);
-    part(g, B(0.055, 0.07, 0.2), M.steel, 0, 0.03, -0.03);
-    pump = part(g, B(0.058, 0.055, 0.17), M.wood, 0, 0.012, -0.36);
-    part(g, B(0.05, 0.09, 0.28), M.wood, 0, -0.01, 0.2, -0.1);
-    part(g, B(0.04, 0.09, 0.045), M.wood, 0, -0.05, 0.05, 0.3);
-    muzzle = new THREE.Vector3(0, 0.045, -0.72); fore.set(0, -0.01, -0.36); sightY = 0.07; eject.set(0.03, 0.04, -0.03);
-  } else if (id === 'sniper') {
-    part(g, CYL(0.014, 0.6), M.steel, 0, 0.04, -0.55);
-    part(g, B(0.055, 0.07, 0.3), M.steel, 0, 0.03, -0.1);
-    part(g, B(0.06, 0.09, 0.42), M.olive, 0, 0.0, 0.05);
-    part(g, B(0.05, 0.11, 0.3), M.olive, 0, -0.02, 0.32, -0.1);
-    part(g, CYL(0.026, 0.34, 14), M.dark, 0, 0.115, -0.08);
-    part(g, CYL(0.03, 0.03, 14), M.dark, 0, 0.115, -0.26);
-    part(g, CYL(0.024, 0.005, 14), M.glass, 0, 0.115, -0.276);
-    part(g, B(0.05, 0.012, 0.012), M.steel, 0.04, 0.05, 0.02);
-    mag = part(g, B(0.035, 0.06, 0.08), M.steel, 0, -0.05, -0.06);
-    muzzle = new THREE.Vector3(0, 0.04, -0.86); fore.set(0, -0.02, -0.32); sightY = 0.115;
-  } else if (id === 'grenade') {
-    part(g, new THREE.SphereGeometry(0.045, 10, 8), M.olive, 0, 0, -0.05); part(g, B(0.015, 0.05, 0.02), M.steel, 0.02, 0.04, -0.05);
-    muzzle = new THREE.Vector3(0, 0, -0.1); fore = null;
-  } else if (id === 'c4') {
-    part(g, B(0.16, 0.08, 0.12), new THREE.MeshStandardMaterial({ color: '#c9b98d' }), 0, -0.02, -0.06); part(g, B(0.04, 0.1, 0.025), M.dark, 0.1, 0.0, -0.02); part(g, B(0.012, 0.012, 0.012), M.red, 0.1, 0.055, -0.02);
-    muzzle = new THREE.Vector3(0, 0, -0.1); fore = null;
-  } else if (id === 'flare') {
-    part(g, CYL(0.018, 0.24), new THREE.MeshStandardMaterial({ color: '#d8261c' }), 0, 0, -0.06); muzzle = new THREE.Vector3(0, 0, -0.2); fore = null;
-  } else if (id === 'bucket') {
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.24, 12, 1, true), M.steel); b.material = b.material.clone(); b.material.side = THREE.DoubleSide;
-    b.position.set(-0.05, -0.05, -0.12); g.add(b);
-    part(g, new THREE.CircleGeometry(0.1, 12).rotateX(-Math.PI / 2), M.steel, -0.05, -0.17, -0.12);
-    const w = part(g, new THREE.CircleGeometry(0.13, 12).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#2f6f6a', roughness: 0.1, transparent: true, opacity: 0.9 }), -0.05, 0.03, -0.12);
-    w.visible = false; g.userData.water = w;
-    const h = part(g, new THREE.TorusGeometry(0.14, 0.008, 4, 12, Math.PI), M.steel, -0.05, 0.07, -0.12); h.rotation.y = Math.PI / 2;
-    muzzle = new THREE.Vector3(0, 0, -0.2); fore = null;
-  } else if (id === 'hammer') {
-    part(g, B(0.03, 0.03, 0.34), M.wood, 0, 0, -0.05);
-    part(g, B(0.05, 0.05, 0.13), M.steel, 0, 0.0, -0.22, 0, Math.PI / 2, 0);
-    part(g, B(0.02, 0.05, 0.06), M.steel, -0.07, 0.0, -0.22);
-    muzzle = new THREE.Vector3(0, 0, -0.25); fore = null;
-  } else if (id === 'wrench') {
-    const red = new THREE.MeshStandardMaterial({ color: '#b8281c', roughness: 0.5 });
-    part(g, B(0.03, 0.02, 0.3), red, 0, 0, -0.05);
-    part(g, B(0.035, 0.022, 0.12), M.steel, 0, 0, -0.24);
-    part(g, B(0.075, 0.022, 0.03), M.steel, 0, 0, -0.31); part(g, B(0.02, 0.022, 0.05), M.steel, 0.03, 0, -0.34);
-    muzzle = new THREE.Vector3(0, 0, -0.33); fore = null;
-  } else {
-    part(g, B(0.1, 0.04, 0.16), new THREE.MeshStandardMaterial({ color: '#e3c228' }), 0, -0.02, -0.05); part(g, CYL(0.022, 0.02), M.red, 0, 0.01, -0.07).rotation.x = 0; muzzle = new THREE.Vector3(0, 0, -0.1); fore = null;
-  }
-  // attachments
-  if (att.optic === 'reddot') { part(g, B(0.035, 0.035, 0.05), M.dark, 0, sightY + 0.02, -0.06); part(g, B(0.004, 0.004, 0.002), M.red, 0, sightY + 0.025, -0.084); sightY += 0.025; }
-  if (att.optic === 'scope4') { part(g, CYL(0.022, 0.24, 14), M.dark, 0, sightY + 0.04, -0.07); part(g, CYL(0.02, 0.004, 14), M.glass, 0, sightY + 0.04, -0.19); sightY += 0.04; }
-  if (att.muzzle === 'suppressor') { part(g, CYL(0.022, 0.17, 12), M.dark, muzzle.x, muzzle.y, muzzle.z - 0.085); muzzle.z -= 0.17; }
-  if (att.muzzle === 'comp') { part(g, CYL(0.018, 0.05, 8), M.steel, muzzle.x, muzzle.y, muzzle.z - 0.025); muzzle.z -= 0.05; }
-  if (att.mag === 'extmag' && mag) mag.scale.y = 1.4;
-  if (att.grip === 'grip' && fore) { part(g, B(0.03, 0.08, 0.03), M.dark, 0, fore.y - 0.05, fore.z + 0.04); }
-  g.traverse(m => { if (m.isMesh) { m.castShadow = false; } });
-  return { g, mag, magY: mag ? mag.position.y : 0, pump, pumpZ: pump ? pump.position.z : 0, muzzle, sightY, fore, eject };
-}
-
-function arm(from, to, glove) {
-  const a = new THREE.Group();
-  const len = from.distanceTo(to);
-  const sl = part(a, B(0.075, 0.075, len), M.sleeve, 0, 0, len / 2);
-  const hand = part(a, B(0.07, 0.07, 0.09), glove ? M.glove : M.skin, 0, 0, 0);
-  void sl; void hand;
-  a.position.copy(from);
-  a.lookAt(to.clone());   // +z (the sleeve) now runs from the hand toward the shoulder
-  return a;
-}
+// ---------- viewmodels (models, hands and their animation: viewmodels.js) ----------
 
 let flashTex = null;
 function muzzleFlash() {
@@ -609,7 +540,7 @@ function muzzleFlash() {
     x.fill();
     flashTex = new THREE.CanvasTexture(c);
   }
-  const mat = new THREE.MeshBasicMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const mat = vmMat(new THREE.MeshBasicMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   const g = new THREE.Group();
   const a = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), mat); g.add(a);
   const b = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.35), mat); b.rotation.y = Math.PI / 2; b.position.z = -0.12; g.add(b);
@@ -626,6 +557,10 @@ export class Gunner {
     this.kick = 0; this.kickV = 0; this.rot = 0; this.rotV = 0; this.camKick = 0;
     this.bob = 0; this.swayX = 0; this.swayY = 0; this.equip = 0; this.flashT = 0; this.pumpT = 0; this.sprint = 0;
     this.spread = 0;
+    // animation state for viewmodels.js poseRig: time since the last shot, shots fired, the reload's eased pose,
+    // the grenade throw (-1 = none), a push forward (C4, flare, nuke remote)
+    this.since = 99; this.shots = 0; this.tilt = 0; this.rlEmpty = false; this.prevK = -1; this.pumpPrev = -1;
+    this.throwK = -1; this.throwUnder = false; this.poke = 0;
     this.root = new THREE.Group();      // follows the camera
     this.holder = new THREE.Group();    // animated
     this.root.add(this.holder);
@@ -633,16 +568,16 @@ export class Gunner {
     this.flash = muzzleFlash();
     this.models = {};
     this.shown = null;
-    M.sleeve.color.set(P.shirt);
+    VM.sleeve.color.set(P.shirt);
   }
   cur() { const s = this.p.inv[this.p.slot]; return s ? s : null; }
   model(s) {
     const key = s.id + JSON.stringify(s.att || {});
     if (!this.models[key]) {
       const m = buildGun(s.id, s.att || {});
-      const grip = new THREE.Vector3(0, -0.06, 0.04);
-      m.g.add(arm(grip, new THREE.Vector3(0.18, -0.32, 0.55), true));
-      m.g.add(arm(m.fore || new THREE.Vector3(-0.02, -0.05, -0.02), new THREE.Vector3(-0.28, -0.35, 0.45), true));
+      m.armR = makeArm(false); m.armL = makeArm(true);
+      setArm(m.armR, m.rig.grip, SHOULDER_R);
+      m.g.add(m.armR, m.armL);
       this.models[key] = m;
     }
     return this.models[key];
@@ -660,16 +595,16 @@ export class Gunner {
   stats() { const s = this.cur(); return s && s.mag != null ? gunStats(s) : null; }
   switchTo(slot) {
     if (!this.p.inv[slot] || this.p.slot === slot) return;
-    this.p.slot = slot; this.reload = 0; this.cd = Math.max(this.cd, 0.35); this.wantAds = false;
+    this.p.slot = slot; this.reload = 0; this.cd = Math.max(this.cd, 0.35); this.wantAds = false; this.throwK = -1;
   }
   startReload(st) {
     const s = this.cur();
     if (this.reload > 0 || s.mag >= s.magMax || (s.reserve <= 0 && !G.admin.infAmmo)) return;
-    this.reload = st.def.shells ? st.reload : st.reload; this.reloadT = this.reload; sfx.reload(0);
+    this.reload = st.reload; this.reloadT = this.reload; this.rlEmpty = s.mag === 0; sfx.reload(0);
   }
   update(dt, active, moving, sprinting) {
     const p = this.p;
-    this.cd -= dt; this.flashT -= dt;
+    this.cd -= dt; this.flashT -= dt; this.since += dt; this.poke = Math.max(0, this.poke - dt * 3);
     this.flash.visible = this.flashT > 0;
     // springs
     this.kickV += (-this.kick * 160 - this.kickV * 18) * dt; this.kick += this.kickV * dt;
@@ -722,7 +657,15 @@ export class Gunner {
     } else if (isGun && hit('reload')) this.startReload(st);
     this.animate(dt, s, st, moving);
     if (this.cd > 0) return;
-    if (!isGun) { if (IN.lmbHit || (s.id === 'grenade' && IN.rmbHit)) this.useSpecial(s, def); return; }
+    if (!isGun) {
+      if (s.id === 'grenade') {      // pull the pin and wind up first: the throw itself happens in animate (release)
+        if (this.throwK < 0 && (IN.lmbHit || IN.rmbHit)) {
+          if (s.count <= 0 && !G.admin.infAmmo) { G.toast?.('No grenades left.'); this.cd = 0.5; }
+          else { this.throwK = 0; this.throwUnder = IN.rmbHit && !IN.lmbHit; this.cd = 1.0; sfx.reload(0); }
+        }
+      } else if (IN.lmbHit) { this.poke = 1; this.useSpecial(s, def); }
+      return;
+    }
     if (this.reload > 0 && def.shells && IN.lmbHit && s.mag > 0) this.reload = 0;   // interrupt shell loading
     if (this.reload > 0 || this.sprint > 0.5) return;
     const want = def.auto ? IN.lmb : IN.lmbHit;
@@ -742,16 +685,28 @@ export class Gunner {
     this.root.position.y += -by + this.swayY * (1 - a * 0.7) - this.equip * 0.25 - this.sprint * 0.05;
     this.root.position.z += this.kick;
     this.root.rotation.set(this.rot + this.equip * -0.6 - this.sprint * 0.35, this.sprint * 0.7 + this.swayX * 2, this.sprint * 0.25);
-    // reload motion
-    let rl = 0;
-    if (this.reload > 0 && st) {
-      const k = 1 - this.reload / this.reloadT;
-      rl = st.def.shells ? 0.4 : Math.sin(Math.min(1, k) * Math.PI);
-      if (m.mag) m.mag.position.y = m.magY - (st.def.shells ? 0 : Math.sin(Math.min(1, k * 1.6) * Math.PI) * 0.25);
-    } else if (m.mag) m.mag.position.y = m.magY;
-    this.holder.rotation.set(-rl * 0.35, 0, rl * 0.6);
-    this.holder.position.set(0, -rl * 0.05, 0);
-    if (m.pump) { this.pumpT -= dt; m.pump.position.z = m.pumpZ + (this.pumpT > 0 ? Math.sin((1 - this.pumpT / 0.35) * Math.PI) * 0.09 : 0); }
+    this.root.position.y += Math.sin(G.t * 1.7) * 0.0018 * (1 - a * 0.85);        // breathing
+    // moving parts, the left hand and the gun's own pose (viewmodels.js)
+    const reloading = this.reload > 0 && !!st;
+    this.tilt = damp(this.tilt, reloading ? 1 : 0, 9, dt);
+    const k = reloading ? clamp(1 - this.reload / this.reloadT, 0, 1) : -1;
+    const pumpK = this.pumpT > 0 && this.pumpT <= 0.35 ? 1 - this.pumpT / 0.35 : -1;
+    if (this.pumpT > 0) this.pumpT -= dt;
+    const prevThrow = this.throwK;
+    if (this.throwK >= 0) { this.throwK += dt / 0.55; if (this.throwK >= 1) this.throwK = -1; }
+    const r = poseRig(m, { since: this.since, prev: this.since - dt, shots: this.shots, empty: s.mag === 0, k, prevK: this.prevK, rlEmpty: this.rlEmpty,
+      tilt: this.tilt, pumpK, pumpPrev: this.pumpPrev, throwK: this.throwK, prevThrow, poke: this.poke });
+    this.prevK = k; this.pumpPrev = pumpK;
+    this.holder.rotation.set(r.rx, r.ry, r.rz);
+    this.holder.position.set(r.px, r.py, r.pz);
+    m.armL.visible = r.left;
+    if (r.left) setArm(m.armL, r.hand, SHOULDER_L);
+    if (r.eject && m.eject) this.ejectCasing(m);
+    if (r.dump && m.rig.cyl) {          // the revolver: six empties fall out of the cylinder
+      m.g.updateMatrixWorld(true);
+      for (let i = 0; i < 6; i++) { const w = m.rig.cyl.localToWorld(new THREE.Vector3(Math.cos(i) * 0.012, Math.sin(i) * 0.012, 0.03)); FX.casing(w.x, w.y, w.z, rand(-0.4, 0.4), rand(-1.5, -0.5), rand(-0.2, 0.6), null); }
+    }
+    if (r.release) this.useSpecial(s, WEAPONS[s.id], this.throwUnder);
     if (this.flash.visible) { this.flash.rotation.z = rand(0, 6); this.flash.scale.setScalar(rand(0.8, 1.3) * (st?.quiet ? 0.35 : 1)); }
     // crosshair size
     this.spread = st ? st.spread * (moving ? 1.8 : 1) * (1 - a * 0.6) * (this.p.swimming ? 2 : 1) + this.kick * 0.2 : 0;
@@ -786,16 +741,23 @@ export class Gunner {
     if (hits) { sfx.hit(head); G.hitMarker = 0.18; G.hitHead = head; }
     this.flashT = 0.045;
     if (!st.quiet) FX.flash(muzzle.x, muzzle.y, muzzle.z, 2.5);
-    const ej = m.g.localToWorld(m.eject.clone());
-    const pf = p.frame;
-    FX.casing(ej.x, ej.y, ej.z, right.x * 2 + upv.x * 1.5 + rand(-0.3, 0.3), right.y * 2 + 1.8, right.z * 2 + upv.z * 1.5, pf ? null : null);
+    this.since = 0; this.shots++;
+    if (m.eject && !m.rig.noEject) this.ejectCasing(m);       // (pump and bolt guns throw theirs when worked)
     sfx.shot(s.id, null, st.quiet);
     const r2 = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100];
     G.netFx?.({ k: 'shot', w: s.id, a: r2(muzzle), b: r2(first), q: st.quiet });
-    if (s.id === 'shotgun') { this.pumpT = 0.35; setTimeout(() => sfx.pump(), 250); }
+    if (s.id === 'shotgun') { this.pumpT = 0.6; setTimeout(() => sfx.pump(), 250); }       // the pump moves 0.25 s after the shot
     if (s.id === 'sniper') setTimeout(() => sfx.reload(0), 450);
   }
-  useSpecial(s, def) {
+  // a casing out of the ejection port, flung to the right
+  ejectCasing(m) {
+    m.g.updateMatrixWorld(true);
+    const q = G.camera.getWorldQuaternion(new THREE.Quaternion());
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q), upv = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const ej = m.g.localToWorld(m.eject.clone());
+    FX.casing(ej.x, ej.y, ej.z, right.x * 2 + upv.x * 1.5 + rand(-0.3, 0.3), right.y * 2 + 1.8, right.z * 2 + upv.z * 1.5, null);
+  }
+  useSpecial(s, def, under = IN.rmbHit) {
     const p = this.p, cam = G.camera;
     const origin = cam.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()));
     this.cd = 0.5;
@@ -808,7 +770,6 @@ export class Gunner {
       placeC4(p, hit); out(); sfx.wood(hit.point);
       G.toast?.('C4 placed. Press F to detonate.');
     } else if (s.id === 'grenade') {
-      const under = IN.rmbHit;
       const vel = dir.clone().multiplyScalar(under ? 7 : 17); vel.y += under ? 1 : 3.5;
       if (p.frame) vel.add(p.frame.velocity(tmp));
       const at = origin.clone().addScaledVector(dir, 0.5);

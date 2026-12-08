@@ -3,7 +3,7 @@ import { G, P, S, VERSION, saveProfile, MAP_HALF } from './state.js';
 import { SHIP_TYPES, THROTTLE_NAME } from './ship.js';
 import { WEAPONS, SLOTS, NUKE_R, NUKE_REACH } from './weapons.js';
 import { cannonOf } from './cannons.js';
-import { ISLANDS } from './islands.js';
+import { ISLANDS, POIS, shoreHeight, placeNear } from './islands.js';
 import { sfx } from './sfx.js';
 import { levelInfo, prog } from './progression.js';
 import { NODE, reachableOf, SHIP_SHOP, DOCK_SHOP, personalShop } from './modes.js';
@@ -56,14 +56,15 @@ const segVal = id => $(id).dataset.value;
 export function buildHelp() {
   $('help').innerHTML = `<h3>Controls</h3>
     <p><b>${kn('forward')}${kn('left')}${kn('back')}${kn('right')}</b> move · <b>${kn('sprint')}</b> sprint · <b>${kn('jump')}</b> jump / swim up · <b>${kn('crouch')}</b> crouch / dive deeper · walk into a ladder to climb it</p>
-    <p><b>${kn('use')}</b> use (helm, deck gun, crane, planks, items, crates) · <b>${kn('drop')}</b> drop</p>
+    <p><b>${kn('use')}</b> use (helm, deck gun, planks, items, crates) · <b>${kn('drop')}</b> drop</p>
     <p><b>LMB</b> shoot · <b>RMB</b> aim · <b>${kn('reload')}</b> reload · <b>${kn('slot1')}–${kn('slot4')}</b> weapons · <b>${kn('detonate')}</b> detonate C4</p>
     <p><b>Tools:</b> ${kn('slot5')} bucket · ${kn('slot6')} hammer (one block at a time, free) · ${kn('slot7')} wrench (the engine core in the stern hold)</p>
     <p><b>Helm:</b> ${kn('forward')}/${kn('back')} throttle (tap or hold) · ${kn('left')}/${kn('right')} rudder · ${kn('jump')} brake · ${kn('anchor')} anchor · ${kn('view')} camera · ${kn('use')} let go</p>
     <p><b>Deck gun:</b> mouse aims the barrel · LMB fire · RMB zoom · the mortar is aimed from above (mouse up = further)</p>
-    <p><b>Crane</b> (at the stern): mouse / ${kn('left')}${kn('right')} turn · ${kn('forward')}/${kn('back')} boom · ${kn('craneDown')}/${kn('craneUp')} or wheel: hook · ${kn('grab')} grab</p>
+    <p><b>Supply crates:</b> swim to one in the sea and open it with ${kn('use')}; climb back aboard by a ladder.</p>
     <p><b>Holes:</b> plank from the storage (stern hold) patches a hole. <b>Water:</b> bucket in the flood water, throw it over the railing. <b>Fire:</b> full bucket on it.</p>
-    <p><b>${kn('admin')}</b> admin (sandbox) · <b>${kn('help')}</b> this card · <b>${kn('ptt')}</b> push to talk · <b>Esc</b> pause</p>`;
+    <p><b>Islands:</b> cliffs can't be climbed: land on a beach or a cove. From the water you can climb onto the jetty or a low rock; dive (${kn('crouch')}) to swim under the jetty.</p>
+    <p><b>${kn('map')}</b> big map · <b>${kn('admin')}</b> admin (sandbox) · <b>${kn('help')}</b> this card · <b>${kn('ptt')}</b> push to talk · <b>Esc</b> pause</p>`;
 }
 
 export function initUI(h) {
@@ -302,18 +303,61 @@ export function updateHUD(dt) {
   if (G.flashScreen > 0) G.flashScreen = Math.max(0, G.flashScreen - dt * 0.5);
   $('flash').style.opacity = G.flashScreen || 0;
   mapT -= dt;
-  if (mapT <= 0) { mapT = 0.15; drawMap(); }
+  if (mapT <= 0) { mapT = 0.15; drawMap($('minimap'), false); if (bigOpen()) drawMap($('bigmap').querySelector('canvas'), true); }
 }
 
+// ---------- maps ----------
 const TEAM_COL = { enemy: '#ff4d4d', player: '#5fd4ff', neutral: '#cfcfcf', rival1: '#f0c419', rival2: '#62e0d0', rival3: '#ff8a3a' };
-function drawMap() {
-  const cv = $('minimap'), c = cv.getContext('2d'), W = cv.width, k = W / (MAP_HALF * 2);
+// the land and sea, drawn once per size from the baked island heights: depth, beaches, grass, rock, hill shading
+const mapBgs = new Map();
+function mapBg(W) {
+  if (mapBgs.has(W)) return mapBgs.get(W);
+  const cv = document.createElement('canvas'); cv.width = cv.height = W;
+  const c = cv.getContext('2d'), img = c.createImageData(W, W), d = img.data, k = MAP_HALF * 2 / W;
+  const hAt = (px, py) => shoreHeight(-MAP_HALF + (px + 0.5) * k, -MAP_HALF + (py + 0.5) * k);
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * Math.min(1, Math.max(0, t)));
+  const DEEP = [10, 38, 58], SHAL = [38, 128, 138], SAND = [224, 204, 146], GRASS = [92, 140, 60], HIGH = [128, 124, 108];
+  for (let py = 0; py < W; py++) for (let px = 0; px < W; px++) {
+    const h = hAt(px, py), o = (py * W + px) * 4;
+    let col, a = 255;
+    if (h < -0.5) { col = mix(DEEP, SHAL, Math.pow((h + 16) / 15.5, 2.2)); a = 200; }
+    else {
+      col = h < 1.7 ? SAND : mix(GRASS, HIGH, (h - 6) / 12);
+      // hill shading: the light comes from the top left
+      const sl = (h - hAt(Math.max(0, px - 1), Math.max(0, py - 1))) / (k * 1.41);
+      col = col.map(v => v * Math.min(1.35, Math.max(0.55, 1 + sl * 0.35)));
+      if (sl > 1.4 || sl < -1.4) col = mix(col, [70, 66, 60], 0.35);       // cliffs read darker
+    }
+    d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = a;
+  }
+  c.putImageData(img, 0, 0);
+  mapBgs.set(W, cv);
+  return cv;
+}
+const bigOpen = () => !$('bigmap').classList.contains('hidden');
+export function toggleBigMap(open = !bigOpen()) {
+  $('bigmap').classList.toggle('hidden', !open);
+  if (open) drawMap($('bigmap').querySelector('canvas'), true);
+}
+let placeShown = null;
+function drawMap(cv, big) {
+  const c = cv.getContext('2d'), W = cv.width, k = W / (MAP_HALF * 2), u = big ? 2.2 : 1;
   const X = x => (x + MAP_HALF) * k, Y = z => (z + MAP_HALF) * k;
   c.clearRect(0, 0, W, W);
-  c.fillStyle = 'rgba(10,40,60,0.75)'; c.fillRect(0, 0, W, W);
-  c.fillStyle = '#d9c48c';
-  for (const i of ISLANDS) { c.beginPath(); c.arc(X(i.x), Y(i.z), Math.max(2, i.r * k), 0, 7); c.fill(); }
-  for (const cr of G.crates) { const p = cr.state === 'deck' ? { x: cr.ship.x, z: cr.ship.z } : cr.wp; if (!p) continue; c.fillStyle = cr.loot === 'nuke' ? '#ffe14a' : '#f39a2b'; c.fillRect(X(p.x) - 1.5, Y(p.z) - 1.5, 3, 3); }
+  c.drawImage(mapBg(W), 0, 0);
+  if (big) {      // island names
+    c.textAlign = 'center'; c.font = '600 13px Barlow, sans-serif';
+    for (const i of ISLANDS) if (i.name) { c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillText(i.name, X(i.x) + 1, Y(i.z) + i.r * k + 15); c.fillStyle = '#f4ecd2'; c.fillText(i.name, X(i.x), Y(i.z) + i.r * k + 14); }
+  }
+  // places to find
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `${big ? 20 : 11}px sans-serif`;
+  for (const p of POIS) c.fillText(p.icon, X(p.x), Y(p.z));
+  if (big) {
+    c.font = 'italic 12px Barlow, sans-serif'; c.fillStyle = '#ffe9a8';
+    for (const p of POIS) c.fillText(p.name, X(p.x), Y(p.z) - 18);
+  }
+  c.textBaseline = 'alphabetic';
+  for (const cr of G.crates) { const p = cr.state === 'deck' ? { x: cr.ship.x, z: cr.ship.z } : cr.wp; if (!p) continue; c.fillStyle = cr.loot === 'nuke' ? '#ffe14a' : '#f39a2b'; c.fillRect(X(p.x) - 1.5 * u, Y(p.z) - 1.5 * u, 3 * u, 3 * u); }
   for (const s of G.ships) {
     if (s.sunk) continue;
     c.save(); c.translate(X(s.x), Y(s.z)); c.rotate(-s.yaw);
@@ -329,8 +373,17 @@ function drawMap() {
     const p = me.worldPos();
     const a = me.mode === 'walk' ? me.worldYaw() : (me.stationShip()?.yaw ?? 0) + Math.PI;
     c.save(); c.translate(X(p.x), Y(p.z)); c.rotate(-a);
-    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -5); c.lineTo(3.5, 4); c.lineTo(-3.5, 4); c.closePath(); c.fill();
+    // where you're looking
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 30 * u);
+    g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 30 * u, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5); c.closePath(); c.fill();
+    c.fillStyle = '#fff'; c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(0, -5 * u); c.lineTo(3.5 * u, 4 * u); c.lineTo(-3.5 * u, 4 * u); c.closePath(); c.fill(); c.stroke();
     c.restore();
+    if (!big) {        // the name of the place you're at, under the minimap
+      const name = placeNear(p.x, p.z) || '';
+      if (name !== placeShown) { placeShown = name; $('map-name').textContent = name; $('map-name').classList.toggle('hidden', !name); }
+    }
   }
 }
 export { saveProfile, SHIP_TYPES };

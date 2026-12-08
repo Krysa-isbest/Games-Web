@@ -86,7 +86,7 @@ export function makeNormalTexture(size = 256) {
 }
 export const NORMAL_TEX = makeNormalTexture();
 
-const MAX_SHIPS = 8, MAX_ISL = 16;
+const MAX_SHIPS = 8;
 let ocean, sky, uniforms;
 
 const vert = /* glsl */`
@@ -134,19 +134,33 @@ const frag = /* glsl */`
   uniform float uTime, uAmp, uAmpSum, uFogDen;
   uniform vec3 uZenith, uHorizon, uSun, uFog;
   uniform sampler2D uNorm;
-  uniform int uShips, uIsl;
+  uniform int uShips;
+  uniform sampler2D uShore;
+  uniform vec4 uShoreMap;                 // the baked ground: x0, 1 / size, lowest height, height span
   uniform mat4 uShipInv[${MAX_SHIPS}];
   uniform vec4 uShipDim[${MAX_SHIPS}];   // half width, half length, deck top, speed
   uniform vec4 uShipShape[${MAX_SHIPS}]; // bottom width, bow start, stern taper
-  uniform vec3 uIsland[${MAX_ISL}];
+  uniform vec4 uShipShape2[${MAX_SHIPS}]; // stem rake, bow flare, transom cut / half length, bulb
   uniform vec4 uNukeRing, uNukeRing2, uNukeZone, uNukeGlow;
   uniform vec3 uNukeCol;
   varying vec3 vWorld; varying float vH; varying vec3 vNormal2; varying float vJ;
 
-  float hullHalf(float yN, float zN, float hw, vec4 sh) {
-    float w = hw * (sh.x + (1.0 - sh.x) * sqrt(clamp(yN, 0.0, 1.0)));
-    if (zN > sh.y) { float b = (zN - sh.y) / (1.0 - sh.y); w *= 1.0 - b * b * 0.92; }
-    if (zN < -0.8) { float s = (-zN - 0.8) / 0.2; w *= 1.0 - s * s * sh.z; }
+  // the same as hullHalf in ship.js (keep the two in step)
+  float hullHalf(float yN, float zN, float hw, vec4 sh, vec4 s2) {
+    float y = clamp(yN, 0.0, 1.0);
+    float w = hw * (sh.x + (1.0 - sh.x) * sqrt(y));
+    float zb = zN + s2.x * pow(1.0 - y, 1.5);
+    if (zb > sh.y) { float b = (zb - sh.y) / (1.0 - sh.y); w *= 1.0 - pow(b, 2.0 + s2.y * y * y) * 0.92; }
+    float zs = zN - s2.z * (1.0 - y) * (1.0 - y);
+    if (zs < -0.8) { float s = (-zs - 0.8) / 0.2; w *= 1.0 - s * s * sh.z; }
+    if (zs < -1.0) w = -1.0;
+    if (s2.w > 0.0 && zN > 0.84 && zN < 0.985) {
+      float dy = (y - 0.26) / 0.16;
+      if (abs(dy) < 1.0) {
+        float al = zN < 0.94 ? 1.0 : sqrt(max(0.0, 1.0 - pow((zN - 0.94) / 0.045, 2.0)));
+        w = max(w, hw * s2.w * sqrt(1.0 - dy * dy) * al);
+      }
+    }
     return w;
   }
   vec3 skyCol(vec3 d) {
@@ -162,14 +176,14 @@ const frag = /* glsl */`
     for (int i = 0; i < ${MAX_SHIPS}; i++) {
       if (i >= uShips) break;
       vec3 lp = (uShipInv[i] * vec4(vWorld, 1.0)).xyz;
-      vec4 dm = uShipDim[i], sh = uShipShape[i];
+      vec4 dm = uShipDim[i], sh = uShipShape[i], s2 = uShipShape2[i];
       if (abs(lp.z) > dm.y + 95.0 || abs(lp.x) > 45.0) continue;
       // never draw the sea inside a hull (below its deck)
       if (lp.y > 0.05 && lp.y < dm.z && abs(lp.z) < dm.y - 0.05) {
-        if (abs(lp.x) < hullHalf(lp.y / dm.z, lp.z / dm.y, dm.x, sh) - 0.12) discard;
+        if (abs(lp.x) < hullHalf(lp.y / dm.z, lp.z / dm.y, dm.x, sh, s2) - 0.12) discard;
       }
       float sp = clamp(abs(dm.w) / 9.0, 0.0, 1.3);
-      float hwW = hullHalf(0.48, clamp(lp.z / dm.y, -1.0, 1.0), dm.x, sh);
+      float hwW = hullHalf(0.48, clamp(lp.z / dm.y, -1.0, 1.0), dm.x, sh, s2);
       if (abs(lp.z) < dm.y) wake += smoothstep(0.9 + sp, 0.0, abs(lp.x) - hwW) * (0.3 + sp * 0.6);
       // a short, soft trail of churned water behind the stern (no long straight lines: they swing with the ship)
       float zb = -lp.z - dm.y * 0.9;
@@ -207,13 +221,15 @@ const frag = /* glsl */`
       return;
     }
 
-    float shallow = 0.0, shore = 0.0;
-    for (int i = 0; i < ${MAX_ISL}; i++) {
-      if (i >= uIsl) break;
-      float d = length(p - uIsland[i].xy) - uIsland[i].z;
-      shallow = max(shallow, smoothstep(28.0, 0.0, d));
-      shore += smoothstep(4.5, 0.0, abs(d)) * (0.5 + 0.5 * sin(d * 1.7 - t * 2.2));
-    }
+    // how deep the water is here (from the baked island heights): shallows, sand seen through the water, surf
+    float gh = uShoreMap.z + texture2D(uShore, (p - uShoreMap.x) * uShoreMap.y).r * uShoreMap.w;
+    float depth = vWorld.y - gh;
+    float shallow = 1.0 - smoothstep(0.5, 11.0, depth);
+    float sandy = 1.0 - smoothstep(0.1, 4.0, depth);
+    float fnS = texture2D(uNorm, p / 17.0 + vec2(t * 0.01, 0.0)).y;
+    float surfBand = smoothstep(4.0, 0.8, depth) * smoothstep(-0.2, 0.5, depth);
+    float shore = surfBand * smoothstep(0.55, 0.95, 0.5 + 0.5 * sin(depth * 2.3 + t * 1.9 + fnS * 4.0)) * 0.9;
+    shore += smoothstep(0.9, 0.05, depth) * 0.85;          // the swash where the sea meets the beach
 
     float ndv = max(dot(N, V), 0.0);
     float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
@@ -222,7 +238,8 @@ const frag = /* glsl */`
     float crest = clamp(vH / (uAmpSum * max(uAmp, 0.01)) * 0.5 + 0.5, 0.0, 1.0);
     vec3 deep = vec3(0.004, 0.035, 0.065), mid = vec3(0.01, 0.13, 0.17), shal = vec3(0.04, 0.33, 0.32);
     vec3 refr = mix(deep, mid, crest * 0.7);
-    refr = mix(refr, shal, shallow * 0.75);
+    refr = mix(refr, shal, shallow * 0.8);
+    refr = mix(refr, vec3(0.32, 0.42, 0.3), sandy * 0.65);
     float sss = pow(max(dot(V, -normalize(uSun + N * 0.6)), 0.0), 4.0) * smoothstep(0.4, 1.0, crest);
     refr += vec3(0.0, 0.32, 0.28) * sss * 0.9;
     vec3 col = mix(refr, refl, fres);
@@ -293,7 +310,7 @@ function oceanGeometry(N = 320) {
   return geo;
 }
 
-export function buildOcean(scene, islands) {
+export function buildOcean(scene, shore) {
   uniforms = {
     uTime: { value: 0 }, uAmp: { value: 1 }, uAmpSum: { value: AMP_SUM }, uFogDen: { value: 0.0021 },
     uWave: { value: WAVES.map(w => new THREE.Vector4(w.dx, w.dz, w.a, w.k)) },
@@ -304,8 +321,9 @@ export function buildOcean(scene, islands) {
     uShips: { value: 0 }, uShipInv: { value: Array.from({ length: MAX_SHIPS }, () => new THREE.Matrix4()) },
     uShipDim: { value: Array.from({ length: MAX_SHIPS }, () => new THREE.Vector4()) },
     uShipShape: { value: Array.from({ length: MAX_SHIPS }, () => new THREE.Vector4(0.8, 0.55, 0.05, 0)) },
-    uIsl: { value: Math.min(islands.length, MAX_ISL) },
-    uIsland: { value: Array.from({ length: MAX_ISL }, (_, i) => islands[i] ? new THREE.Vector3(islands[i].x, islands[i].z, islands[i].r * 0.86) : new THREE.Vector3()) },
+    uShipShape2: { value: Array.from({ length: MAX_SHIPS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uShore: { value: shore.tex },
+    uShoreMap: { value: new THREE.Vector4(shore.x0, 1 / shore.size, shore.lo, shore.span) },
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide });
   ocean = new THREE.Mesh(oceanGeometry(DETAIL[G.oceanDetail] || 320), mat);
@@ -381,8 +399,10 @@ export function updateOcean(camera) {
   for (const s of G.ships) {
     if (n >= MAX_SHIPS || s.gone) continue;
     uniforms.uShipInv.value[n].copy(s.inv);
-    uniforms.uShipDim.value[n].set(s.hw, s.hl, s.deckTop, s.sunk ? 0 : s.speed);
+    // (a ship snapped in two keeps no water out: deck height 0 turns its hole in the sea off)
+    uniforms.uShipDim.value[n].set(s.hw, s.hl, s.brk?.done ? 0 : s.deckTop, s.sunk ? 0 : s.speed);
     uniforms.uShipShape.value[n].set(s.shape.b, s.shape.bow, s.shape.st, 0);
+    uniforms.uShipShape2.value[n].set(s.shape.rake || 0, s.shape.flare || 0, s.shape.aftN || 0, s.shape.bulb || 0);
     n++;
   }
   uniforms.uShips.value = n;

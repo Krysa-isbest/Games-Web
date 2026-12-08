@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { G, S, isGuest, isHost, isOnline } from './state.js';
 import { buildOcean, updateOcean, waveHeight, SKY, setOceanDetail, setFogDensity } from './ocean.js';
-import { makeIslands, ISLANDS } from './islands.js';
-import { spawnShip, shipCollisions, removeGoneShips, updateLamps } from './ship.js';
+import { makeIslands, SHORE, updateIslands, setIslandDetail } from './islands.js';
+import { spawnShip, shipCollisions, removeGoneShips, updateLamps, updateFallingProps, clearFallingProps } from './ship.js';
+import { updateWreck, clearWreck } from './wreck.js';
 import { updateItems, updateCrates, updateSharks, clearSharks, populateShip } from './entities.js';
 import { updateAI, clearBots } from './ai.js';
 import { updateWeaponsWorld, resetWeaponsWorld, insideAnyHull } from './weapons.js';
@@ -65,7 +66,9 @@ function applyGraphics() {
   const v = VIEW[S.view] || VIEW.far;
   airFog.near = v[0]; airFog.far = v[1]; setFogDensity(v[2]);
   if (G.oceanDetail !== S.ocean) setOceanDetail(S.ocean);
+  setIslandDetail(S.ocean);                 // grass and bushes on the islands go with the sea detail
   G.fxScale = { low: 0.45, normal: 1, high: 1 }[S.particles] ?? 1;
+  G.gibScale = { low: 0.4, normal: 1, high: 1.5 }[S.particles] ?? 1;      // debris pieces alive / made a frame, wreck chunks
   document.getElementById('fps').classList.toggle('hidden', !S.showFps);
   scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.needsUpdate = true; }); });
 }
@@ -74,7 +77,7 @@ G.oceanDetail = S.ocean;
 FX.init(scene);
 initNukeFx();
 makeIslands(scene, 1337);
-buildOcean(scene, ISLANDS);
+buildOcean(scene, SHORE);
 initInput();
 applyGraphics();
 installHooks(); installActions(); installGuestHandlers(); installSharedHandlers();
@@ -117,6 +120,7 @@ function clearWorld() {
   G.game?.end?.();
   for (const s of G.ships) G.scene.remove(s.group);
   G.ships = [];
+  clearFallingProps(); clearWreck(); FX.clearGibs(); UI.toggleBigMap(false);
   for (const it of G.items) it.mesh.parent?.remove(it.mesh);
   G.items = [];
   for (const c of G.crates) c.mesh.parent?.remove(c.mesh);
@@ -253,7 +257,7 @@ function initUI() {
       G.lobby.players = G.lobby.players.filter(p => p.id !== pid);
       const a = byId.player(pid);
       if (a) {
-        for (const s of G.ships) { if (s.driver === a) { s.driver = null; s.brake = false; } if (s.crane.user === a) s.crane.user = null; for (const c of s.cannons) if (c.user === a) c.user = null; }
+        for (const s of G.ships) { if (s.driver === a) { s.driver = null; s.brake = false; } for (const c of s.cannons) if (c.user === a) c.user = null; }
         for (const it of G.items) if (it.holder === a) { it.holder = null; it.ship = a.frame; it.lp = a.frame ? a.pos.clone() : null; it.wp = a.frame ? null : a.worldPos(); G.netHook?.('despawn', 'item', it); }
         a.remove(); G.players = G.players.filter(p => p !== a);
         G.game?.onDeath?.(a, null, 'left');
@@ -287,6 +291,7 @@ addEventListener('keydown', e => {
     if (open) unlock(); else lock();
   }
   if (e.code === kb('help')) document.getElementById('help').classList.toggle('hidden');
+  if (e.code === kb('map') && !G.admin.open) UI.toggleBigMap();
 });
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); resizeUnderwater(innerWidth, innerHeight); });
 
@@ -332,6 +337,9 @@ function frame() {
   }
   if (G.running) leaveGarageCamera(camera);
   FX.update(live || !G.running ? dt : 0);
+  updateFallingProps(live || !G.running ? dt : 0);
+  updateWreck(live || !G.running ? dt : 0);
+  updateIslands(live || !G.running ? dt : 0);
   if (G.running && G.me) G.me.updateCamera(camera);
   else if (G.running) { const s = G.ships[0]; if (s) { camera.position.set(s.x + 30, 15, s.z + 30); camera.lookAt(s.x, 2, s.z); } }
   G.shake = Math.max(0, (G.shake || 0) - dt * 2.5);

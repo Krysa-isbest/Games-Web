@@ -40,6 +40,8 @@
   <div id="weapon" class="card"></div>
   <div id="ship-panel" class="card hidden"></div>
   <canvas id="minimap" width="190" height="190"></canvas>
+  <div id="map-name" class="hidden"></div>
+  <div id="bigmap" class="hidden"><canvas width="760" height="760"></canvas><small>M — close the map</small></div>
   <div id="prompt" class="hidden"></div>
   <div id="nuke" class="hidden"></div>
   <div id="dead" class="hidden"><b>YOU DIED</b><small id="dead-t"></small></div>
@@ -97,6 +99,62 @@
   <section id="tab-news" class="menu-main hidden">
     <h2 class="section-title">What's new</h2>
     <div class="news card-glass">
+      <h3>v0.6.17 · Remaster part 7: polish</h3>
+      <ul>
+        <li>The stern crane is gone. Swim out to supply crates and open them in the water, then climb back aboard by a ladder. Its keys are gone from the controls too.</li>
+        <li>New sounds: shells whiz past you, mortar bombs whistle as they come down near you, spent cases clink on the deck, the breech clanks shut when a big gun is ready again, and each rocket hisses out of the pod. You can add your own files for all of them in audio/list.json (whiz, incoming, clink, breech, rocket).</li>
+        <li>Faster on slower PCs: the deck guns are drawn in about half the batches, and on Low particles the smoke trails are shorter and lighter.</li>
+        <li>Not tested yet: tell us if anything looks or sounds off.</li>
+      </ul>
+      <h3>v0.6.16 · Remaster part 6: deck guns, trails and blasts</h3>
+      <ul>
+        <li>Every deck gun has a new model: the deck gun with its shield and recoiling barrel, the twin autocannon, the mortar, the 4-tube rocket pod, the torpedo tube and the warships' turret.</li>
+        <li>Guns kick when they fire: barrels slam back and return, and empty shells fly out of the deck gun and drop under the autocannon. Rockets leave the pod one by one and are loaded back in during the reload. The torpedo slides out of its tube when it's ready.</li>
+        <li>Shells leave glowing tracers and smoke trails. Rockets leave a flame and a thick white smoke trail.</li>
+        <li>Muzzle blasts: a flash and a cone of fire, rings of smoke, sparks, fire out of the muzzle brakes, and the blast flattens the water under the gun. Rockets have a back-blast.</li>
+        <li>Impacts: a shell landing in the sea throws up a tall white column of water. Explosions have a bigger fireball, showers of sparks, burning bits on smoke trails and smoke that hangs around. Hits on islands throw up dirt.</li>
+        <li>Not tested yet: tell us if anything looks off.</li>
+      </ul>
+      <h3>v0.6.15 · Remaster part 5: weapons in your hands</h3>
+      <ul>
+        <li>Every gun has a new model with its real shape: pistol, revolver, SMG, AK, LMG, pump shotgun and bolt-action sniper, with proper iron sights you can aim down.</li>
+        <li>Moving parts: the pistol slide kicks back (and locks open when the mag is empty), the AK's charging handle runs with every shot, the shotgun is pumped and the sniper's bolt is worked after each shot, the revolver's cylinder turns. Casings fly out when the gun is worked.</li>
+        <li>Real reloads: your left hand pulls the mag out and brings a new one, then pulls the charging handle. Shells go into the shotgun one at a time, the revolver's cylinder swings out and drops six empties, and the LMG's cover opens for a new box.</li>
+        <li>New hands in gloves, with fingers. Grenades: you pull the pin, wind up and throw.</li>
+        <li>Fixed: the red dot sight. It used to be a solid black box in front of your eye. Now it's an open sight with a clear lens and a glowing red dot to aim with.</li>
+        <li>Your gun no longer sticks through walls when you stand close to them. New-looking suppressor, compensator, vertical grip and 4× scope.</li>
+      </ul>
+      <h3>v0.6.14 · Remaster part 4: the map</h3>
+      <ul>
+        <li>New islands, each with a coastline of its own: palm islands with wide beaches, hills and a sheltered bay; rocky islands with cliffs all round and one cove where you can land; low sandbars; tall sea stacks.</li>
+        <li>Palms and grass sway in the wind, with bushes, cypress trees, boulders and driftwood on the beaches.</li>
+        <li>Places to find: Lantern Point lighthouse (its light turns), Fisher's jetty with huts and a rowing boat, the Old fort with its cannons, and the Wreck of the Rusty Maiden stranded on a sandbar. Gulls circle them, and buoys mark the way into the bays.</li>
+        <li>The sea turns light over shallow water, you can see the sand through it, and surf rolls in onto the beaches.</li>
+        <li>Walking on islands: you can't climb cliffs or walk through buildings, palms and big rocks. You can climb out of the water onto the jetty or a low rock, or dive (C) to swim under the jetty.</li>
+        <li>Ships run aground on the real coastline. The minimap shows the real islands and places, where you're looking, and the name of the place you're at. M opens a big map with all the names.</li>
+      </ul>
+      <h3>v0.6.13 · Remaster part 3: gibs and destruction</h3>
+      <ul>
+        <li>Debris is smaller and there's much more of it: every broken block throws chips, bent plates, wooden splinters or glass shards, flying away from the blast that broke it. Bullets flick little chips off whatever they hit.</li>
+        <li>Debris lands on decks and rides along with the ship for a while. In the sea, wood floats and drifts and steel sinks. Some pieces come off burning and trail fire and smoke.</li>
+        <li>Shoot away everything holding a piece of a ship (a railing, a corner of a cabin, the tip of the bow) and it breaks off in one chunk: it falls onto the deck below, tips over edges and later crumbles, or drops into the sea and floats or sinks.</li>
+        <li>Big ships (and small ones that are badly shot up in the middle) snap in two where the hull is weakest as they sink, both halves rearing up as they go down.</li>
+        <li>Planks, crates and bits of cabin float up where a ship went down. The Particles setting sets how much debris there is (High allows the most).</li>
+        <li>Fixed: a short bit of railing between two gun mounts used to float in the air with no post under it.</li>
+      </ul>
+      <h3>v0.6.12 · Remaster part 2: ship looks</h3>
+      <ul>
+        <li>New hull shapes on all 10 ships: raked bows that flare out towards the deck, bulbous bows on the container ship and the cruise liner, sonar bulbs on the frigate and destroyer, cut-up transoms, and bow bulwarks that sweep up to the stem.</li>
+        <li>Every ship carries its name on the bow and the stern, painted in the blocks, so you can shoot it off. On your own ship it's your name. Warships carry a hull number instead, with grey camouflage, missile hatches and helipads on the bigger ones.</li>
+        <li>More detail everywhere: a stripe that sweeps up at the bow, company colours on the ferry and cruise liner, rust streaks on the workboats, draft marks, sun visors over the bridges, railings round the roofs, yellow walkway lines, hazard stripes round the stairwell, a proper floor inside the cabin, and ribs and deck beams in the holds.</li>
+        <li>New deck gear: bollards, life rings, life rafts, searchlights, satellite domes, a bow mast on the container ship, push knees on the tug, net floats and fish boxes on the trawler, a close-in gun, decoy launchers and radar panels on the warships, davits for the lifeboats.</li>
+        <li>Damage shows: blocks round a hole are scorched black, quick repairs show as wooden plank patches until the dock gives you fresh paint, badly holed ships smoke, and funnels, masts, lifeboats and other gear fall into the sea when the blocks under them are shot away (repairing those blocks brings them back).</li>
+      </ul>
+      <h3>v0.6.11 · Remaster part 1: ship fixes</h3>
+      <ul>
+        <li>Your own shells, rockets and turret shots no longer hit the ship that fired them (a turret swung over your own bridge, a gun on a rolling deck, a ship sailing into its own shots). A mortar lobbed too close can still come back down on you. Online, guests no longer see their friends' shots blow up on their own ship.</li>
+        <li>You can always walk to the back of the ship: on the tugboat the engine blocked the door to the stern hold and the plank storage. Every ship is now checked when it's built, so the engine never blocks the way to the planks.</li>
+      </ul>
       <h3>v0.6.10</h3>
       <ul>
         <li>The nuke, even bigger: lightning crackles through the mushroom cloud and down its stem to the sea (with thunder), a crown of sea water is thrown high into the air around ground zero, and burning wreckage arcs out of the fireball trailing smoke.</li>

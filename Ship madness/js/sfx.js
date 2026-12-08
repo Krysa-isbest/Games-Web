@@ -114,7 +114,6 @@ export const sfx = {
   coin() { tone({ f0: 1320, dur: 0.12, type: 'triangle', gain: 0.18 }); tone({ f0: 1760, dur: 0.18, type: 'triangle', gain: 0.18, delay: 0.08 }); },
   levelup() { [523, 659, 784, 1046].forEach((f, i) => tone({ f0: f, dur: 0.25, type: 'triangle', gain: 0.22, delay: i * 0.1 })); },
   bite(pos) { noise({ dur: 0.18, freq: 400, q: 2, type: 'bandpass', gain: 0.7, pos }); },
-  crane() { tone({ f0: 160, f1: 150, dur: 0.15, type: 'sawtooth', gain: 0.04 }); },
   bell() { tone({ f0: 880, dur: 1.2, gain: 0.25 }); tone({ f0: 1320, dur: 0.9, gain: 0.12 }); },
   horn() { tone({ f0: 110, dur: 1.6, type: 'sawtooth', gain: 0.18 }); tone({ f0: 165, dur: 1.6, type: 'sawtooth', gain: 0.12 }); },
   siren() { for (let i = 0; i < 3; i++) { tone({ f0: 500, f1: 900, dur: 0.6, type: 'sawtooth', gain: 0.18, delay: i * 1.2 }); tone({ f0: 900, f1: 500, dur: 0.6, type: 'sawtooth', gain: 0.18, delay: i * 1.2 + 0.6 }); } },
@@ -139,6 +138,23 @@ export const sfx = {
   whoosh() { noise({ dur: 0.35, freq: 900, q: 0.8, type: 'bandpass', sweep: 3, gain: 0.12, attack: 0.08 }); },
   crackle(pos) { noise({ dur: 0.05, freq: 3000, q: 2, type: 'bandpass', gain: 0.2, pos }); },
   bounce(pos) { tone({ f0: 900, f1: 700, dur: 0.05, type: 'triangle', gain: 0.2, pos }); },
+  // v0.6.17: deck gun sounds
+  // a shell flying close past you (big = 0 for autocannon rounds .. 1.5 for a naval shell)
+  whiz(pos, big = 1) {
+    if (big < 0.5) { noise({ dur: 0.12, freq: 3200, q: 1.5, type: 'bandpass', sweep: 0.5, gain: 0.35, pos }); return; }
+    noise({ dur: 0.55 + big * 0.2, freq: 1500, q: 1.2, type: 'bandpass', sweep: 0.35, gain: 0.5, pos, attack: 0.12 });
+    tone({ f0: 760, f1: 330, dur: 0.6 + big * 0.2, type: 'triangle', gain: 0.07, pos });
+  },
+  // a mortar bomb coming down near you: the falling whistle (t = seconds until it lands)
+  incoming(pos, t = 1.2) { tone({ f0: 1500, f1: 520, dur: t, gain: 0.09, pos }); noise({ dur: t, freq: 2200, q: 6, type: 'bandpass', sweep: 0.4, gain: 0.12, pos, attack: t * 0.5 }); },
+  // a spent case landing on the deck (delay = when)
+  clink(pos, big = 1, delay = 0) {
+    for (let i = 0; i < (big ? 3 : 1); i++) tone({ f0: (big ? 1900 : 3400) * (1 - i * 0.06), dur: 0.09, type: 'triangle', gain: (big ? 0.16 : 0.08) / (1 + i), pos, delay: delay + i * 0.11 });
+  },
+  // the breech closing on a fresh round: the gun is ready
+  breech(pos) { noise({ dur: 0.07, freq: 900, q: 2, type: 'bandpass', gain: 0.55, pos }); tone({ f0: 210, f1: 140, dur: 0.08, type: 'square', gain: 0.08, pos }); noise({ dur: 0.04, freq: 2600, q: 4, type: 'bandpass', gain: 0.3, pos, delay: 0.09 }); },
+  // one rocket leaving its tube
+  rocket(pos) { noise({ dur: 0.5, freq: 2600, sweep: 0.5, gain: 0.45, pos, attack: 0.02 }); },
 };
 
 // ---------- your own sound files (audio/list.json -> audio/sfx/...) ----------
@@ -179,7 +195,7 @@ function playSample(name, pos) {
   return true;
 }
 // which argument of each effect is its position in the world
-const POS_ARG = { shot: 1, cannon: 0, boom: 0, wood: 0, splash: 0, hammer: 0, bite: 0, crash: 0, crackle: 0, bounce: 0, c4: 0, knock: 0, anchor: 0, ratchet: 0 };
+const POS_ARG = { shot: 1, cannon: 0, boom: 0, wood: 0, splash: 0, hammer: 0, bite: 0, crash: 0, crackle: 0, bounce: 0, c4: 0, knock: 0, anchor: 0, ratchet: 0, whiz: 0, incoming: 0, clink: 0, breech: 0, rocket: 0 };
 // gun types that can have their own files (audio/list.json: cannon_autocannon, cannon_mortar...); else "cannon"
 const CANNON_SLOT = { ac: 'cannon_autocannon', mortar: 'cannon_mortar', rocket: 'cannon_rockets', torpedo: 'cannon_torpedo' };
 const synths = { ...sfx };

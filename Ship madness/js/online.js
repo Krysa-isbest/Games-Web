@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import { G, P, S, isGuest, isHost, isOnline, rand, damp, angDiff, clamp } from './state.js';
 import { NET, on, send, broadcast, sendFast, act } from './net.js';
 import { spawnShip, PLANK_FIX, FURN_K } from './ship.js';
-import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, hookCrate, releaseCrate, crateWorld, ITEMS, raySphere } from './entities.js';
+import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, crateWorld, ITEMS, raySphere } from './entities.js';
 import { Bot } from './ai.js';
-import { addProjectile, fireCannon, explode, placeC4, detonateC4, armNuke, nukeVisual, nukeBoomVisual, NUKE_R } from './weapons.js';
+import { addProjectile, fireCannon, cannonFx, explode, placeC4, detonateC4, armNuke, nukeVisual, nukeBoomVisual, NUKE_R } from './weapons.js';
+import { cannonOf } from './cannons.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
 import { talking } from './voice.js';
@@ -219,10 +220,15 @@ function packVox(list) {
   }
   const gaps = a => { a.sort((x, y) => x - y); let p = 0; return a.map(n => { const d = n - p; p = n; return d; }); };
   const out = [];
+  // f: 0 broke, 1 fixed in a hurry (shows a plank patch), 2 fixed properly (fresh paint), 3 came off with a loose
+  // piece (guests drop it as a falling chunk)
   for (const [sid, m] of per) {
-    const rem = [], add = [];
-    for (const [n, f] of m) (f ? add : rem).push(n);
-    out.push([sid, gaps(rem), gaps(add)]);
+    const rem = [], add = [], clean = [], chunk = [];
+    for (const [n, f] of m) (f === 3 ? chunk : f === 2 ? clean : f ? add : rem).push(n);
+    const e = [sid, gaps(rem), gaps(add)];
+    if (clean.length || chunk.length) e.push(gaps(clean));
+    if (chunk.length) e.push(gaps(chunk));
+    out.push(e);
   }
   return out;
 }
@@ -234,7 +240,6 @@ export function sendMyState(dt) {
   psT = 1 / 20;
   const ps = { t: 'ps', id: G.net.id, q: ++psN, ts: Math.round(performance.now()) / 1000, s: me.frame?.id ?? null, p: [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)], yaw: r2(me.yaw), pitch: r2(me.pitch), mode: me.mode, alive: me.alive, hp: Math.round(me.hp), sea: me.inSea, uw: me.underwater, sw: me.swimming, talk: talking(), hold: me.holding?.id ?? null, cr: me.crouch > 0.5 ? 1 : 0 };
   if (me.mode === 'wheel' && me.station) { const s = me.station; ps.drive = [s.id, r2(s.throttle), r2(s.rudderIn), s.brake ? 1 : 0]; }
-  if (me.mode === 'crane' && me.station) { const s = me.station, c = s.crane; ps.crane = [s.id, r2(c.yaw), r2(c.reach), r2(c.drop)]; }
   if (me.mode === 'cannon') { const { ship, c } = me.station; ps.gun = [ship.id, ship.cannons.indexOf(c), r2(c.yaw), r2(c.pitch)]; }
   sendFast('*', ps);
 }
@@ -259,13 +264,6 @@ export function installActions() {
     if (s.driver === who) { s.driver = null; s.rudderIn = 0; s.brake = false; }
     return true;
   };
-  A.crane = (pid, sid, take) => {
-    const s = byId.ship(sid), who = avatarOf(pid);
-    if (!s) return false;
-    if (take) { if (s.crane.user && s.crane.user !== who && s.crane.user.alive !== false) return false; s.crane.user = who; return true; }
-    if (s.crane.user === who) s.crane.user = null;
-    return true;
-  };
   A.anchor = (pid, sid) => byId.ship(sid)?.toggleAnchor() ?? false;
   A.hammerCell = (pid, sid, n) => { const s = byId.ship(sid); if (!s || !s.orig[n]) return false; const ok = s.restoreCell(n); if (ok) { const [i, j, k] = s.ijk(n); sfx.knock(s.toWorld(v1.set(s.xOf(i), s.yOf(j), s.zOf(k)))); } return ok; };
   A.fixEngine = (pid, sid, amount) => { const s = byId.ship(sid); if (!s) return false; s.repairEngine(Math.min(20, Math.max(0, amount))); return true; };
@@ -287,16 +285,6 @@ export function installActions() {
     if (c.cd < 0.25) c.cd = 0;      // the guest's reload ran out a moment before ours: lag, let it fire
     G.fxBy = pid;                  // the guest already shows this shot: don't send it back to them
     try { return fireCannon(s, c, avatarOf(pid), mul); } finally { G.fxBy = null; }
-  };
-  A.grab = (pid, sid) => {
-    const s = byId.ship(sid);
-    if (!s) return null;
-    const cr = s.crane;
-    if (cr.held) { releaseCrate(cr.held); cr.held = null; return 'released'; }
-    const hk = s.hookWorld(v1);
-    const near = G.crates.find(c => c.state !== 'fall' && c.state !== 'hook' && crateWorld(c, v2).distanceTo(hk) < 1.8);
-    if (near) { hookCrate(near, s); cr.held = near; return 'grabbed'; }
-    return null;
   };
   A.openCrate = (pid, cid) => {
     const c = byId.crate(cid);
@@ -381,13 +369,16 @@ export function installGuestHandlers() {
   });
   on('vox', m => {
     let fx = 0;
-    for (const [sid, rem, add] of m.v || []) {
+    for (const [sid, rem, add, clean, chunk] of m.v || []) {
       const s = byId.ship(sid);
       if (!s) continue;
       let n = 0;
-      for (const d of rem) { n += d; s.removeCell(n, ++fx < 160); }     // debris for the first ones only
+      for (const d of rem) { n += d; s.removeCell(n, ++fx < 400); }     // debris for the first ones only
+      if (chunk?.length) { n = 0; const list = []; for (const d of chunk) { n += d; list.push(n); } s.dropChunks(list); }
       n = 0;
       for (const d of add) { n += d; s.restoreCell(n); }
+      n = 0;
+      for (const d of clean || []) { n += d; s.restoreCell(n, false); }
     }
   });
   on('snap', applySnap);
@@ -473,7 +464,6 @@ export function installSharedHandlers() {
     if (!a.apply(m)) return;          // an old update that came in late
     if (isHost()) {     // drivers and gunners steer through their state
       if (m.drive) { const s = byId.ship(m.drive[0]); if (s && s.driver === a) { s.throttle = m.drive[1]; s.rudderIn = m.drive[2]; s.brake = !!m.drive[3]; } }
-      if (m.crane) { const s = byId.ship(m.crane[0]); if (s && s.crane.user === a) { s.crane.yaw = m.crane[1]; s.crane.reach = m.crane[2]; s.crane.drop = m.crane[3]; } }
       if (m.gun) { const c = byId.ship(m.gun[0])?.cannons[m.gun[1]]; if (c && c.user === a) { c.yaw = m.gun[2]; c.pitch = m.gun[3]; } }
     }
   });
@@ -494,12 +484,18 @@ function playFx(m) {
   if (m.k === 'shot') { const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w, a, m.q); if (!m.q) FX.flash(a.x, a.y, a.z, 2); }
   else if (m.k === 'tr') { const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w || 'ak', a); }
   else if ((m.k === 'cannon' || m.k === 'proj') && m.by && m.by === G.net.id) return;     // my own shot: I showed it already
-  else if (m.k === 'cannon') { const p = P3(m.p), d = P3(m.d), big = m.t === 'ac' ? 0.35 : 1; for (let i = 0; i < 8 * big; i++) FX.smoke(p.x + d.x * i * 0.3, p.y, p.z + d.z * i * 0.3, 1.1 * big); FX.flash(p.x, p.y, p.z, 14 * big); sfx.cannon(p, m.t || 'ball'); }
-  else if (m.k === 'proj') { if (isGuest()) addProjectile(m.kind, P3(m.p), P3(m.v), null, { visual: true }); }
+  else if (m.k === 'cannon') {
+    // v0.6.16: the gun that fired recoils here too (rockets leave its pod, the torpedo slides back in)
+    const p = P3(m.p), d = P3(m.d), s = m.s != null ? byId.ship(m.s) : null, c = s?.cannons?.[m.i] || null;
+    if (c && isGuest()) c.cd = Math.max(c.cd || 0, cannonOf(c).reload);
+    cannonFx(s, c, p, d, m.t || 'ball'); sfx.cannon(p, m.t || 'ball');
+  }
+  else if (m.k === 'proj') { if (isGuest()) addProjectile(m.kind, P3(m.p), P3(m.v), null, { visual: true, from: m.f != null ? byId.ship(m.f) : null }); }
   else if (m.k === 'boom') { if (isGuest()) explode(P3(m.p), { r: m.r, visualOnly: true, sound: m.s || true }); }
   else if (m.k === 'nuke') nukeVisual(m.x, m.z, m.time);
   else if (m.k === 'nukeBoom') nukeBoomVisual(m.x, m.z);
   else if (m.k === 'splash') { FX.splash(m.p[0], m.p[1], m.p[2], m.s); sfx.splash(P3(m.p), m.s); }
+  else if (m.k === 'scrub') byId.ship(m.id)?.clearScars();      // a full repair: fresh paint, no patches or soot
 }
 
 // ---------- text chat ----------

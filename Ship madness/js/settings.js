@@ -8,12 +8,12 @@ const $ = id => document.getElementById(id);
 let tab = 'general', H = null, listening = null, meterRaf = 0, shownTab = null;
 export function initSettings(h) {
   H = h;
-  // the secret rat: code 1235 switches the supply-crate panel on or off (P in any game, just for you)
+  // the secret rat: code 1236 switches the supply-crate panel on or off (P in any game, just for you)
   const rat = $('settings-rat'), msg = $('settings-rat-msg');
   let msgT = 0;
   if (rat) rat.onclick = () => {
     const code = prompt('?');
-    if (code == null || code.trim() !== '1235') return;
+    if (code == null || code.trim() !== '1236') return;
     S.lootPanel = !S.lootPanel; saveSettings();
     msg.textContent = S.lootPanel ? 'Enabled' : 'Disabled';
     msg.classList.add('on'); clearTimeout(msgT); msgT = setTimeout(() => msg.classList.remove('on'), 2500);
@@ -67,7 +67,7 @@ function controls() {
   const used = {};
   for (const [a, c] of Object.entries(BINDS)) (used[c] ||= []).push(a);
   // keys that are allowed to share (they are used in different situations)
-  const pairs = [['crouch', 'crane'], ['jump', 'grab'], ['reload', 'anchor'], ['reload', 'craneUp'], ['anchor', 'craneUp']];
+  const pairs = [['reload', 'anchor']];
   const okShare = new Set(pairs.flatMap(([a, b]) => [a + '|' + b, b + '|' + a]));
   const groups = {};
   for (const [a, d] of Object.entries(ACTIONS)) (groups[d.group] ||= []).push(a);
