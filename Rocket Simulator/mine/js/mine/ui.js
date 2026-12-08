@@ -176,7 +176,8 @@ export class MineUI {
       ['sRes', 'oRes', 'res', pct], ['sFov', 'oFov', 'fov', (v) => v + '°'], ['sSens', 'oSens', 'sens', (v) => '×' + (+v).toFixed(2)]];
     for (const [id, , key] of sliders) {
       const el = $(id);
-      el.oninput = () => { S[key] = +el.value; this.settingChanged(key, h); };
+      if (!el) continue;     // an older index.html without this slider must not stop the game
+      el.oninput =() => { S[key] = +el.value; this.settingChanged(key, h); };
     }
     // switches
     for (const [id, key] of [['sRing', 'ring'], ['sAA', 'aa']]) {
@@ -194,7 +195,7 @@ export class MineUI {
       });
     });
     this.showSettings = () => {
-      for (const [id, out, key, fmt] of sliders) { $(id).value = S[key]; $(out).textContent = fmt(S[key]); }
+      for (const [id, out, key, fmt] of sliders) { if (!$(id)) continue; $(id).value = S[key]; $(out).textContent = fmt(S[key]); }
       $('sRing').checked = S.ring; $('sAA').checked = S.aa;
       document.querySelectorAll('#menu .seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(S[seg.dataset.key]) === b.dataset.v)));
       $('qCustom').classList.toggle('hidden', S.quality !== 'custom');
