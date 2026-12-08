@@ -186,6 +186,12 @@ const GAMES = [
     desc: 'Test real explosives on a desert military range, from a firecracker to a 50-megaton bomb. Blasts follow real physics: fireballs, shock waves, craters and mushroom clouds at true scale. Place devices by hand or order them flown out by helicopter or cargo plane, link them into timed chains, watch from the bunker, earn money from every test and clear new tiers at the Quartermaster. Drive your jeep around the base, and stay out of the red ring.',
     mp: 'Online co-op · up to 6', mpNote: 'Online with up to 6 players: one hosts a room (J in the game) and friends join with its 5-letter code.', lang: 'English', genre: 'Simulation · First person',
     updating: true, changelog: [
+      { version: '2.7.1', date: '2026-12-08', notes: [
+        'Fixed: the land, mountains and trees around the mine did not show (a shader error)',
+        'Fixed: a loud rushing noise that started after visiting the mine and never stopped',
+        'No wind outside any more; new "Cave wind" volume slider for the draught in the mine',
+        'Wires now lie on top of the floor and over the rails instead of going through them',
+      ] },
       { version: '2.7', date: '2026-12-08', notes: [
         'THE MINE, a whole world outside: the small yard is now the top of a long valley, with hills on both sides and high mountains closing the view all round.',
         'Hollow Peak, the old town, stands down the valley road: a mercantile and a saloon with painted false fronts, a bunkhouse, cabins (one with its roof fallen in), a chapel with its bell, a water tower, a well, a broken wagon and a little graveyard. Nobody has lived there since 1881. Walls stop you, doorways let you in, and you stand on the floors and boardwalks.',
@@ -1015,6 +1021,18 @@ const GAMES = [
     desc: 'Sink ships in first person. Blow voxel holes in tugboats, yachts, ferries, container ships and cruise liners, patch the leaks with planks, bail out the water, board the enemy and kill their captain. Watch out for the sharks.',
     mp: 'Online · up to 4 · voice chat', lang: 'English', genre: 'Naval FPS · voxel destruction',
     updating: true, changelog: [
+      { version: '0.6.13', date: '2026-12-08', notes: [
+        'Remaster part 3, gibs and destruction: much more debris, and smaller: chips, bent plates, splinters and glass shards fly away from the blast. It lands on decks and rides along, wood floats, steel sinks, and some pieces burn.',
+        'Pieces of a ship that nothing holds any more (railings, cabin corners, the tip of the bow) break off in one chunk: they fall onto the deck below and crumble, or drop into the sea.',
+        'Big ships, and badly shot-up small ones, snap in two as they sink. Planks, crates and bits of cabin float up where a ship went down.',
+        'The Particles setting now also sets how much debris there is. Fixed a bit of railing floating in the air between gun mounts.',
+      ] },
+      { version: '0.6.12', date: '2026-12-08', notes: [
+        'Remaster part 2, ship looks: new hull shapes on all 10 ships (raked and flared bows, bulbous bows on the container ship and cruise liner, cut-up transoms, bow bulwarks that sweep up to the stem).',
+        'Every ship has its name painted on the bow and the stern in the blocks (your own name on your ship). Warships get a hull number, grey camouflage, missile hatches and helipads.',
+        'More detail: sweeping stripes, company colours, rust streaks, draft marks, bridge sun visors, roof railings, walkway lines, hazard stripes, cabin floors, and ribs and beams in the holds. New deck gear: bollards, life rings, life rafts, searchlights, satellite domes, radar panels, a close-in gun and more.',
+        'Damage shows: scorched blocks round holes, plank patches where you repaired (the dock repaints them), smoke from badly holed ships, and deck gear falls into the sea when the blocks under it are shot away.',
+      ] },
       { version: '0.6.11', date: '2026-12-07', notes: [
         'Remaster part 1, ship fixes: your own shells, rockets and turret shots no longer hit the ship that fired them (a mortar lobbed too close can still come back down on you), and online, guests no longer see their friends\' shots blow up on their own ship.',
         'You can always walk to the back of the ship: on the tugboat the engine blocked the door to the stern hold and the plank storage. Every ship is now checked when it\'s built, so the engine never blocks the way to the planks.',
