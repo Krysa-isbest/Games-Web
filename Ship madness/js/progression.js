@@ -1,6 +1,6 @@
 // Levels, Ferryman Tokens (FT), unlocks and the per-mode kit (ship, cannons, upgrades, loadout, attachments, skill).
 // FFA and the campaign each have their own level, FT and unlocks. The sandbox owns everything for free.
-import { P, saveProfile, newKit } from './state.js';
+import { G, P, saveProfile, newKit } from './state.js';
 import { WEAPONS, ATTACH } from './weapons.js';
 import { SHIP_TYPES, ARMOR_PER_LVL, PUMP_RATES, ENGINE_LVL, RACK_STACK, RACK_CAP } from './ship.js';
 import { CANNONS } from './cannons.js';
@@ -39,9 +39,30 @@ export const UPGRADES = {
   armor: { name: 'Hull plating', desc: 'Every hull block takes more hits before it breaks, so shells punch smaller holes.', price: [300, 650, 1100], fx: lv => lv ? `+${Math.round(lv * ARMOR_PER_LVL * 100)} % hull toughness` : 'standard hull' },
   pump: { name: 'Bilge pump', desc: 'Pumps the water out of the hold by itself, all the time.', price: [250, 550, 950], fx: lv => lv ? `pumps ${PUMP_RATES[lv]} m³/s` : 'no pump' },
   engine: { name: 'Engine tuning', desc: 'More top speed, faster acceleration and tighter turns.', price: [200, 450, 800], fx: lv => lv ? `+${Math.round(lv * ENGINE_LVL.speed * 100)} % speed · +${Math.round(lv * ENGINE_LVL.acc * 100)} % acceleration · +${Math.round(lv * ENGINE_LVL.turn * 100)} % turning` : 'stock engine' },
+  lifeboat: { name: 'Lifeboat', desc: 'A small wooden boat with an outboard motor hangs off your stern. Lower it any time; it floats free when your ship sinks. Up to 4 aboard. It is fast but very weak, and while you sit in it, enemy fire hits the boat instead of you.', price: [400], fx: lv => lv ? 'a lifeboat on the stern' : 'no lifeboat' },
   racks: { name: 'Plank racks', desc: 'Bigger plank stacks: grab several planks at once from the storage and nail them one after another, so you run back less. The storage holds more too.', price: [200, 450, 800], fx: lv => `${RACK_STACK[lv]} plank${RACK_STACK[lv] > 1 ? 's' : ''} a trip · storage holds ${RACK_CAP[lv]}` },
 };
+export const upgradeMax = what => UPGRADES[what].price.length;
 export const gunPrice = n => 150 + 150 * n;
+// bulletproof vests (personal, per mode; Advanced games only): less damage from bullets and shells
+export const VESTS = [
+  { name: 'No vest', cut: 0 },
+  { name: 'Light vest', cut: 0.25, price: 250 },
+  { name: 'Medium vest', cut: 0.5, price: 600 },
+  { name: 'Heavy vest', cut: 0.75, price: 1000 },
+];
+export const VEST_KINDS = new Set(['bullet', 'cannon', 'boom']);     // not drowning, storm, fire, sharks or the nuke
+export const advancedOn = () => G.advanced !== false;               // the Advanced setup option (Part 9) will set G.advanced
+export const vestCut = (k, kind) => advancedOn() && VEST_KINDS.has(kind) ? (VESTS[k?.vest || 0]?.cut || 0) : 0;
+export function buyVest(mode) {
+  const k = kit(mode), next = VESTS[(k.vest || 0) + 1];
+  if (!next) return 'max';
+  if (mode !== 'sandbox') { const p = prog(mode); if (p.ft < next.price) return 'poor'; p.ft -= next.price; }
+  k.vest = (k.vest || 0) + 1;
+  saveProfile();
+  return 'ok';
+}
+export function sellVest(mode) { const k = kit(mode); if (mode === 'sandbox') { k.vest = Math.max(0, (k.vest || 0) - 1); saveProfile(); } }
 
 // ---------- crew you hire (per mode). Each has a rank 1..3 (train them for FT); your ship has def.crew berths ----------
 // fx(rank) = what they do at that rank (shown in the Garage); the game reads the numbers from CREW_FX
@@ -140,6 +161,7 @@ export function shipCfg(mode, key) {
   if (!k.ships[key]) k.ships[key] = { guns: 0, armor: 0, pump: 0, engine: 0, racks: 0 };
   if (!k.ships[key].gunTypes) k.ships[key].gunTypes = [];
   if (k.ships[key].racks == null) k.ships[key].racks = 0;          // saves from before v0.6.21
+  if (k.ships[key].lifeboat == null) k.ships[key].lifeboat = 0;    // saves from before v0.6.23
   return k.ships[key];
 }
 // which gun type sits on gun pair n
@@ -157,7 +179,7 @@ export function upgradePrice(mode, key, what) {
   const c = shipCfg(mode, key);
   if (what === 'guns') return c.guns >= SHIP_TYPES[key].maxGuns ? null : gunPrice(c.guns);
   const lv = c[what];
-  return lv >= 3 ? null : UPGRADES[what].price[lv];
+  return lv >= upgradeMax(what) ? null : UPGRADES[what].price[lv];
 }
 export function buyUpgrade(mode, key, what) {
   const price = upgradePrice(mode, key, what);

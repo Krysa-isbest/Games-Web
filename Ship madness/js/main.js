@@ -6,6 +6,7 @@ import { makeIslands, SHORE, updateIslands, setIslandDetail } from './islands.js
 import { spawnShip, shipCollisions, removeGoneShips, updateLamps, updateFallingProps, clearFallingProps } from './ship.js';
 import { updateWreck, clearWreck } from './wreck.js';
 import { updateItems, updateCrates, updateSharks, clearSharks, populateShip } from './entities.js';
+import { updateLifeboats, clearLifeboats } from './lifeboat.js';
 import { updateAI, clearBots } from './ai.js';
 import { updateWeaponsWorld, resetWeaponsWorld, insideAnyHull } from './weapons.js';
 import { FX } from './fx.js';
@@ -131,7 +132,7 @@ function clearWorld() {
   G.items = [];
   for (const c of G.crates) c.mesh.parent?.remove(c.mesh);
   G.crates = [];
-  clearBots(); clearSharks(); resetWeaponsWorld();
+  clearBots(); clearSharks(); resetWeaponsWorld(); clearLifeboats();
   if (G.me) { G.me.dispose(); for (const ch of [...G.camera.children]) G.camera.remove(ch); }
   for (const p of G.players) if (p.isRemote) p.remove();
   G.me = null; G.players = []; G.game = null; G.voxOut = [];
@@ -325,6 +326,7 @@ function frame() {
     for (const p of G.players) if (p.isRemote) p.update(dt);
     updateItems(dt);
     updateCrates(dt);
+    updateLifeboats(dt);
     updateSharks(dt);
     updateWeaponsWorld(dt);
     G.game?.update(dt);

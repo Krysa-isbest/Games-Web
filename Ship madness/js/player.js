@@ -16,6 +16,8 @@ import { FX } from './fx.js';
 import { sfx } from './sfx.js';
 import { showRepair, showLeaks } from './repairfx.js';
 import { shotPath, maxRange, leadFor, isEnemyShip, leadOn, showLead, hideLead } from './aimhelp.js';
+import { rideRaft, leaveRaft, raftInteract, raftHurt, RAFT_KINDS } from './lifeboat.js';
+import { vestCut } from './progression.js';
 
 const HALF = 0.3, STAND_H = 1.7, CROUCH_H = 1.15, STAND_EYE = 1.6, CROUCH_EYE = 1.05;
 const CLIFF = 1.25;          // ground steeper than this (rise per metre) can't be walked up
@@ -96,6 +98,9 @@ export class Player {
   hurt(amount, by, kind, from) {
     if (!this.alive || G.admin.god) return;
     if (by?.crew && by.team === this.team) return;          // your own hired crew never hurt you
+    // in a lifeboat, fire aimed at you hits the boat
+    if (this.mode === 'raft' && this.raft?.state === 'float' && RAFT_KINDS.has(kind)) { raftHurt(this.raft, amount); this.hurtT = 0.15; return; }
+    amount *= 1 - vestCut(this.kit, kind);                   // the bulletproof vest (Advanced games)
     this.hp -= amount; this.hurtT = 0.4;
     this.lastHurt = by;
     sfx.hurt();
@@ -131,6 +136,7 @@ export class Player {
     if (!this.inv[this.slot]) this.slot = 'primary';
   }
   leaveStation() {
+    if (this.mode === 'raft') leaveRaft(this, true);
     const s = this.station;
     if (this.mode === 'wheel') {
       s.brake = false;
@@ -187,10 +193,11 @@ export class Player {
     const st = this.gun.stats();
     const zoom = st ? lerp(1, st.zoom, this.gun.ads) : 1;
     const sens = 0.0022 * S.sens / zoom;
-    if (this.mode === 'walk' || this.mode === 'wheel' || this.mode === 'ladder') {
+    if (this.mode === 'walk' || this.mode === 'wheel' || this.mode === 'ladder' || this.mode === 'raft') {
       this.yaw -= IN.mdx * sens; this.pitch = clamp(this.pitch - IN.mdy * sens * (S.invertY ? -1 : 1), -1.5, 1.5);
     }
-    if (this.mode === 'wheel') this.updateWheel(dt);
+    if (this.mode === 'raft') rideRaft(this, dt);
+    else if (this.mode === 'wheel') this.updateWheel(dt);
     else if (this.mode === 'cannon') this.updateCannon(dt);
     else if (this.mode === 'ladder') this.updateLadder(dt);
     else this.updateWalk(dt);
@@ -199,7 +206,7 @@ export class Player {
     if (wasWalk && this.mode === 'walk') this.prompt = this.findInteract();
     else if (this.mode === 'walk') this.prompt = '';
     const moving = this.mode === 'walk' && (down('forward') || down('left') || down('back') || down('right'));
-    this.gun.update(dt, this.mode === 'walk' && !this.holding && !this.climbing, moving, moving && down('sprint') && down('forward') && !this.swimming);
+    this.gun.update(dt, (this.mode === 'walk' || (this.mode === 'raft' && this.raftSeat > 0)) && !this.holding && !this.climbing, moving, moving && down('sprint') && down('forward') && !this.swimming);
     this.updateTools(dt, moving);
     this.updateRepairFx(dt);
   }
@@ -518,6 +525,7 @@ export class Player {
     for (const it of G.items) if (!it.holder) out.push({ kind: 'item', it, p: itemWorld(it, new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), label: `Pick up the ${it.def.name.toLowerCase()}${it.def.fix ? ' (patches holes)' : ''}` });
     for (const c of G.crates) if (c.state !== 'fall') out.push({ kind: 'crate', c, p: crateWorld(c, new THREE.Vector3()), label: c.loot === 'survivor' ? '🛟 Help the castaway aboard' : 'Open the supply crate' + (c.loot === 'nuke' ? ' ☢️' : c.loot === 'airstrike' ? ' ✈️' : '') });
     for (const e of G.game?.interactables?.(this) || []) out.push(e);
+    for (const e of raftInteract(this)) out.push(e);
     return out;
   }
   findInteract() {

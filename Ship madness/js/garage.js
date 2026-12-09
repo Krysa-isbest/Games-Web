@@ -6,6 +6,7 @@ import { G, P, saveProfile, clamp } from './state.js';
 import { SHIP_TYPES, playerColors, isWarship } from './ship.js';
 import { WEAPONS, ATTACH, PRIMARIES, SECONDARIES, GADGETS, attachFits } from './weapons.js';
 import { CANNONS, CANNON_IDS, CANNON_ICON } from './cannons.js';
+import { VESTS, buyVest, sellVest, upgradeMax } from './progression.js';
 import { SKILLS, UPGRADES, kit, shipCfg, owns, unlocked, unlockOf, buy, upgradePrice, buyUpgrade, sellBack, levelInfo, prog, level, gunTypeOf, setGunType, CREW_ROLES, TRAIN_PRICE, crewOf, hireCrew, trainCrew, dismissCrew, moveCrew, setCrewPost } from './progression.js';
 import { crewPost } from './ai.js';
 import { sfx } from './sfx.js';
@@ -19,7 +20,7 @@ export function openGarage(m = mode) { mode = m; render(); onGarageChange(mode);
 export const garageMode = () => mode;
 export { level };
 
-const TABS = [['ship', 'Ship'], ['arms', 'Armament'], ['upgrades', 'Upgrades'], ['crew', 'Crew'], ['loadout', 'Loadout'], ['skills', 'Skills'], ['paint', 'Paint']];
+const TABS = [['ship', 'Ship'], ['arms', 'Armament'], ['upgrades', 'Upgrades'], ['vest', 'Vest'], ['crew', 'Crew'], ['loadout', 'Loadout'], ['skills', 'Skills'], ['paint', 'Paint']];
 let crewSel = null;          // the crew member picked in the Crew tab (click a gun on the ship to post a gunner there)
 const bars = (v, max = 5) => `<span class="g2-bar">${Array.from({ length: max }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('')}</span>`;
 const stat = (label, v, max = 5) => `<div class="g2-stat"><span>${label}</span>${bars(v, max)}</div>`;
@@ -87,12 +88,26 @@ function upgradesTab() {
     const price = upgradePrice(mode, k.ship, u);
     const btn = price == null ? '<button class="g2-btn" disabled>MAX</button>' : `<button class="g2-btn buy" data-act="up" data-id="${u}">${mode === 'sandbox' ? '+1' : `+1 · ${price} FT`}</button>`;
     const minus = mode === 'sandbox' ? `<button class="g2-btn" data-act="down" data-id="${u}">−1</button>` : '';
-    const lv = cfg[u];
-    const fx = `<div class="g2-fx"><span>Now: <b>${d.fx(lv)}</b></span>${lv < 3 ? `<span class="next">Level ${lv + 1}: <b>${d.fx(lv + 1)}</b></span>` : '<span class="next">Fully upgraded</span>'}</div>`;
-    h += `<div class="g2-row"><div><b>${d.name}</b> ${bars(lv, 3)}<p>${d.desc}</p>${fx}</div><div class="g2-row-btns">${minus}${btn}</div></div>`;
+    const lv = cfg[u] || 0, max = upgradeMax(u);
+    const fx = `<div class="g2-fx"><span>Now: <b>${d.fx(lv)}</b></span>${lv < max ? `<span class="next">Level ${lv + 1}: <b>${d.fx(lv + 1)}</b></span>` : '<span class="next">Fully upgraded</span>'}</div>`;
+    h += `<div class="g2-row"><div><b>${d.name}</b> ${bars(lv, max)}<p>${d.desc}</p>${fx}</div><div class="g2-row-btns">${minus}${btn}</div></div>`;
   }
   const def = SHIP_TYPES[k.ship];
   if (def.plate) h += `<p class="g2-note">The ${def.name.toLowerCase()} is a warship: +${Math.round(def.plate * 100)} % hull toughness built in, on top of the plating upgrade.</p>`;
+  return h;
+}
+
+// your own bulletproof vest (per mode): bought tier by tier, Advanced games only
+function vestTab() {
+  const k = kit(mode), lv = k.vest || 0, next = VESTS[lv + 1];
+  let h = `<div class="g2-sec">Bulletproof vest</div><p class="g2-note">⚠️ Advanced mode only: the vest is for games set up as Advanced. It stops part of the damage from bullets and shells (and their blasts), never from drowning, storms, fire or sharks. Not to be mixed up with hull plating, which protects the ship.</p>`;
+  VESTS.slice(1).forEach((v, i) => {
+    const tier = i + 1, own = lv >= tier;
+    const btn = own ? '<button class="g2-btn" disabled>OWNED</button>' : tier === lv + 1 ? `<button class="g2-btn buy" data-act="vest">${mode === 'sandbox' ? 'Take' : v.price + ' FT'}</button>` : '<button class="g2-btn" disabled>Buy the one before</button>';
+    h += `<div class="g2-row"><div><b>${v.name}</b> ${bars(tier, 3)}<p>${Math.round(v.cut * 100)} % less damage from bullets and shells.</p></div><div class="g2-row-btns">${btn}</div></div>`;
+  });
+  h += `<p class="g2-note">Wearing: <b>${VESTS[lv].name}</b>${next ? '' : ' (the best there is)'}.</p>`;
+  if (mode === 'sandbox' && lv) h += '<button class="g2-btn" data-act="vest-down">Take it off (−1 tier)</button>';
   return h;
 }
 
@@ -180,7 +195,7 @@ function infoPlate() {
 }
 
 function render() {
-  const body = { ship: shipTab, arms: armsTab, upgrades: upgradesTab, crew: crewTab, loadout: loadoutTab, skills: skillsTab, paint: paintTab }[tab]();
+  const body = { ship: shipTab, arms: armsTab, upgrades: upgradesTab, vest: vestTab, crew: crewTab, loadout: loadoutTab, skills: skillsTab, paint: paintTab }[tab]();
   const content = $('g-body').querySelector('.g2-content');
   const scroll = content?.dataset.tab === tab ? content.scrollTop : 0;
   $('g-body').innerHTML = header() + `<div class="g2-content" data-tab="${tab}">${body}</div>`;
@@ -216,6 +231,8 @@ function act(a, id, w) {
   else if (a === 'skill') k.loadout.skill = id;
   else if (a === 'up') { const r = buyUpgrade(mode, k.ship, id); if (r === 'poor') msg = 'Not enough FT.'; else if (r === 'ok') { sfx.coin(); rebuild = true; } }
   else if (a === 'down') { sellBack(mode, k.ship, id); rebuild = true; }
+  else if (a === 'vest') { const r = buyVest(mode); if (r === 'poor') msg = 'Not enough FT.'; else if (r === 'ok') sfx.coin(); }
+  else if (a === 'vest-down') sellVest(mode);
   else if (a === 'attach') { k.att[w] = k.att[w] || {}; k.att[w][ATTACH[id].slot] = id; }
   else if (a === 'detach') { delete k.att[w][ATTACH[id].slot]; }
   saveProfile();

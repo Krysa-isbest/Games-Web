@@ -211,7 +211,7 @@ export class Ship {
     this.ghost = !!o.ghost;
     this.guns = clamp(o.guns ?? 0, 0, def.maxGuns);
     this.gunTypes = (o.gunTypes || []).slice(0, this.guns);
-    this.armor = o.armor || 0; this.pump = o.pump || 0; this.engine = o.engine || 0; this.racks = o.racks || 0; this.hpMult = o.hpMult || 1;
+    this.armor = o.armor || 0; this.pump = o.pump || 0; this.engine = o.engine || 0; this.racks = o.racks || 0; this.lifeboat = o.lifeboat || 0; this.hpMult = o.hpMult || 1;
     this.nx = Math.round(def.W * C / 2) * 2; this.nz = Math.round(def.L * C); this.H = Math.round(def.hold * C);
     this.tierH = def.sup.tiers.map(t => Math.round(t.h * C));
     // (+6 at the top: room for the railings round the highest roof)
@@ -1998,7 +1998,7 @@ export class Ship {
     this.updateVisuals(dt);
   }
   netSpawn() {
-    return { id: this.id, key: this.key, o: { team: this.team, guns: this.guns, gunTypes: this.gunTypes, armor: this.armor, pump: this.pump, engine: this.engine, racks: this.racks, ghost: this.ghost, hpMult: this.hpMult, name: this.name, x: this.x, z: this.z, yaw: this.yaw, colors: this.colors } };
+    return { id: this.id, key: this.key, o: { team: this.team, guns: this.guns, gunTypes: this.gunTypes, armor: this.armor, pump: this.pump, engine: this.engine, racks: this.racks, lifeboat: this.lifeboat, ghost: this.ghost, hpMult: this.hpMult, name: this.name, x: this.x, z: this.z, yaw: this.yaw, colors: this.colors } };
   }
 
   // a spent case out of the breech after a shot: the deck gun's flies out the back, the autocannon's drop below

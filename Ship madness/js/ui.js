@@ -313,7 +313,7 @@ export function updateHUD(dt) {
   $('hitmark').style.color = G.hitHead ? '#ffcf4a' : '#ff4d4d';
   $('hurt').style.opacity = me.hurtT > 0 ? me.hurtT * 1.5 : (me.hp < 30 && me.alive ? 0.25 : 0);
   $('dead').classList.toggle('hidden', me.alive);
-  $('dead-t').textContent = me.out ? 'You are out. Spectating…' : me.held ? 'No ship left: you come back when a crewmate captures one.' : `Back in ${Math.ceil(me.respawnT)}…`;
+  $('dead-t').textContent = me.out ? (G.spec?.name ? `You are out. Watching ${G.spec.name} · LMB next · RMB previous · mouse to look around` : 'You are out. Spectating…') : me.held ? 'No ship left: you come back when a crewmate captures one.' : `Back in ${Math.ceil(me.respawnT)}…`;
   $('nuke').classList.toggle('hidden', !G.nuke);
   if (G.nuke) {         // the countdown, and how far you are from ground zero
     const p = me.worldPos(), d = Math.hypot(p.x - G.nuke.x, p.z - G.nuke.z);

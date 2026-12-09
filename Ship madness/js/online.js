@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { G, P, S, isGuest, isHost, isOnline, rand, damp, angDiff, clamp } from './state.js';
 import { NET, on, send, broadcast, sendFast, act } from './net.js';
 import { spawnShip, PLANK_FIX, FURN_K } from './ship.js';
+import { applyRaftNet, boardRaft, unboardRaft, launchRaft, raftHurt } from './lifeboat.js';
 import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, crateWorld, ITEMS, raySphere, addPlanks, plankStack, usePlank, setPlankCount } from './entities.js';
 import { Bot, LOOKS, lookOf } from './ai.js';
 import { makeBody, poseBody, moveHand } from './bodies.js';
@@ -367,7 +368,21 @@ export function installActions() {
   A.vote = (pid, i) => { G.game?.vote?.(pid, i); return true; };
   A.shopShip = (pid, id) => G.game?.shipBuy?.(id, pid) ?? false;
   // cratesOnly: a guest with the secret code (settings rat) may drop supply crates, nothing else
-  A.admin = (pid, label, cratesOnly) => { const all = G.mode === 'sandbox' && G.admin.everyone; if (!all && !cratesOnly) return false; G.adminRun?.(label, avatarOf(pid), !all); return true; };
+  // spec = who that guest is spectating (supply crates drop in front of them)
+  A.admin = (pid, label, cratesOnly, spec) => {
+    const all = G.mode === 'sandbox' && G.admin.everyone; if (!all && !cratesOnly) return false;
+    const target = spec?.p ? (spec.p === G.net.id ? G.me : avatarOf(spec.p)) : spec?.b != null ? byId.bot(spec.b) : null;
+    G.adminRun?.(label, avatarOf(pid), !all, target);
+    return true;
+  };
+  A.ffaOut = pid => { G.game?.ffaOut?.(pid); return true; };
+  // lifeboats (lifeboat.js): the host owns them
+  const raft = id => G.rafts.find(r => r.id === id);
+  A.raftBoard = (pid, id) => { const r = raft(id); return r ? boardRaft({ id: pid }, r) : -1; };
+  A.raftLeave = (pid, id) => { const r = raft(id); if (r) unboardRaft(pid, r); return true; };
+  A.raftDrive = (pid, id, thr, rud) => { const r = raft(id); if (r && r.riders[0] === pid) r.inp = { thr: +thr || 0, rud: +rud || 0, t: G.t }; return true; };
+  A.raftLaunch = (pid, id) => { const r = raft(id); if (r) launchRaft(r); return true; };
+  A.raftHit = (pid, id, n) => { const r = raft(id); if (r) raftHurt(r, Math.min(Math.max(+n || 0, 0), 200)); return true; };
   A.chat = (pid, text) => { broadcast({ t: 'chat', id: pid, text: String(text).slice(0, 140) }); G.chat?.(pid, text); return true; };
 }
 // the killer's own client counts the kill: local kills are counted where they happen, remote ones here
@@ -418,6 +433,7 @@ export function installGuestHandlers() {
   on('creward', m => { G.campReward?.(m); if (m.heal && G.me) G.me.hp = 100; });
   on('cres', m => G.campResults?.(m.r));
   on('ffaEnd', m => G.game?.ffaEnd?.(m));
+  on('ffaOut', () => { if (G.me) G.me.out = true; });
 }
 function spawnFromNet(kind, d) {
   if (kind === 'ship') {
@@ -527,6 +543,7 @@ function playFx(m) {
   else if (m.k === 'boom') { if (isGuest()) explode(P3(m.p), { r: m.r, visualOnly: true, sound: m.s || true }); }
   else if (m.k === 'nuke') nukeVisual(m.x, m.z, m.time);
   else if (m.k === 'nukeBoom') nukeBoomVisual(m.x, m.z);
+  else if (m.k === 'raft') { if (isGuest()) applyRaftNet(m); }
   else if (m.k === 'splash') { FX.splash(m.p[0], m.p[1], m.p[2], m.s); sfx.splash(P3(m.p), m.s); }
   else if (m.k === 'scrub') byId.ship(m.id)?.clearScars();      // a full repair: fresh paint, no patches or soot
 }

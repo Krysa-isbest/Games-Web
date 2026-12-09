@@ -32,7 +32,9 @@ export function makeAI(ship, { crew = ship.def.crew, captain = false, hp = 60, n
 
 // where a gunner stands: just behind the gun, a little inboard
 export function gunnerSpot(ship, c) { return c.standDz ? new THREE.Vector3(c.lp.x - 0.4, ship.deckTop, c.lp.z + c.standDz) : new THREE.Vector3(c.lp.x - c.side * 0.55, ship.deckTop, c.lp.z - 0.95); }
-const gunnerOk = c => c.user?.isBot && c.user.alive && c.user.gun === c;
+// a gunner only works the gun when he really stands at it (one stuck somewhere else doesn't count)
+const atGun = (b, c) => { const g = c.gsp || (c.gsp = gunnerSpot(b.ship, c)); return Math.hypot(b.lp.x - g.x, b.lp.z - g.z) < 1.2 && Math.abs(b.lp.y - g.y) < 1.3; };
+const gunnerOk = c => c.user?.isBot && c.user.alive && c.user.gun === c && atGun(c.user, c);
 
 // empty guns: after a moment a free sailor walks over; with nobody free, a gunner from the side that can't
 // shoot at the target swaps over to a gun that can
@@ -41,7 +43,7 @@ function crewGuns(s, target, dt) {
   const side = target ? Math.sign(s.toLocal(v1.set(target.x, s.y, target.z)).x) || 1 : 0;
   for (const c of s.cannons) {
     if (c.user?.isPlayer || gunnerOk(c) || (c.claim?.alive && c.claim.walk?.gun === c)) { c.emptyT = 0; continue; }
-    if (c.user?.isBot) c.user = null;
+    if (c.user?.isBot) { if (c.user.gun === c) c.user.gun = null; c.user = null; }     // (he's free again: someone walks over)
     c.emptyT = (c.emptyT || 0) + dt;
     if (c.emptyT < 2) continue;
     const free = bots.filter(b => !b.gun && !b.walk && !(b.pathFailT > 0));     // pathFailT: found no way to a gun just now
@@ -109,11 +111,11 @@ export function updateAI(dt) {
     if (!target || td > 320) for (const p of G.players) {
       if (!p.alive || p.frame || p.team === s.team) continue;
       const w = p.worldPos(v1), d = Math.hypot(w.x - s.x, w.z - s.z);
-      if (d < sd) { sd = d; swimmer = { x: w.x, z: w.z }; }
+      if (d < sd) { sd = d; swimmer = { x: w.x, z: w.z, raft: p.mode === 'raft' }; }
     }
     const zone = G.game?.zone, outZone = zone && Math.hypot(s.x - zone.x, s.z - zone.z) > zone.r * 0.85;
     if (outZone) { want = Math.atan2(zone.x - s.x, zone.z - s.z); thr = 3; }
-    else if (swimmer) { want = Math.atan2(swimmer.x - s.x, swimmer.z - s.z); thr = sd > 70 ? 2 : sd > 22 ? 1 : 0; }
+    else if (swimmer) { want = Math.atan2(swimmer.x - s.x, swimmer.z - s.z); thr = swimmer.raft && ai.ram ? 3 : sd > 70 ? 2 : sd > 22 ? 1 : 0; }   // rammers run lifeboats down
     else if (target && td < 320) {
       const bearing = Math.atan2(target.x - s.x, target.z - s.z);
       const tSpeed = Math.abs(target.speed), cap = Math.max(1, target.throttle);   // never out-run you
@@ -253,6 +255,12 @@ function crewGunner(s, b, target, td) {
     if (b.gun?.user === b) b.gun.user = null;
     b.gun = null;
     b.walk = { gun: want, to: gunnerSpot(s, want), via: null }; want.claim = b;
+    return;
+  }
+  if (!atGun(b, want)) {                                  // not at his gun (pushed off, or posted elsewhere): walk over first
+    if (b.pathFailT > 0) return;
+    if (want.user === b) want.user = null;
+    b.gun = null; b.walk = { gun: want, to: gunnerSpot(s, want), via: null }; want.claim = b;
     return;
   }
   if (target && td < 200) aimAndFire(s, want, target, td, CREW_FX.gunner.err[b.crew.rank], CREW_FX.gunner.reload[b.crew.rank], b);
@@ -458,7 +466,7 @@ export class Bot {
       if (!t.alive || t === this || t.underwater) continue;
       const team = t.team || 'player';
       if (team === this.team) continue;
-      const d = t.center(v2).distanceTo(c);
+      const d = t.center(v2).distanceTo(c) * (t.mode === 'raft' ? 0.6 : 1);     // people in a lifeboat get shot at first
       if (d < bd) { bd = d; target = t; }
     }
     if (!target) return;

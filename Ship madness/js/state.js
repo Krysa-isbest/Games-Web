@@ -1,5 +1,5 @@
 // Shared game state, settings, profile and small helpers.
-export const VERSION = 'Prototype v0.6.21';
+export const VERSION = 'Prototype v0.6.24';
 
 export const G = {
   scene: null, camera: null, renderer: null, sun: null,

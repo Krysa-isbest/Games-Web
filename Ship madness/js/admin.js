@@ -14,6 +14,10 @@ import { kn } from './keys.js';
 const $ = id => document.getElementById(id);
 
 function ahead(who, dist, side = 0) {
+  if (!who.worldPos) {          // a bot (a rival captain being spectated): ahead of his ship's bow
+    const p = who.center(new THREE.Vector3()), yaw = who.ship.yaw;
+    return { x: p.x + Math.sin(yaw) * dist + Math.cos(yaw) * side, z: p.z + Math.cos(yaw) * dist - Math.sin(yaw) * side, y: p.y, yaw };
+  }
   const p = who.worldPos(new THREE.Vector3());
   const ship = who.stationShip?.();
   const yaw = who.mode === 'walk' || !ship ? who.worldYaw() + Math.PI : ship.yaw;
@@ -76,13 +80,15 @@ const TOGGLES = [['god', '😇 God mode (just you)'], ['infAmmo', '♾️ Infini
 const CRATES = 2;          // SECTIONS()[CRATES]: the supply crates, all the secret code unlocks
 
 // host side: run a guest's request (crates only = a guest with the secret code)
-G.adminRun = (label, who, cratesOnly = false) => {
+G.adminRun = (label, who, cratesOnly = false, spec = null) => {
   const secs = SECTIONS();
   for (const [i, [, local, btns]] of secs.entries()) {
     if (local || (cratesOnly && i !== CRATES)) continue;
-    const b = btns.find(x => x[0] === label); if (b) { b[1](who); return; }
+    const b = btns.find(x => x[0] === label); if (b) { b[1](i === CRATES && spec?.alive ? spec : who); return; }
   }
 };
+// out and spectating: crates go to whoever you're watching
+const watched = () => G.me?.out && G.spec?.t?.alive ? G.spec.t : null;
 
 // the full panel (sandbox), or the secret one (settings rat, code 1235): supply crates only, in any game
 const fullAdmin = () => G.mode === 'sandbox' && (!isGuest() || G.admin.everyone);
@@ -98,7 +104,11 @@ export function buildAdmin() {
     const row = document.createElement('div'); row.className = 'adm-row';
     for (const [label, fn] of btns) {
       const b = document.createElement('button'); b.textContent = label;
-      b.onclick = () => { if (isGuest() && !local) act('admin', label, !full); else fn(G.me); };
+      b.onclick = () => {
+        const w = i === CRATES ? watched() : null;
+        if (isGuest() && !local) act('admin', label, !full, w ? (w.isBot ? { b: w.id } : { p: w.id }) : null);
+        else fn(w || G.me);
+      };
       row.append(b);
     }
     sec.append(row); box.append(sec);

@@ -12,6 +12,8 @@ import { WEAPONS, PRIMARIES, gunState } from './weapons.js';
 import { send, broadcast, NET, act } from './net.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
+import { IN } from './input.js';
+import { clearLifeboats } from './lifeboat.js';
 
 const v1 = new THREE.Vector3();
 const fmtT = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -42,7 +44,7 @@ function crewFor(hs, mode, ship) {
 }
 export function kitShip(mode, opts = {}, h = humans()[0]) {
   const k = kitFor(h, mode);
-  const s = spawnShip(k.ship, { team: 'player', guns: k.guns, gunTypes: k.gunTypes || [], armor: k.armor, pump: k.pump, engine: k.engine, racks: k.racks || 0, colors: h.colors, name: `${h.name}'s ${SHIP_TYPES[k.ship].name.toLowerCase()}`, ...opts });
+  const s = spawnShip(k.ship, { team: 'player', guns: k.guns, gunTypes: k.gunTypes || [], armor: k.armor, pump: k.pump, engine: k.engine, racks: k.racks || 0, lifeboat: k.lifeboat || 0, colors: h.colors, name: `${h.name}'s ${SHIP_TYPES[k.ship].name.toLowerCase()}`, ...opts });
   populateShip(s); G.hookShip(s);
   return s;
 }
@@ -148,7 +150,7 @@ export class FFA {
     this.makeWall();
     this.stormT = 0;
     sfx.horn();
-    G.announce(`⚔️ Free-for-all! ${this.rivals.length - 1} rival captain${this.rivals.length > 2 ? 's' : ''}. Last one standing wins.`, 'good');
+    G.announce(`⚔️ Free-for-all! ${this.rivals.length - 1} rival captain${this.rivals.length > 2 ? 's' : ''}. You respawn on your boat while it floats and you die within ${FFA_RESPAWN_DIST} m of it. Last one standing wins.`, 'good');
   }
   makeWall() {
     const wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 120, 96, 1, true), new THREE.MeshBasicMaterial({ color: '#2a1f3a', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
@@ -175,6 +177,11 @@ export class FFA {
       }
       for (const r of this.rivals) if (r.bot && r.alive && r.bot.alive) { const c = r.bot.center(v1); if (Math.hypot(c.x - z.x, c.z - z.z) > z.r) r.bot.hurt(5, null, 'storm'); }
     }
+    // dead and waiting to respawn, and the boat breaks meanwhile: out
+    for (const r of this.rivals) if (r.human && r.alive) {
+      const p = G.players.find(x => x.id === r.id);
+      if (p && !p.alive && !boatHolds(r.ship)) this.knockOut(r, p);
+    }
     if (this.alive() <= 1 || this.t > 330) {
       const last = this.rivals.find(r => r.alive);
       this.endRound(this.alive() === 1 ? last : null);
@@ -188,12 +195,22 @@ export class FFA {
     G.announce(`☠️ ${r.name} is out! ${this.alive()} left.`, 'warn');
   }
   onShipSunk(s) { if (s.lastHitBy?.isPlayer && s.team !== s.lastHitBy.team) sunkBy(s); }
-  onDeath(p) {
+  // a player who dies comes back on their boat while it floats and they died within FFA_RESPAWN_DIST of it
+  onDeath(p, by, kind) {
     const r = this.rivals.find(x => x.id === p.id);
-    if (p === G.me) p.out = true;
-    if (r && r.alive) { r.alive = false; G.announce(`☠️ ${r.name} is out! ${this.alive()} left.`, 'warn'); }
+    if (!r || !r.alive) { if (p === G.me) p.out = true; return; }
+    if (kind !== 'left' && boatHolds(r.ship, p.worldPos?.(v1))) { if (p === G.me) p.out = false; return; }
+    this.knockOut(r, p);
   }
-  respawnShip() { return null; }
+  knockOut(r, p, told = false) {
+    if (!r.alive) return;
+    r.alive = false;
+    if (p === G.me) p.out = true;
+    else if (p && !told && isHost()) send(p.id, { t: 'ffaOut' });
+    G.announce(`☠️ ${r.name} is out! ${this.alive()} left.`, 'warn');
+  }
+  ffaOut(pid) { const r = this.rivals.find(x => x.id === pid); if (r) this.knockOut(r, G.players.find(x => x.id === pid), true); }
+  respawnShip(p) { const r = this.rivals.find(x => x.id === p.id); return r && r.alive && boatHolds(r.ship) ? r.ship : null; }
   endRound(winner) {
     if (this.over) return;
     this.over = true; this.endT = 3;
@@ -203,7 +220,7 @@ export class FFA {
     if (isHost()) broadcast({ t: 'ffaEnd', winner: winner?.id ?? null, time: this.t });
     if (this.won) sfx.levelup();
   }
-  spectate(cam) { ffaSpectate(cam, this.rivals.find(x => x.alive)?.ship); }
+  spectate(cam) { spectateCam(cam, this.rivals.find(x => x.alive)?.ship); }
   hudShared() {
     const left = Math.max(0, 330 - this.t);
     const shrink = this.t < 120 ? `Storm closes in ${Math.ceil(120 - this.t)}s` : 'The storm is closing in!';
@@ -220,6 +237,33 @@ function stormSelf(game, z) {
   game.outside = Math.hypot(p.x - z.x, p.z - z.z) > z.r;
   game.selfT = (game.selfT ?? 1) - G.dt;
   if (game.outside && game.selfT <= 0) { game.selfT = 1; me.hurt(5, null, 'storm'); }
+}
+// FFA respawn: you come back on your boat while it floats, if you died within this distance of it
+export const FFA_RESPAWN_DIST = 100;
+export function boatHolds(s, at = null) {
+  if (!s || s.sinking || s.sunk || s.gone) return false;
+  return !at || Math.hypot(at.x - s.x, at.z - s.z) <= FFA_RESPAWN_DIST;
+}
+// spectating when you're out: follow a living player or rival captain; LMB = next, RMB = previous, mouse = orbit
+G.spec = { t: null, a: 0, name: '' };
+function specTargets() {
+  const out = G.players.filter(p => p !== G.me && p.alive);
+  for (const b of G.bots) if (b.alive && (b.captain || b.ship?.captain === b) && !b.ship?.sunk) out.push(b);
+  return out;
+}
+export function specId(t) { return !t ? null : t.isBot ? { b: t.id } : { p: t.id }; }
+function spectateCam(cam, fallback) {
+  const sp = G.spec, list = specTargets();
+  if (!list.length) { sp.t = null; sp.name = ''; return ffaSpectate(cam, fallback); }
+  let k = list.indexOf(sp.t);
+  const step = IN.lmbHit ? 1 : IN.rmbHit ? -1 : 0;
+  if (k < 0) k = 0; else if (step) k = (k + step + list.length) % list.length;
+  sp.t = list[k];
+  sp.name = sp.t.name || sp.t.ship?.name || 'a captain';
+  sp.a += IN.mdx * 0.004;
+  const c = sp.t.center(v1), s = sp.t.frame || sp.t.ship, yaw = (s ? s.yaw : 0) + sp.a, d = 8;
+  cam.position.set(c.x - Math.sin(yaw) * d, c.y + 3.2, c.z - Math.cos(yaw) * d);
+  cam.lookAt(c.x, c.y + 0.4, c.z);
 }
 function ffaSpectate(cam, s) {
   s = s || G.ships.find(x => !x.sunk);
@@ -381,6 +425,7 @@ export class Campaign {
     for (const it of [...G.items]) if (!it.ship && !it.holder) destroyItem(it);
     for (const s of G.sharks) G.netHook?.('despawn', 'shark', s);
     clearSharks();
+    clearLifeboats(true);          // boats left on the water stay behind; the dock hangs a new one on the stern
   }
   startEncounter(node) {
     this.phase = 'sail';
@@ -478,6 +523,17 @@ export class Campaign {
   // ---- castaways: your ship is gone, but you can take one of theirs ----
   stealable() { return (this.enc?.enemies || []).filter(s => !s.sinking && !s.sunk && !s.gone); }
   crewLeft(s) { return G.bots.filter(b => b.ship === s && b.alive).length; }
+  // an enemy ship with nobody alive aboard and its engine wrecked is dead in the water: it counts as destroyed
+  // (latched: her crew can't come back to fix it, and the AI stops patching the engine)
+  knockedOut(s) {
+    if (s.knockedOut) return true;
+    if (s.sinking || s.sunk || s.team === 'player' || this.crewLeft(s) || s.engineFactor() > 0) return false;
+    s.knockedOut = true; s.ai = null; s.throttle = 0; s.rudderIn = 0;
+    G.announce(`💀 The ${s.name} is dead in the water: no crew, no engine. She counts as destroyed.`, 'good');
+    if (s.lastHitBy?.isPlayer) sunkBy(s);
+    return true;
+  }
+  beaten(s) { return s.sinking || s.sunk || this.knockedOut(s); }
   updateStranded(dt) {
     const e = this.enc;
     if (!this.stranded) {
@@ -503,7 +559,7 @@ export class Campaign {
   }
   capture(s) {
     const old = this.ship;
-    s.team = 'player'; s.ai = null; s.captain = null; s.brake = false;
+    s.team = 'player'; s.ai = null; s.captain = null; s.brake = false; s.knockedOut = false;
     if (s.driver?.isBot) s.driver = null;
     for (const c of s.cannons) if (c.user?.isBot) c.user = null;
     s.throttle = 0; s.rudderIn = 0;
@@ -515,7 +571,7 @@ export class Campaign {
     spawnCrew(s, this.crewList);        // your hired crew swim over and come aboard
     G.announce(`🏴‍☠️ You captured the ${s.def.name.toLowerCase()}! She's your ship now, damage and all.`, 'good');
     sfx.levelup?.();
-    if (!this.enc.enemies.some(x => !x.sinking && !x.sunk) && SINK_ALL.has(this.enc.type)) this.complete();
+    if (this.enc.enemies.every(x => this.beaten(x)) && SINK_ALL.has(this.enc.type)) this.complete();
   }
   // boss fight only: with our ship gone, the dead stay down until a crewmate captures one
   holdRespawn() { return this.phase === 'sail' && this.enc?.type === 'boss' && !!this.stranded && !this.over; }
@@ -554,7 +610,7 @@ export class Campaign {
     e.t += dt;
     if (this.updateStranded(dt)) return;
     if (e.type === 'escort' && (e.merchant.sinking || e.merchant.sunk)) return this.complete('🚢 The merchant went down. No pay for this stop.');
-    if (SINK_ALL.has(e.type)) { if (e.enemies.every(s => s.sinking || s.sunk)) this.complete(); }
+    if (SINK_ALL.has(e.type)) { if (e.enemies.every(s => this.beaten(s))) this.complete(); }
     else if (e.type === 'wreck') { if (e.got >= e.goal) this.complete(); }
     else if (e.type === 'rescue') {
       const s = this.ship;
@@ -636,7 +692,7 @@ export class Campaign {
     if (s === this.ship && !this.over) {
       if (this.stranded || (this.phase === 'sail' && this.stealable().length)) { this.stranded = true; return; }    // take theirs (updateStranded)
       this.lose('🌊 Your ship went down');
-    } else if (s.lastHitBy?.isPlayer && s.team !== 'player') sunkBy(s);
+    } else if (s.lastHitBy?.isPlayer && s.team !== 'player' && !s.knockedOut) sunkBy(s);
   }
   onDeath() {}
   respawnShip() { return this.stranded || this.ship.sunk ? null : this.ship; }
@@ -644,7 +700,7 @@ export class Campaign {
     const e = this.enc, n = this.node;
     if (this.phase !== 'sail' || !e) return `<b>🧭 Campaign</b> · ${this.d.name}`;
     let goal = '';
-    const afloat = e.enemies.filter(s => !s.sinking && !s.sunk);
+    const afloat = e.enemies.filter(s => !this.beaten(s));
     if (e.type === 'battle' || e.type === 'boss') goal = `Enemy ships left: <b>${afloat.length}</b>`;
     if (e.type === 'anchorage') { const z = afloat.filter(s => s.ai?.sleep).length; goal = `Raiders left: <b>${afloat.length}</b>${z ? ` · 💤 ${z} still asleep at anchor` : ' · 🔔 awake!'}`; }
     if (e.type === 'escort') goal = `Raiders left: <b>${afloat.length}</b> · Merchant hull: <b>${Math.round(e.merchant.stats().hull * 100)}%</b>`;
@@ -687,7 +743,7 @@ export class Campaign {
   }
   refit(guns) {
     const old = this.ship, cfg = shipCfg('camp', old.key);
-    const s = spawnShip(old.key, { team: 'player', guns, gunTypes: [...old.gunTypes, ...(cfg.gunTypes || []).slice(old.gunTypes.length)], armor: cfg.armor, pump: cfg.pump, engine: cfg.engine, racks: old.racks, x: old.x, z: old.z, yaw: old.yaw, name: old.name, colors: old.colors });
+    const s = spawnShip(old.key, { team: 'player', guns, gunTypes: [...old.gunTypes, ...(cfg.gunTypes || []).slice(old.gunTypes.length)], armor: cfg.armor, pump: cfg.pump, engine: cfg.engine, racks: old.racks, lifeboat: old.lifeboat, x: old.x, z: old.z, yaw: old.yaw, name: old.name, colors: old.colors });
     populateShip(s); G.hookShip(s);
     s.storage.planks = old.storage.planks;
     for (const it of [...G.items]) if (it.ship === old) destroyItem(it);
@@ -717,7 +773,13 @@ export class GuestGame {
       this.wall.position.set(st.zone.x, 30, st.zone.z); this.wall.scale.set(st.zone.r, 1, st.zone.r);
     }
   }
-  update() { if (this.mode === 'ffa' && this.zone && !this.ended) stormSelf(this, this.zone); }
+  update() {
+    if (this.mode !== 'ffa') return;
+    if (this.zone && !this.ended) stormSelf(this, this.zone);
+    const me = G.me;      // dead, waiting to respawn, and my boat breaks: out
+    if (me && !me.alive && !me.out && !this.ended && !boatHolds(this.boat(me))) { me.out = true; act('ffaOut'); }
+  }
+  boat(p) { return p.home && !p.home.gone ? p.home : G.ships.find(s => s.team === G.net.id); }
   hud() { return (this.state.hud || '') + (this.outside ? '<div class="bad">⚡ You are in the storm! Get back inside!</div>' : ''); }
   respawnSea() {
     const s = this.state.sea;
@@ -727,14 +789,18 @@ export class GuestGame {
   }
   holdRespawn() { return this.mode === 'camp' && !!this.state.bossHold; }
   respawnShip(p) {
-    if (this.mode === 'ffa') return null;
+    if (this.mode === 'ffa') { const b = this.boat(p); return boatHolds(b) ? b : null; }
     if (this.state.stranded) return null;
     const id = this.state.ship;
     const s = id ? G.ships.find(x => x.id === id) : null;
     return s && !s.sunk ? s : (p.home && !p.home.sunk && !p.home.gone ? p.home : G.ships.find(x => x.team === 'player' && !x.sunk));
   }
-  onDeath(p) { if (this.mode === 'ffa') p.out = true; }
-  spectate(cam) { ffaSpectate(cam, G.ships.find(s => !s.sunk && s.team !== 'neutral')); }
+  onDeath(p, by, kind) {
+    if (this.mode !== 'ffa' || this.ended) return;
+    p.out = !boatHolds(this.boat(p), p.worldPos(v1));
+    if (p.out) act('ffaOut');
+  }
+  spectate(cam) { spectateCam(cam, G.ships.find(s => !s.sunk && s.team !== 'neutral')); }
   ffaEnd(m) { this.ended = true; const won = m.winner === G.net.id; if (won) sfx.levelup(); setTimeout(() => ffaFinish(won, null, m.time), 3000); }
   vote(i) { act('vote', i); }
   end() { if (this.wall) G.scene.remove(this.wall); }
