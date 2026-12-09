@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import { G, P, rand, pick, clamp, mulberry32, saveProfile, isHost, isGuest, isOnline } from './state.js';
 import { spawnShip, despawnShip, SHIP_TYPES } from './ship.js';
 import { ISLANDS, groundHeight } from './islands.js';
-import { populateShip, spawnShark, spawnSharksNear, spawnCrate, clearSharks, rollLoot, updateStorage, destroyItem } from './entities.js';
+import { populateShip, spawnShark, spawnSharksNear, spawnCrate, clearSharks, rollLoot, destroyItem, addPlanks, plankCap, removeCrate } from './entities.js';
 import { Player } from './player.js';
-import { makeAI, DIFF, Bot, spawnCrew } from './ai.js';
+import { makeAI, DIFF, Bot, spawnCrew, wakeShip } from './ai.js';
 import { kit, shipCfg, award, prog, level, unlocked } from './progression.js';
 import { WEAPONS, PRIMARIES, gunState } from './weapons.js';
 import { send, broadcast, NET, act } from './net.js';
@@ -42,7 +42,7 @@ function crewFor(hs, mode, ship) {
 }
 export function kitShip(mode, opts = {}, h = humans()[0]) {
   const k = kitFor(h, mode);
-  const s = spawnShip(k.ship, { team: 'player', guns: k.guns, gunTypes: k.gunTypes || [], armor: k.armor, pump: k.pump, engine: k.engine, colors: h.colors, name: `${h.name}'s ${SHIP_TYPES[k.ship].name.toLowerCase()}`, ...opts });
+  const s = spawnShip(k.ship, { team: 'player', guns: k.guns, gunTypes: k.gunTypes || [], armor: k.armor, pump: k.pump, engine: k.engine, racks: k.racks || 0, colors: h.colors, name: `${h.name}'s ${SHIP_TYPES[k.ship].name.toLowerCase()}`, ...opts });
   populateShip(s); G.hookShip(s);
   return s;
 }
@@ -247,16 +247,21 @@ export const DIFFS = {
 };
 export const NODE = {
   battle: { icon: '⚔️', name: 'Battle', desc: 'Sink every enemy ship.' },
+  anchorage: { icon: '🏴', name: 'Raider anchorage', desc: 'Raiders lie at anchor by an island. Sneak up and hit first: they wake when you come close or open fire.' },
+  escort: { icon: '🚢', name: 'Escort', desc: 'A merchant ship is under attack. Sink the raiders before they sink her. She pays in planks and FT.' },
+  rescue: { icon: '🛟', name: 'Castaways', desc: 'Sailors adrift after a raid. Steer alongside or swim to them to haul them aboard before they tire.' },
   wreck: { icon: '⚓', name: 'Wreck', desc: 'Salvage 4 crates from a wreck site. Sharks!' },
   storm: { icon: '⛈️', name: 'Storm', desc: 'Survive 100 s of storm and lightning.' },
   shop: { icon: '🛒', name: 'Harbour shop', desc: 'Spend FT on repairs, planks and weapons.' },
   rest: { icon: '🏝️', name: 'Calm cove', desc: 'Free repairs: every leak sealed, half of the other damage fixed. Full health.' },
   boss: { icon: '💀', name: 'The Ferryman', desc: "The ghost liner that collects every sailor's token." },
 };
+const SINK_ALL = new Set(['battle', 'boss', 'anchorage', 'escort']);     // stops won by sinking every raider
+const PAID_NAME = { dock: '🔧 Dock repair', repair: '🔧 Full repair', planks: '🪵 +6 planks', refit: '💥 Refit' };
 function makeMap(seed) {
   const r = mulberry32(seed);
   const cols = [];
-  const W = [['battle', 45], ['wreck', 18], ['storm', 14], ['shop', 13], ['rest', 10]];
+  const W = [['battle', 32], ['anchorage', 10], ['escort', 10], ['rescue', 9], ['wreck', 13], ['storm', 11], ['shop', 8], ['rest', 7]];
   const roll = () => { let x = r() * 100; for (const [k, w] of W) if ((x -= w) < 0) return k; return 'battle'; };
   cols.push([{ type: 'battle' }]);
   for (let c = 1; c <= 5; c++) {
@@ -311,7 +316,7 @@ export class Campaign {
     this.d = d;
     this.map = makeMap(Math.random() * 1e9 | 0);
     this.cur = null; this.phase = 'map'; this.votes = {};
-    this.earned = 0; this.nodesDone = 0;
+    this.earned = 0; this.nodesDone = 0; this.paid = [];
     G.seaAmp = 1; G.admin.drops = false;
     const sp = openSpot(0, 0, 100);
     const hs = humans();
@@ -355,7 +360,7 @@ export class Campaign {
     G.ui?.closeOverlay();
     if (isHost()) broadcast({ t: 'cclose' });
     if (node.type === 'shop') {
-      this.phase = 'shop';
+      this.phase = 'shop'; this.paid = [];
       G.ui?.campaignShop(this, true);
       if (isHost()) broadcast({ t: 'cshop' });
       return;
@@ -393,17 +398,62 @@ export class Campaign {
     const ring = dist => { const a = rand(0, 6.28); return openSpot(s.x + Math.cos(a) * dist, s.z + Math.sin(a) * dist, 30, 30); };
     const crewBonus = isOnline() ? humans().length - 1 : 0;
     const enemy = (key, extra = {}) => {
-      const p = ring(rand(130, 170));
-      const e = spawnShip(key, { team: 'enemy', x: p.x, z: p.z, yaw: Math.atan2(s.x - p.x, s.z - p.z), guns: Math.min(SHIP_TYPES[key].maxGuns, 1 + Math.floor(depth / 2) + (crewBonus > 1 ? 1 : 0)), armor: Math.floor(depth / 4), name: extra.name || 'Raider ' + SHIP_TYPES[key].name.toLowerCase(), ...extra });
-      populateShip(e); G.hookShip(e); makeAI(e, { crew: SHIP_TYPES[key].crew + (extra.ghost ? 2 : 0) + crewBonus, hp: extra.ghost ? 80 : 60 });
+      const { at, ...o } = extra;
+      const p = at || ring(rand(130, 170));
+      const e = spawnShip(key, { team: 'enemy', x: p.x, z: p.z, yaw: Math.atan2(s.x - p.x, s.z - p.z), guns: Math.min(SHIP_TYPES[key].maxGuns, 1 + Math.floor(depth / 2) + (crewBonus > 1 ? 1 : 0)), armor: Math.floor(depth / 4), name: o.name || 'Raider ' + SHIP_TYPES[key].name.toLowerCase(), ...o });
+      populateShip(e); G.hookShip(e); makeAI(e, { crew: SHIP_TYPES[key].crew + (o.ghost ? 2 : 0) + crewBonus, hp: o.ghost ? 80 : 60 });
       this.enc.enemies.push(e);
       return e;
     };
+    const battleN = clamp(1 + Math.floor(depth / 2) + this.d.extra + (crewBonus >= 2 ? 1 : 0), 1, 5);
+    const pool = depth < 2 ? ['tug', 'yacht'] : depth < 4 ? ['yacht', 'trawler'] : ['trawler', 'ferry', 'cargo', 'patrol'];
     if (node.type === 'battle') {
-      const n = clamp(1 + Math.floor(depth / 2) + this.d.extra + (crewBonus >= 2 ? 1 : 0), 1, 5);
-      const pool = depth < 2 ? ['tug', 'yacht'] : depth < 4 ? ['yacht', 'trawler'] : ['trawler', 'ferry', 'cargo', 'patrol'];
+      const n = battleN;
       for (let i = 0; i < n; i++) enemy(pick(pool));
       G.announce(`⚔️ ${n} enemy ship${n > 1 ? 's' : ''} on the horizon!`, 'bad');
+    } else if (node.type === 'anchorage') {
+      // one more raider than a battle, but they sleep at anchor by an island: the first broadside is yours
+      const n = Math.min(5, battleN + 1);
+      const isl = [...ISLANDS].sort((a, b) => Math.abs(Math.hypot(a.x - s.x, a.z - s.z) - 260) - Math.abs(Math.hypot(b.x - s.x, b.z - s.z) - 260))[0];
+      const a0 = isl ? Math.atan2(s.z - isl.z, s.x - isl.x) : 0;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i - (n - 1) / 2) * 0.55;
+        const at = isl ? openSpot(isl.x + Math.cos(a) * (isl.r * 1.5 + 40), isl.z + Math.sin(a) * (isl.r * 1.5 + 40), 22, 14) : null;
+        const e = enemy(pick(pool), { at, yaw: rand(0, 6.28) });
+        e.anchor.state = 'down'; e.anchor.x = e.x; e.anchor.z = e.z;
+        e.ai.sleep = true;
+      }
+      this.enc.at = isl ? { x: isl.x, z: isl.z } : null;
+      G.announce(`🏴 ${n} raiders lie at anchor by an island ahead. Sneak close and open fire first: they wake within ${120} m.`, 'warn');
+    } else if (node.type === 'escort') {
+      // a merchant runs for open water with raiders on her tail
+      const m0 = ring(rand(90, 120)), ga = rand(0, 6.28);
+      const goal = { x: clamp(m0.x + Math.cos(ga) * 520, -360, 360), z: clamp(m0.z + Math.sin(ga) * 520, -360, 360), thr: 1 };
+      const mkey = depth < 3 ? 'ferry' : 'cargo';
+      const m = spawnShip(mkey, { team: 'player', x: m0.x, z: m0.z, yaw: Math.atan2(goal.x - m0.x, goal.z - m0.z), guns: 1, name: 'Merchant ' + SHIP_TYPES[mkey].name.toLowerCase(), colors: { hull: '#5a6670', trim: '#e6e2d8', sail: '#d8a020' } });
+      populateShip(m); G.hookShip(m); makeAI(m, { crew: 2, hp: 70 });
+      m.ai.escort = goal; m.merchant = true;
+      this.enc.merchant = m;
+      const n = Math.min(4, battleN);
+      for (let i = 0; i < n; i++) {
+        const a = rand(0, 6.28), at = openSpot(m.x + Math.cos(a) * rand(110, 150), m.z + Math.sin(a) * rand(110, 150), 30, 30);
+        const e = enemy(pick(pool), { at, yaw: Math.atan2(m.x - at.x, m.z - at.z) });
+        e.ai.prey = m;
+      }
+      G.announce(`🚢 A merchant is under attack by ${n} raider${n > 1 ? 's' : ''}! Sink them before they sink her.`, 'bad');
+    } else if (node.type === 'rescue') {
+      // sailors adrift: each one tires out after a while. Steer alongside or swim over to haul them in
+      const c = ring(70);
+      this.enc.goal = 5 + crewBonus; this.enc.saved = 0; this.enc.lost = 0;
+      for (let i = 0; i < this.enc.goal; i++) {
+        let x = c.x, z = c.z;
+        for (let k = 0; k < 12; k++) { x = c.x + rand(-40, 40); z = c.z + rand(-40, 40); if (groundHeight(x, z) < -3) break; }
+        const cr = spawnCrate(new THREE.Vector3(x, 0, z), 'survivor', false);
+        cr.state = 'float'; cr.stamina = rand(120, 200) - depth * 6;
+      }
+      for (let i = 0; i < 3 + depth; i++) spawnShark(c.x + rand(-50, 50), c.z + rand(-50, 50));
+      if (depth >= 3) enemy('tug');
+      G.announce(`🛟 ${this.enc.goal} sailors adrift! Steer alongside or swim out to haul them aboard before they tire.`, 'warn');
     } else if (node.type === 'wreck') {
       const c = ring(60);
       this.enc.goal = 4 + crewBonus;
@@ -439,6 +489,8 @@ export class Campaign {
     }
     const left = this.stealable();
     if (!left.length) { this.lose('🌊 Your ship went down and there was nothing left to take'); return true; }
+    // the Ferryman: no ship and nobody left alive to take one = he has you all (the dead wait: holdRespawn)
+    if (e.type === 'boss' && !G.players.some(p => p.alive)) { this.lose('💀 The Ferryman collected the whole crew'); return true; }
     for (const s of left) {
       if (this.crewLeft(s)) continue;
       // nobody alive on her, and one of us is aboard: she's ours
@@ -463,7 +515,22 @@ export class Campaign {
     spawnCrew(s, this.crewList);        // your hired crew swim over and come aboard
     G.announce(`🏴‍☠️ You captured the ${s.def.name.toLowerCase()}! She's your ship now, damage and all.`, 'good');
     sfx.levelup?.();
-    if (!this.enc.enemies.some(x => !x.sinking && !x.sunk) && (this.enc.type === 'battle' || this.enc.type === 'boss')) this.complete();
+    if (!this.enc.enemies.some(x => !x.sinking && !x.sunk) && SINK_ALL.has(this.enc.type)) this.complete();
+  }
+  // boss fight only: with our ship gone, the dead stay down until a crewmate captures one
+  holdRespawn() { return this.phase === 'sail' && this.enc?.type === 'boss' && !!this.stranded && !this.over; }
+  // one raider at the anchorage woke up: the alarm wakes the whole pack
+  onShipWake() {
+    const e = this.enc;
+    if (!e || e.type !== 'anchorage') return;
+    if (!e.woke) { e.woke = true; G.announce('🔔 The raiders are awake! Anchors coming up!', 'bad'); sfx.horn?.(); }
+    for (const x of e.enemies) wakeShip(x);
+  }
+  // castaway hauled aboard (by hand or by steering alongside)
+  rescued() {
+    const e = this.enc;
+    e.saved++; sfx.coin?.();
+    G.announce(`🛟 Castaway saved! ${e.saved}/${e.goal}`, 'good');
   }
   lose(title) {
     if (this.over) return;
@@ -486,8 +553,25 @@ export class Campaign {
     if (this.phase !== 'sail' || !e || e.done || this.over) return;
     e.t += dt;
     if (this.updateStranded(dt)) return;
-    if (e.type === 'battle' || e.type === 'boss') { if (e.enemies.every(s => s.sinking || s.sunk)) this.complete(); }
+    if (e.type === 'escort' && (e.merchant.sinking || e.merchant.sunk)) return this.complete('🚢 The merchant went down. No pay for this stop.');
+    if (SINK_ALL.has(e.type)) { if (e.enemies.every(s => s.sinking || s.sunk)) this.complete(); }
     else if (e.type === 'wreck') { if (e.got >= e.goal) this.complete(); }
+    else if (e.type === 'rescue') {
+      const s = this.ship;
+      for (const c of [...G.crates]) {
+        if (c.loot !== 'survivor') continue;
+        c.stamina = (c.stamina ?? 150) - dt;
+        // your hull right alongside: they grab the side and climb up
+        const lp = s.toLocal(v1.copy(c.wp));
+        if (c.state === 'float' && !s.sinking && s.inBox(lp, 1.5) && Math.abs(lp.x) < s.halfAt(lp.y / s.deckTop, lp.z / s.hl) + 1.2) { removeCrate(c); this.rescued(); continue; }
+        if (c.stamina <= 0) {
+          removeCrate(c); e.lost++;
+          FX.splash(c.wp.x, c.wp.y, c.wp.z, 1); G.netFx?.({ k: 'splash', p: [c.wp.x, c.wp.y, c.wp.z], s: 1 });
+          G.announce(`🫧 A castaway slipped under. Lost: ${e.lost}`, 'bad');
+        }
+      }
+      if (e.saved + e.lost >= e.goal) this.complete(e.saved ? '' : '🫧 Nobody could be saved. No pay for this stop.');
+    }
     else if (e.type === 'storm') {
       e.strike = (e.strike ?? 6) - dt;
       if (e.strike <= 0) {
@@ -501,13 +585,24 @@ export class Campaign {
       if (e.t >= e.goal) this.complete();
     }
   }
-  onCrateOpened() { if (this.enc?.type === 'wreck') { this.enc.got++; G.announce(`📦 Salvage ${this.enc.got}/${this.enc.goal}`); } }
-  complete() {
+  onCrateOpened(c) {
+    if (this.enc?.type === 'wreck') { this.enc.got++; G.announce(`📦 Salvage ${this.enc.got}/${this.enc.goal}`); }
+    else if (this.enc?.type === 'rescue' && c?.loot === 'survivor' && !this.enc.done) this.rescued();
+  }
+  // fail = a stop that went wrong (merchant sunk, nobody saved): you move on, but nobody pays
+  complete(fail = '') {
     const e = this.enc;
     e.done = true;
     const depth = this.node.c;
-    const base = { battle: 70 + 20 * depth, wreck: 60 + 15 * depth, storm: 80 + 15 * depth, boss: 500 }[e.type];
-    const xp = { battle: 90, wreck: 70, storm: 80, boss: 400 }[e.type] + depth * 10;
+    // whatever is still afloat out there stops fighting while you're at the dock
+    for (const x of G.ships) if (x.ai && x !== this.ship) { x.ai.calm = true; x.throttle = 0; }
+    if (fail) {
+      this.reward(0, 20 + depth * 5, fail);
+      setTimeout(() => { if (G.game === this && !this.over) this.showDock(); }, 3500);
+      return;
+    }
+    let base = { battle: 70 + 20 * depth, anchorage: 85 + 20 * depth, escort: 75 + 20 * depth, rescue: 80 + 20 * depth, wreck: 60 + 15 * depth, storm: 80 + 15 * depth, boss: 500 }[e.type];
+    const xp = { battle: 90, anchorage: 100, escort: 90, rescue: 90, wreck: 70, storm: 80, boss: 400 }[e.type] + depth * 10;
     if (e.type === 'boss') {
       const ft = Math.round(base * this.d.reward);
       this.earned += ft; this.over = true;
@@ -516,14 +611,16 @@ export class Campaign {
       campResults(r);
       return;
     }
-    this.reward(base, xp, `${NODE[e.type].icon} ${NODE[e.type].name} cleared!`);
+    let msg = `${NODE[e.type].icon} ${NODE[e.type].name} cleared!`;
+    if (e.type === 'rescue') { base = Math.round(base * e.saved / e.goal); msg = `🛟 ${e.saved}/${e.goal} castaways saved!`; }
+    if (e.type === 'escort') { addPlanks(this.ship, 4); msg = '🚢 The merchant is safe! She hands over 4 planks.'; }
+    this.reward(base, xp, msg);
     setTimeout(() => { if (G.game === this && !this.over) this.showDock(); }, 3500);
   }
   // after a fight: a small dock. 2 free planks, and a cheap repair for 10 FT.
   showDock() {
-    this.phase = 'dock'; this.ship.throttle = 0;
-    const st = this.ship.storage;
-    st.planks = Math.min(12, st.planks + 2); updateStorage(this.ship);
+    this.phase = 'dock'; this.ship.throttle = 0; this.paid = [];
+    addPlanks(this.ship, 2);
     G.unlock?.();
     G.ui?.campaignDock(this, true);
     if (isHost()) broadcast({ t: 'cdock' });
@@ -539,7 +636,7 @@ export class Campaign {
     if (s === this.ship && !this.over) {
       if (this.stranded || (this.phase === 'sail' && this.stealable().length)) { this.stranded = true; return; }    // take theirs (updateStranded)
       this.lose('🌊 Your ship went down');
-    } else if (s.lastHitBy?.isPlayer) sunkBy(s);
+    } else if (s.lastHitBy?.isPlayer && s.team !== 'player') sunkBy(s);
   }
   onDeath() {}
   respawnShip() { return this.stranded || this.ship.sunk ? null : this.ship; }
@@ -547,7 +644,15 @@ export class Campaign {
     const e = this.enc, n = this.node;
     if (this.phase !== 'sail' || !e) return `<b>🧭 Campaign</b> · ${this.d.name}`;
     let goal = '';
-    if (e.type === 'battle' || e.type === 'boss') goal = `Enemy ships left: <b>${e.enemies.filter(s => !s.sinking && !s.sunk).length}</b>`;
+    const afloat = e.enemies.filter(s => !s.sinking && !s.sunk);
+    if (e.type === 'battle' || e.type === 'boss') goal = `Enemy ships left: <b>${afloat.length}</b>`;
+    if (e.type === 'anchorage') { const z = afloat.filter(s => s.ai?.sleep).length; goal = `Raiders left: <b>${afloat.length}</b>${z ? ` · 💤 ${z} still asleep at anchor` : ' · 🔔 awake!'}`; }
+    if (e.type === 'escort') goal = `Raiders left: <b>${afloat.length}</b> · Merchant hull: <b>${Math.round(e.merchant.stats().hull * 100)}%</b>`;
+    if (e.type === 'rescue') {
+      const adrift = G.crates.filter(c => c.loot === 'survivor');
+      const weak = adrift.length ? Math.min(...adrift.map(c => c.stamina ?? 0)) : 0;
+      goal = `Saved: <b>${e.saved}/${e.goal}</b> · adrift ${adrift.length} · lost ${e.lost}${adrift.length ? ` · ⏳ weakest ${Math.max(0, Math.ceil(weak))} s` : ''}`;
+    }
     if (e.type === 'wreck') goal = `Salvage: <b>${e.got}/${e.goal}</b>`;
     if (e.type === 'storm') goal = `Survive: <b>${Math.max(0, Math.ceil(e.goal - e.t))}s</b>`;
     if (this.stranded) {
@@ -557,22 +662,32 @@ export class Campaign {
     return `<b>${NODE[n.type].icon} ${NODE[n.type].name}</b> · stop ${n.c + 1}/7<br>${e.done ? '✅ Cleared! Back to the map…' : goal}`;
   }
   netState() {
-    const st = { mode: 'camp', hud: this.hud(), ship: this.ship.id, stranded: !!this.stranded };
+    const st = { mode: 'camp', hud: this.hud(), ship: this.ship.id, stranded: !!this.stranded, bossHold: this.holdRespawn() };
     if (this.stranded) { const s = this.stealable()[0]; if (s) st.sea = [Math.round(s.x), Math.round(s.z), Math.round(s.hw)]; }
     return st;
   }
-  // ship-wide purchase (anyone can pay, the host applies it)
-  shipBuy(id) {
+  // ship-wide purchase (anyone can pay, the host applies it). Everyone sees who paid for what (ui campaignPaid).
+  shipBuy(id, pid = G.net.id) {
+    const ok = this.shipApply(id);
+    if (ok) {
+      this.paid = this.paid || [];
+      this.paid.push({ id, name: PAID_NAME[id] || id, by: humans().find(h => h.id === pid)?.name || 'A crewmate' });
+      G.ui?.campaignPaid?.(this.paid);
+      if (isHost()) broadcast({ t: 'cpaid', paid: this.paid });
+    }
+    return ok;
+  }
+  shipApply(id) {
     const s = this.ship;
-    if (id === 'repair') { s.repairAll(); s.pumpAll(); return true; }
+    if (id === 'repair') { if (this.paid?.some(x => x.id === 'repair')) return false; s.repairAll(); s.pumpAll(); return true; }
     if (id === 'dock') { if (this.docked === this.nodesDone) return false; this.docked = this.nodesDone; s.repairAll(); s.pumpAll(); return true; }
-    if (id === 'planks') { if (s.storage.planks >= 12) return false; s.storage.planks = Math.min(12, s.storage.planks + 6); updateStorage(s); return true; }
+    if (id === 'planks') { if (s.storage.planks >= plankCap(s)) return false; addPlanks(s, 6); return true; }
     if (id === 'refit') { if (s.guns >= s.def.maxGuns) return false; this.refit(s.guns + 1); return true; }
     return false;
   }
   refit(guns) {
     const old = this.ship, cfg = shipCfg('camp', old.key);
-    const s = spawnShip(old.key, { team: 'player', guns, gunTypes: [...old.gunTypes, ...(cfg.gunTypes || []).slice(old.gunTypes.length)], armor: cfg.armor, pump: cfg.pump, engine: cfg.engine, x: old.x, z: old.z, yaw: old.yaw, name: old.name, colors: old.colors });
+    const s = spawnShip(old.key, { team: 'player', guns, gunTypes: [...old.gunTypes, ...(cfg.gunTypes || []).slice(old.gunTypes.length)], armor: cfg.armor, pump: cfg.pump, engine: cfg.engine, racks: old.racks, x: old.x, z: old.z, yaw: old.yaw, name: old.name, colors: old.colors });
     populateShip(s); G.hookShip(s);
     s.storage.planks = old.storage.planks;
     for (const it of [...G.items]) if (it.ship === old) destroyItem(it);
@@ -610,6 +725,7 @@ export class GuestGame {
     const a = rand(0, 6.28);
     return new THREE.Vector3(s[0] + Math.cos(a) * (s[2] + 18), 0.5, s[1] + Math.sin(a) * (s[2] + 18));
   }
+  holdRespawn() { return this.mode === 'camp' && !!this.state.bossHold; }
   respawnShip(p) {
     if (this.mode === 'ffa') return null;
     if (this.state.stranded) return null;

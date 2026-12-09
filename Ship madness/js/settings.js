@@ -28,13 +28,15 @@ const choice = (label, k, opts, hint = '') =>
   `<div class="set-row"><label>${label}${hint ? `<small>${hint}</small>` : ''}</label><div class="ctl"><div class="seg" data-c="${k}">${opts.map(([v, n]) => `<button data-v="${v}" class="${String(S[k]) === String(v) ? 'on' : ''}">${n}</button>`).join('')}</div></div></div>`;
 const PCT = v => Math.round(v * 100) + '%';
 const FMT = { sens: v => (+v).toFixed(2), fov: v => v + '°', scale: PCT, vol: PCT, sfxVol: PCT, ambVol: PCT, micVol: PCT, voiceVol: PCT, musicVol: PCT, menuVol: PCT };
-const GFX = ['scale', 'shadows', 'ocean', 'particles', 'view', 'aa'];
+const GFX = ['scale', 'shadows', 'ocean', 'particles', 'view', 'aa', 'bodies'];
 
 function general() {
   return `<div class="set-h">Mouse & view</div>` +
     slider('Mouse sensitivity', 'sens', 0.2, 3, 0.05, FMT.sens) +
     toggle('Invert mouse Y', 'invertY') +
     slider('Field of view', 'fov', 60, 100, 1, FMT.fov) +
+    `<div class="set-h">Deck guns</div>` +
+    choice('Aim help', 'aimHelp', [['marker', 'Landing marker'], ['lead', 'Marker + lead']], 'Lead: a yellow mark shows where a moving ship will be when your shot gets there. Aim the landing ring at it.') +
     `<div class="set-h">Interface</div>` + toggle('Show FPS counter', 'showFps');
 }
 function graphics() {
@@ -45,6 +47,7 @@ function graphics() {
     choice('Ocean detail', 'ocean', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], 'How many points the waves are made of.') +
     choice('Particles', 'particles', [['low', 'Low'], ['normal', 'Normal'], ['high', 'High']], 'Splashes, smoke, debris.') +
     choice('View distance', 'view', [['near', 'Near'], ['mid', 'Medium'], ['far', 'Far']]) +
+    choice('Characters', 'bodies', [['simple', 'Simple'], ['full', 'Full']], 'Sailors and players. Simple is faster on slow PCs.') +
     toggle('Anti-aliasing', 'aa', 'Smooth edges. Applies after a page reload.');
 }
 function audio() {

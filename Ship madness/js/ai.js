@@ -1,7 +1,7 @@
 // AI ships hunt the nearest hostile ship, line up a broadside and fire. Their crew stand on deck and shoot
 // at anyone hostile they can see. In FFA each rival has a captain at the wheel: kill him and the ship drifts.
 import * as THREE from 'three';
-import { G, rand, clamp, angDiff, isGuest, nextId, bumpId } from './state.js';
+import { G, rand, clamp, angDiff, damp, isGuest, nextId, bumpId } from './state.js';
 import { groundHeight } from './islands.js';
 import { fireCannon, hitscan } from './weapons.js';
 import { cannonOf } from './cannons.js';
@@ -9,6 +9,8 @@ import { raySphere } from './entities.js';
 import { CREW_FX } from './progression.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
+import { startPath, stepPath, bodyFits, fitSpot } from './botwalk.js';
+import { makeBody, poseBody } from './bodies.js';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 export const DIFF = { aim: 1, hp: 1, dmg: 1 };   // set by the campaign difficulty
@@ -42,9 +44,9 @@ function crewGuns(s, target, dt) {
     if (c.user?.isBot) c.user = null;
     c.emptyT = (c.emptyT || 0) + dt;
     if (c.emptyT < 2) continue;
-    const free = bots.filter(b => !b.gun && !b.walk);
+    const free = bots.filter(b => !b.gun && !b.walk && !(b.pathFailT > 0));     // pathFailT: found no way to a gun just now
     let pick = null, bd = Infinity;
-    const pool = free.length ? free : (side && c.side === side ? bots.filter(b => b.gun && !b.walk && b.gun.side !== side) : []);
+    const pool = free.length ? free : (side && c.side === side ? bots.filter(b => b.gun && !b.walk && !(b.pathFailT > 0) && b.gun.side !== side) : []);
     for (const b of pool) { const d = b.lp.distanceTo(c.lp); if (d < bd) { bd = d; pick = b; } }
     if (!pick) continue;
     if (pick.gun) { if (pick.gun.user === pick) pick.gun.user = null; pick.gun = null; }
@@ -54,8 +56,18 @@ function crewGuns(s, target, dt) {
 }
 
 const hostile = (a, b) => a !== b && b !== 'neutral' && a !== 'neutral';
-function enemiesOf(ship) {
+export function enemiesOf(ship) {
   return G.ships.filter(s => s !== ship && !s.sunk && (hostile(ship.team, s.team) || (s.driver?.isPlayer && ship.team !== 'player')));
+}
+
+// sleeping raiders (campaign anchorage) wake when a hostile ship comes this close
+export const WAKE_DIST = 120;
+// wake one anchored ship: anchor up, and the campaign hears of it (it wakes the rest of the pack)
+export function wakeShip(s) {
+  if (!s.ai?.sleep) return;
+  s.ai.sleep = false;
+  if (s.anchor?.state === 'down' || s.anchor?.state === 'dropping') { s.anchor.state = 'down'; s.toggleAnchor(); }
+  G.game?.onShipWake?.(s);
 }
 
 // Enemy ships try to keep up with you and shoot, but they are sloppy: lazy rudder, wandering course, never
@@ -69,13 +81,29 @@ export function updateAI(dt) {
   for (const s of G.ships) {
     if (!s.ai) continue;
     const ai = s.ai;
-    if (s.sinking || (s.captain && !s.captain.alive) || !crew.get(s)) { s.rudderIn = 0; s.throttle = 0; s.brake = false; continue; }
+    if (s.sinking || (s.captain && !s.captain.alive) || !crew.get(s) || ai.calm) { s.rudderIn = 0; s.throttle = 0; s.brake = false; continue; }
     ai.t -= dt; ai.errT = (ai.errT || 0) - dt;
     if (ai.errT <= 0) { ai.errT = rand(2, 5); ai.err = rand(-0.35, 0.35); }
     let target = null, td = Infinity;
     for (const o of enemiesOf(s)) { const d = Math.hypot(o.x - s.x, o.z - s.z); if (d < td) { td = d; target = o; } }
+    // raiders at anchor doze until someone hostile comes close, opens fire or holes the hull
+    if (ai.sleep) {
+      if (td < WAKE_DIST || s.lastHitBy || s.leakRate > 0 || s.flood > 0.01) wakeShip(s);
+      else { s.rudderIn = 0; s.throttle = 0; continue; }
+    }
+    // a raider sent after a merchant goes for her, unless your ship is right on top of him
+    if (ai.prey && !ai.prey.sunk && !ai.prey.sinking && !ai.prey.gone && !(target && target !== ai.prey && td < 60)) {
+      target = ai.prey; td = Math.hypot(target.x - s.x, target.z - s.z);
+    }
     crewGuns(s, target, dt);
     let want = s.yaw, thr = 1;
+    // a merchant under escort just runs for her goal (her few guns still fire back)
+    if (ai.escort) {
+      const g = ai.escort;
+      want = Math.atan2(g.x - s.x, g.z - s.z) - ai.err; thr = Math.hypot(g.x - s.x, g.z - s.z) > 25 ? g.thr || 1 : 0;
+      if (target && td < 200) fireBroadside(s, target, td);
+    }
+    else {
     // nobody's ship left to fight: go after the people in the water (it's how castaways get a ship to board)
     let swimmer = null, sd = 300;
     if (!target || td > 320) for (const p of G.players) {
@@ -108,6 +136,7 @@ export function updateAI(dt) {
     } else {
       if (ai.t <= 0) { ai.t = rand(4, 9); ai.wander = rand(-1, 1); }
       want = s.yaw + ai.wander * 0.6; thr = 1;
+    }
     }
     want += ai.err;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
@@ -218,6 +247,7 @@ function crewGunner(s, b, target, td) {
   let want = guns.includes(b.gun) ? b.gun : guns[0];
   if (target && guns.length > 1) { const side = Math.sign(s.toLocal(v1.set(target.x, s.y, target.z)).x) || 1; want = guns.find(c => c.side === side) || want; }
   if (want.user && want.user !== b) { if (!b.gun) want = guns.find(c => !c.user) || null; if (!want) return; }
+  if (b.gun !== want && b.pathFailT > 0) { if (b.gun?.user !== b) return; want = b.gun; }    // no way over there just now: keep his own gun
   if (b.gun !== want) {                                   // run over to the gun that faces the enemy
     if (want.user) return;
     if (b.gun?.user === b) b.gun.user = null;
@@ -268,33 +298,67 @@ function crewHelm(s, b, target, td) {
 }
 
 // ---------- crew ----------
-const skinMat = new THREE.MeshStandardMaterial({ color: '#c99a74', roughness: 0.8 });
-const boneMat = new THREE.MeshStandardMaterial({ color: '#d9d4c0', roughness: 0.7, emissive: '#0a2a18', emissiveIntensity: 0.5 });
-const pants = new THREE.MeshStandardMaterial({ color: '#2c2a30', roughness: 0.9 });
-const gunM = new THREE.MeshStandardMaterial({ color: '#222', metalness: 0.6, roughness: 0.4 });
+// friend or foe by colour only (no markers): friends blue, enemies red, your hired crew their own light blue
+// with a white cap. It's from the point of view of whoever is looking, so it's worked out on every screen.
+const lookMat = (c, e) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, emissive: c, emissiveIntensity: e });
+export const LOOKS = {
+  friend: { shirt: lookMat('#2a6be0', 0.22), hat: lookMat('#173a7d', 0.1), tag: '#7fb4ff' },
+  crew: { shirt: lookMat('#3aa3f2', 0.22), hat: lookMat('#eef3f8', 0.05), tag: '#a6d8ff' },
+  enemy: { shirt: lookMat('#d42a22', 0.22), hat: lookMat('#5a120e', 0.1), tag: '#ff7a6a' },
+};
+export const lookOf = (team, hired) => team === (G.me?.team || 'player') ? (hired ? 'crew' : 'friend') : 'enemy';
 export class Bot {
   constructor(ship, lp, { hp = 60, captain = false, name = '', id = null } = {}) {
     this.id = id ?? nextId(); bumpId(this.id);
     this.isBot = true; this.alive = true; this.gone = false; this.ship = ship; this.lp = lp; this.team = ship.team;
     this.hp = Math.round(hp * DIFF.hp); this.maxHp = this.hp; this.cd = rand(1, 3); this.inSea = false; this.captain = captain; this.name = name;
     this.deadT = 0;
+    // the group is where he stands and which way he faces (the game logic); the body inside it (bodies.js)
+    // turns smoothly after it and is posed every frame: walking, aiming, firing, falling when he dies
     const g = new THREE.Group();
-    const shirt = new THREE.MeshStandardMaterial({ color: ship.colors.trim, roughness: 0.85 });
-    const body = ship.ghost ? boneMat : skinMat;
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.3), ship.ghost ? boneMat : shirt); torso.position.y = 1.12;
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 0.24), pants); legL.position.set(-0.13, 0.4, 0);
-    const legR = legL.clone(); legR.position.x = 0.13;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), body); head.position.y = 1.62;
-    const hat = new THREE.Mesh(captain ? new THREE.CylinderGeometry(0.26, 0.26, 0.08, 10) : new THREE.BoxGeometry(0.32, 0.08, 0.32), new THREE.MeshStandardMaterial({ color: captain ? '#1b1b1b' : ship.colors.hull }));
-    hat.position.y = 1.8;
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.55, 0.14), ship.ghost ? boneMat : shirt); armL.position.set(-0.32, 1.15, 0.12); armL.rotation.x = -1.1;
-    const armR = armL.clone(); armR.position.x = 0.32;
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.65), gunM); gun.position.set(0.12, 1.25, 0.42);
-    g.add(torso, legL, legR, head, hat, armL, armR, gun);
-    if (captain) { const top = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.2, 10), hat.material); top.position.y = 1.9; g.add(top); }
-    g.traverse(m => { if (m.isMesh) m.castShadow = true; });
+    this.look = null;
+    if (!isGuest()) fitSpot(ship, lp);          // never start inside a wall, a mount or a railing (guests get the host's spot)
     this.mesh = g; g.position.copy(lp);
+    this.rebuildBody();
+    this.prevLp = lp.clone(); this.visYaw = null; this.aim = null; this.fallDir = (this.id % 3) ? 1 : -1;
     ship.group.add(g);
+  }
+  // a fresh body (the Characters setting changed, or the first one); the colours go back on it
+  rebuildBody() {
+    if (this.body) this.mesh.remove(this.body.mesh);
+    this.body = makeBody({ captain: this.captain, ghost: !!this.ship.ghost });
+    this.mesh.add(this.body.mesh);
+    this.look = null; this.paint();
+  }
+  // blue / light blue / red as seen from this screen; called every frame, only repaints when it changes
+  paint() {
+    const look = lookOf(this.team, !!(this.crew || this.hired));
+    if (look === this.look) return;
+    this.look = look;
+    const L = LOOKS[look], m = this.body.mats;
+    m[1] = L.shirt;
+    if (!this.captain) m[2] = L.hat;
+  }
+  // every frame, after the thinking: how far he went decides the steps, the body turns after the group
+  animate(dt) {
+    const B = this.body, g = this.mesh;
+    const dist = Math.hypot(this.lp.x - this.prevLp.x, this.lp.z - this.prevLp.z);
+    this.prevLp.copy(this.lp);
+    const moved = dist < 1 ? dist : 0;                    // a jump (respawn, a correction) is not a step
+    this.spd = damp(this.spd || 0, moved / Math.max(dt, 1e-4), 10, dt);
+    if (this.visYaw == null) this.visYaw = g.rotation.y;
+    this.visYaw += angDiff(this.visYaw, g.rotation.y) * Math.min(1, dt * 9);
+    B.mesh.rotation.y = this.alive ? angDiff(g.rotation.y, this.visYaw) : B.mesh.rotation.y;
+    poseBody(B, {
+      dist: moved, spd: this.spd, dt, t: G.t, state: this.alive ? 'stand' : 'dead', deadT: this.deadT, fallDir: this.fallDir,
+      pitch: this.aim ?? 0, ready: this.aim != null ? 1 : 0.15, hold: true,
+    });
+  }
+  // no way to the gun: give up for a few seconds (so nobody searches again every frame)
+  noPath() {
+    const w = this.walk;
+    if (w?.gun?.claim === this) w.gun.claim = null;
+    this.walk = null; this.pathFailT = 4;
   }
   center(out) { return this.ship.toWorld(out.copy(this.lp).add(v3.set(0, 1.0, 0))); }
   hitTest(o, d, max) {
@@ -322,49 +386,55 @@ export class Bot {
     if (this.walk?.gun?.claim === this) this.walk.gun.claim = null;
     this.gun = null; this.walk = null;
   }
-  // walking to an empty gun along the deck: to the other side only where the deck is clear (no superstructure,
-  // no containers), then along the gun's side
+  // walking to an empty gun: a real path over the ship's blocks (botwalk.js), with the player's rules, and
+  // every step checked again (a repaired block in the way = find a new path; three times = give up)
   walkTo(dt) {
     const w = this.walk, s = this.ship, c = w.gun;
     if (gunnerOk(c) || c.user?.isPlayer) { if (c.claim === this) c.claim = null; this.walk = null; return; }   // someone beat us to it
-    if (!w.via) {
-      const y = this.lp.y, to = w.to;
-      w.via = [];
-      if (Math.sign(this.lp.x || 1) !== Math.sign(to.x || 1)) {
-        let best = null, bs = Infinity;
-        for (let k = 2; k < s.nz - 2; k++) {
-          if (s.blockedAt(k) > 0.3) continue;
-          const z = s.zOf(k), sc = Math.abs(z - this.lp.z) + Math.abs(z - to.z);
-          if (sc < bs) { bs = sc; best = z; }
-        }
-        if (best != null) w.via.push(new THREE.Vector3(this.lp.x, y, best), new THREE.Vector3(to.x, y, best));
-      } else w.via.push(new THREE.Vector3(to.x, y, this.lp.z));
-      w.via.push(to.clone());
+    if (!w.via) {                    // working out the way: a little each frame (he stands and looks for a moment)
+      if (!w.search) w.search = startPath(s, this.lp, w.to);
+      const r = stepPath(w.search);
+      if (r === null) return;
+      w.search = null;
+      if (!r) return this.noPath();
+      w.via = r;
     }
     const goal = w.via[0];
     const d = v2.copy(goal).sub(this.lp); d.y = 0;
     const len = d.length(), step = 2.6 * dt;
     if (len > 0.01) this.mesh.rotation.y = Math.atan2(d.x, d.z);
-    if (len > step) this.lp.addScaledVector(d, step / len);
-    else {
+    if (goal.y > this.lp.y) this.lp.y = goal.y;          // up a step: straight up, like the player (never inside the step)
+    if (len > step) {
+      v3.copy(this.lp).addScaledVector(d, step / len);
+      // up a step: the body is checked at the upper height; down: at the height we're still on until we're over it.
+      // Only a step from a free spot into a blocked one stops him (he can always walk out of a tight spot).
+      const hy = Math.max(this.lp.y, goal.y);
+      if (!bodyFits(s, v3, hy) && bodyFits(s, this.lp, hy)) { w.via = null; if ((w.tries = (w.tries || 0) + 1) > 3) this.noPath(); return; }
+      this.lp.x = v3.x; this.lp.z = v3.z;
+    } else {
       this.lp.copy(goal); w.via.shift();
       if (!w.via.length) { this.gun = c; c.user = this; if (c.claim === this) c.claim = null; this.walk = null; }
     }
-    this.lp.y = s.deckTop;
     this.mesh.position.copy(this.lp);
-    this.mesh.position.y += Math.abs(Math.sin(G.t * 9)) * 0.05;      // a little bob as he runs
   }
   update(dt) {
+    this.aim = null;
+    this.think(dt);
+    if (!this.gone) this.animate(dt);
+  }
+  think(dt) {
     const s = this.ship;
+    this.paint();
+    if (this.pathFailT > 0) this.pathFailT -= dt;
     if (isGuest()) {      // mirror only: the host decides who shoots and who dies
       if (this.alive) {
         if (this.netRot != null) this.mesh.rotation.y += angDiff(this.mesh.rotation.y, this.netRot) * Math.min(1, dt * 10);
         if (this.netLp) { this.lp.lerp(this.netLp, Math.min(1, dt * 8)); this.mesh.position.copy(this.lp); }
+        if (this.netShotT > 0) { this.netShotT -= dt; this.aim = 0; }       // he fired lately: rifle up
         return;
       }
       this.deadT += dt;
-      this.mesh.rotation.x = Math.min(Math.PI / 2, this.deadT * 4);
-      this.mesh.position.y = this.lp.y + 0.15;
+      this.mesh.position.copy(this.lp);
       return;
     }
     if (this.alive && !s.sunk && this.walk) return this.walkTo(dt);
@@ -372,8 +442,7 @@ export class Bot {
       if (this.alive || this.gun || this.walk) this.leaveGun();
       if (this.alive) { this.alive = false; G.game?.onBotDeath?.(this, s.lastHitBy, 'drown'); }
       this.deadT += dt;
-      this.mesh.rotation.x = Math.min(Math.PI / 2, this.deadT * 4);
-      this.mesh.position.y = this.lp.y + 0.15;
+      this.mesh.position.copy(this.lp);
       if (this.deadT > 8 || s.gone) { this.mesh.parent?.remove(this.mesh); this.gone = true; }
       return;
     }
@@ -383,6 +452,8 @@ export class Bot {
     // your crew: marines shoot far, the others only defend themselves close up
     const role = this.crew?.role;
     let target = null, bd = this.gun ? 14 : role && role !== 'marine' && role !== 'gunner' ? 10 : 95;
+    if (s.ai?.sleep) bd = Math.min(bd, 25);      // a dozing anchor watch only spots you up close
+    if (s.ai?.calm) return;                      // the stop is over: they hold their fire
     for (const t of [...G.players, ...G.bots]) {
       if (!t.alive || t === this || t.underwater) continue;
       const team = t.team || 'player';
@@ -394,6 +465,7 @@ export class Bot {
     const pc = target.center(new THREE.Vector3());
     const lt = s.toLocal(pc.clone());
     this.mesh.rotation.y = Math.atan2(lt.x - this.lp.x, lt.z - this.lp.z);
+    this.aim = Math.atan2(lt.y - this.lp.y - 1.0, Math.hypot(lt.x - this.lp.x, lt.z - this.lp.z));     // the rifle up at him
     this.cd -= dt;
     if (this.cd > 0) return;
     // only shoot what can actually be seen: no shots through hulls, decks or walls
@@ -401,11 +473,12 @@ export class Bot {
     if (!seen(c, pc) && !seen(c, head)) { this.cd = 0.6; return; }
     this.cd = rand(0.9, 2.0) * (s.ghost ? 0.8 : 1);
     sfx.shot('ak', c);
+    this.body.kick = 1;
     const marine = role === 'marine' ? this.crew.rank : 0;
     const chance = clamp(0.5 - bd / 200, 0.12, 0.5) * (target.swimming ? 0.6 : 1) * (this.crew ? (marine ? CREW_FX.marine.acc[marine] : 1) : 1 / DIFF.aim);
     const end = Math.random() < chance ? pc : pc.clone().add(v3.set(rand(-2, 2), rand(-1, 1.5), rand(-2, 2)));
     FX.tracer(c, end);
-    G.netFx?.({ k: 'tr', a: [c.x, c.y, c.z], b: [end.x, end.y, end.z] });
+    G.netFx?.({ k: 'tr', a: [c.x, c.y, c.z], b: [end.x, end.y, end.z], bot: this.id });
     if (end === pc) target.hurt(this.crew ? (marine ? CREW_FX.marine.dmg[marine] : 7) : 7 * DIFF.dmg, this, 'bullet');
   }
 }

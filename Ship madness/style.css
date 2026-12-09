@@ -399,6 +399,12 @@ textarea { font: 13px monospace; background: rgba(0, 0, 0, 0.35); color: #cfe; b
 #gunsight .gs-info { position: absolute; left: calc(50% + 260px); top: calc(50% - 28px); text-align: left; font: 700 16px 'Barlow Condensed', sans-serif; letter-spacing: 2px; color: #fff; text-shadow: 0 1px 3px #000; min-width: 220px; }
 #gs-state { display: block; font-size: 13px; color: #ffcf4a; }
 #gs-zoom { display: block; font-size: 12px; opacity: 0.8; margin-top: 3px; }
+#gs-target { display: block; font-size: 13px; margin-top: 6px; color: #dfe6ea; }
+#gs-target.ok { color: #8fe68f; }
+#gs-target.far { color: #ff8a7a; }
+#gs-target.hit { color: #5ce36a; }
+#gunsight.hit .gs-ring { border-color: #5ce36a; }
+#gunsight.hit .gs-ring::after { background: #5ce36a; }
 #gunsight.mortar .gs-h, #gunsight.mortar .gs-v, #gunsight.mortar .gs-ticks { display: none; }
 #gunsight.mortar .gs-ring { width: 34px; height: 34px; margin: -17px 0 0 -17px; border-style: dashed; }
 .gs-meter { height: 5px; background: rgba(0, 0, 0, 0.55); border-radius: 3px; margin-top: 5px; overflow: hidden; }

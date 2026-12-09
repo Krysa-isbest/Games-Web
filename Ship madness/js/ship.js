@@ -80,6 +80,8 @@ export const isWarship = key => SHIP_TYPES[key]?.cat === 'war';
 export const ARMOR_PER_LVL = 0.5;          // hull blocks take +50 % more hits per plating level
 export const PUMP_RATES = [0, 1.5, 3.2, 5.5];  // m³/s
 export const ENGINE_LVL = { speed: 0.15, acc: 0.25, turn: 0.12 };   // per engine-tuning level
+export const RACK_STACK = [1, 2, 3, 4];        // planks carried per trip from the storage, per plank-racks level
+export const RACK_CAP = [12, 16, 20, 24];      // planks the storage holds
 // ENGC = the engine's casing (tough), ENGK = its core (what actually drives the ship)
 // FRAME = the ribs and deck beams inside the holds (above head height)
 export const T = { EMPTY: 0, HULL: 1, DECK: 2, BULK: 3, STAIR: 4, CABIN: 5, RAIL: 6, PAINT: 7, ROOF: 8, PORT: 9, CONT: 10, ENGC: 11, ENGK: 12, FRAME: 13 };
@@ -209,7 +211,7 @@ export class Ship {
     this.ghost = !!o.ghost;
     this.guns = clamp(o.guns ?? 0, 0, def.maxGuns);
     this.gunTypes = (o.gunTypes || []).slice(0, this.guns);
-    this.armor = o.armor || 0; this.pump = o.pump || 0; this.engine = o.engine || 0; this.hpMult = o.hpMult || 1;
+    this.armor = o.armor || 0; this.pump = o.pump || 0; this.engine = o.engine || 0; this.racks = o.racks || 0; this.hpMult = o.hpMult || 1;
     this.nx = Math.round(def.W * C / 2) * 2; this.nz = Math.round(def.L * C); this.H = Math.round(def.hold * C);
     this.tierH = def.sup.tiers.map(t => Math.round(t.h * C));
     // (+6 at the top: room for the railings round the highest roof)
@@ -1996,7 +1998,7 @@ export class Ship {
     this.updateVisuals(dt);
   }
   netSpawn() {
-    return { id: this.id, key: this.key, o: { team: this.team, guns: this.guns, gunTypes: this.gunTypes, armor: this.armor, pump: this.pump, engine: this.engine, ghost: this.ghost, hpMult: this.hpMult, name: this.name, x: this.x, z: this.z, yaw: this.yaw, colors: this.colors } };
+    return { id: this.id, key: this.key, o: { team: this.team, guns: this.guns, gunTypes: this.gunTypes, armor: this.armor, pump: this.pump, engine: this.engine, racks: this.racks, ghost: this.ghost, hpMult: this.hpMult, name: this.name, x: this.x, z: this.z, yaw: this.yaw, colors: this.colors } };
   }
 
   // a spent case out of the breech after a shot: the deck gun's flies out the back, the autocannon's drop below

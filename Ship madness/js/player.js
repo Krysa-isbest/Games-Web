@@ -11,10 +11,11 @@ import { IN } from './input.js';
 import { down, hit, kn, BINDS } from './keys.js';
 import { Gunner, makeInventory, WEAPONS, fireCannon, arcPoints, PRIMARIES, gunState, gunStats, PSPEC } from './weapons.js';
 import { cannonOf } from './cannons.js';
-import { holdItem, dropItem, destroyItem, makeItem, itemWorld, crateWorld, removeCrate, updateStorage, LOOT, raySphere, HEAVY } from './entities.js';
+import { holdItem, dropItem, destroyItem, makeItem, itemWorld, crateWorld, removeCrate, updateStorage, LOOT, raySphere, HEAVY, plankStack, addPlanks, usePlank, setPlankCount } from './entities.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
 import { showRepair, showLeaks } from './repairfx.js';
+import { shotPath, maxRange, leadFor, isEnemyShip, leadOn, showLead, hideLead } from './aimhelp.js';
 
 const HALF = 0.3, STAND_H = 1.7, CROUCH_H = 1.15, STAND_EYE = 1.6, CROUCH_EYE = 1.05;
 const CLIFF = 1.25;          // ground steeper than this (rise per metre) can't be walked up
@@ -22,6 +23,12 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3
 const act = (...a) => G.netAct(...a);
 const arr = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100];
 const pct = v => Math.round(v) + '%';
+// the world heading (atan2(x, z)) and elevation the gun points at now, into `out`
+function worldAim(s, c, out) {
+  const [, d] = s.cannonMuzzle(c, v3, vO);
+  out.h = Math.atan2(d.x, d.z); out.e = Math.asin(clamp(d.y, -1, 1));
+  return out;
+}
 
 export class Player {
   constructor(kit, name = P.name) {
@@ -43,7 +50,7 @@ export class Player {
     this.aimRing.renderOrder = 9; this.aimRing.visible = false;
     G.scene.add(this.aim, this.aimRing);
   }
-  dispose() { this.gun.dispose(); G.scene.remove(this.aim, this.aimRing); }
+  dispose() { this.gun.dispose(); G.scene.remove(this.aim, this.aimRing); hideLead(); }
 
   // ---------- frames ----------
   worldPos(out = new THREE.Vector3()) { out.copy(this.pos); return this.frame ? this.frame.toWorld(out) : out; }
@@ -139,6 +146,7 @@ export class Player {
     }
     if (this.mode === 'ladder') this.ladder = null;
     this.mode = 'walk'; this.station = null; this.aim.visible = false; this.aimRing.visible = false;
+    this.gunAimW = null; this.gunLead = null; this.gunAim = null; hideLead();
   }
   // the nearest spot around `p` (ship space) where a player fits and has a floor under their feet
   freeSpot(s, p) {
@@ -166,7 +174,11 @@ export class Player {
   update(dt) {
     this.hurtT = Math.max(0, this.hurtT - dt);
     if (!this.alive) {
-      if (!this.out) { this.respawnT -= dt; if (this.respawnT <= 0) this.respawn(); }
+      if (!this.out) {
+        // boss fight with no ship of ours left: the dead wait until a crewmate takes one
+        if (G.game?.holdRespawn?.(this)) { this.held = true; this.respawnT = Math.max(this.respawnT, 2); }
+        else { this.held = false; this.respawnT -= dt; if (this.respawnT <= 0) this.respawn(); }
+      }
       this.gun.update(dt, false, false, false);
       return;
     }
@@ -499,12 +511,12 @@ export class Player {
       if (!this.helmTaken(s)) out.push({ kind: 'wheel', ship: s, p: W(s.wheelLp, 1.1), label: `Take the helm of the ${s.name}` });
       // (your own crew gunner steps aside for you)
       s.cannons.forEach((c, ci) => { if (!c.user || c.user === this || (c.user.crew && c.user.team === this.team)) out.push({ kind: 'cannon', ship: s, c, ci, p: W(c.lp, 0.7), label: `Man the ${cannonOf(c).name.toLowerCase()}` }); });
-      if (s.storage) out.push({ kind: 'storage', ship: s, p: W(s.storage.lp, 0.5), label: this.holding?.kind === 'plank' ? 'Put the plank back' : `Take a plank (${s.storage.planks} left)` });
+      if (s.storage) out.push({ kind: 'storage', ship: s, p: W(s.storage.lp, 0.5), label: this.holding?.kind === 'plank' ? ((this.holding.count || 1) > 1 ? 'Put the planks back' : 'Put the plank back') : plankStack(s) > 1 && s.storage.planks > 1 ? `Take ${Math.min(plankStack(s), s.storage.planks)} planks (${s.storage.planks} left)` : `Take a plank (${s.storage.planks} left)` });
       if (s.engineHp < 100) out.push({ kind: 'engine', ship: s, p: W(s.engineC, s.engineSize.y / 2 + 0.2), label: `Engine core ${pct(s.engineHp)}${s.engineFactor() <= 0 ? ' · WRECKED' : ''}: fix it with the wrench (${kn('slot7')})` });
       for (const L of s.ladders) if (this.pos.y > s.deckTop - 0.3) out.push({ kind: 'ladder', ship: s, L, p: W(new THREE.Vector3(L.x - L.side * 0.15, L.top, L.z), 0.6), label: 'Climb down the ladder' });
     }
     for (const it of G.items) if (!it.holder) out.push({ kind: 'item', it, p: itemWorld(it, new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), label: `Pick up the ${it.def.name.toLowerCase()}${it.def.fix ? ' (patches holes)' : ''}` });
-    for (const c of G.crates) if (c.state !== 'fall') out.push({ kind: 'crate', c, p: crateWorld(c, new THREE.Vector3()), label: 'Open the supply crate' + (c.loot === 'nuke' ? ' ☢️' : c.loot === 'airstrike' ? ' ✈️' : '') });
+    for (const c of G.crates) if (c.state !== 'fall') out.push({ kind: 'crate', c, p: crateWorld(c, new THREE.Vector3()), label: c.loot === 'survivor' ? '🛟 Help the castaway aboard' : 'Open the supply crate' + (c.loot === 'nuke' ? ' ☢️' : c.loot === 'airstrike' ? ' ✈️' : '') });
     for (const e of G.game?.interactables?.(this) || []) out.push(e);
     return out;
   }
@@ -529,7 +541,7 @@ export class Player {
   }
   holdHint() {
     const h = this.holding;
-    if (h.kind === 'plank') return `[LMB] Nail the plank over a hole   [${kn('drop')}] Drop`;
+    if (h.kind === 'plank') return `[LMB] Nail a plank over a hole${(h.count || 1) > 1 ? ` (${h.count} in hand)` : ''}   [${kn('drop')}] Drop`;
     return `[LMB] Use it to patch a hole   [${kn('drop')}] Drop`;
   }
   toolHint() {
@@ -557,7 +569,7 @@ export class Player {
         if (guest && !(await act('cannon', o.ship.id, o.ci, true))) return G.toast?.('Someone is using that gun.');
         if (this.holding) this.drop();
         if (o.c.user?.crew) o.c.user.gun = null;          // our gunner lets go (he takes it back when we leave)
-        this.mode = 'cannon'; this.station = { ship: o.ship, c: o.c }; o.c.user = this; this.gunZoom = 1; this.mortarAim = null;
+        this.mode = 'cannon'; this.station = { ship: o.ship, c: o.c }; o.c.user = this; this.gunZoom = 1; this.mortarAim = null; this.gunAimW = null;
         this.pos.copy(this.gunStand(o.ship, o.c));
       } else if (o.kind === 'ladder') {
         this.enterLadder(o.ship, o.L, o.L.top - 0.45);
@@ -567,14 +579,18 @@ export class Player {
         const st = o.ship.storage;
         if (this.holding?.kind === 'plank') {
           const it = this.holding; this.holding = null;
-          if (guest) { it.mesh.parent?.remove(it.mesh); act('returnPlank', o.ship.id, it.id); } else { destroyItem(it); st.planks++; updateStorage(o.ship); }
+          if (guest) { it.mesh.parent?.remove(it.mesh); act('returnPlank', o.ship.id, it.id); } else { destroyItem(it); st.planks += it.count || 1; updateStorage(o.ship); }
         } else if (this.holding) G.toast?.(`Your hands are full (${kn('drop')} to drop).`);
         else if (st.planks <= 0) G.toast?.('No planks left. Use furniture or the hammer, or find planks in supply crates.');
         else if (guest) {
           const id = await act('takePlank', o.ship.id);
           const it = id && G.items.find(i => i.id === id);
           if (it) { holdItem(it, this); this.holding = it; sfx.wood(); }
-        } else { st.planks--; const it = makeItem('plank', null, new THREE.Vector3(0, -50, 0)); holdItem(it, this); this.holding = it; sfx.wood(); updateStorage(o.ship); }
+        } else {          // a stack as big as the plank racks allow
+          const n = Math.min(plankStack(o.ship), st.planks);
+          st.planks -= n; const it = makeItem('plank', null, new THREE.Vector3(0, -50, 0), null, null, n);
+          holdItem(it, this); this.holding = it; sfx.wood(); updateStorage(o.ship);
+        }
       } else if (o.kind === 'item') {
         if (this.holding) this.drop();
         if (guest && !(await act('pickItem', o.it.id))) return;
@@ -609,10 +625,13 @@ export class Player {
       this.busy = true;
       fixed = await act('repair', h.id, spot.ship.id, arr(spot.lp), h.kind === 'plank', carp);
       this.busy = false;
-      if (fixed) { h.mesh.parent?.remove(h.mesh); if (this.holding === h) this.holding = null; }
+      if (fixed) {
+        if (h.kind === 'plank' && (h.count || 1) > 1) setPlankCount(h, h.count - 1);     // the rest of the stack stays in your hands
+        else { h.mesh.parent?.remove(h.mesh); if (this.holding === h) this.holding = null; }
+      }
     } else {
       fixed = h.kind === 'plank' ? spot.ship.repairAt(spot.lp, 1.2, PLANK_FIX, carp ? 1 : 0.9, true) : spot.ship.repairAt(spot.lp, 0.9, Math.round(h.def.fix * 4 * FURN_K * (carp ? 2 : 1)), 1, true);
-      if (fixed) { destroyItem(h); this.holding = null; }
+      if (fixed && (h.kind !== 'plank' || usePlank(h))) { destroyItem(h); this.holding = null; }
     }
     if (fixed) { sfx.hammer(spot.p); G.toast?.(`Patched ${fixed} blocks.`); }
   }
@@ -792,27 +811,41 @@ export class Player {
     this.gunZoom = damp(this.gunZoom, IN.rmb ? 2.6 : 1, 10, dt);
     const sens = 0.0022 * S.sens / this.gunZoom;
     const mortar = c.type === 'mortar';
-    c.yaw = clamp(c.yaw + IN.mdx * sens * (mortar ? 1.1 : 0.6) * c.side, c.ymin ?? -T.yaw, c.ymax ?? T.yaw);
-    // the mortar is aimed from above: mouse up throws it further (a lower barrel), so the ring follows the mouse
-    c.pitch = clamp(c.pitch - IN.mdy * sens * (mortar ? -1.0 : 0.6) * (S.invertY ? -1 : 1), T.pmin, T.pmax);
+    // a stabilised mount (Part 8c): you aim in the world (heading + elevation) and the gun holds that while the
+    // ship rolls, pitches and turns under it; at its stops it rests against them
+    let A = this.gunAimW;
+    if (!A || A.c !== c) A = this.gunAimW = worldAim(s, c, { c });
+    const inv = S.invertY ? -1 : 1;
+    A.h -= IN.mdx * sens * (mortar ? 1.1 : 0.6);                      // mouse right = turn right
+    A.e -= IN.mdy * sens * (mortar ? -1.0 : 0.6) * inv;               // the mortar from above: mouse up throws further (lower barrel)
     if (mortar) {        // W / S = further / closer, A / D = left / right (fine aiming)
-      if (down('forward')) c.pitch = Math.max(T.pmin, c.pitch - dt * 0.35);
-      if (down('back')) c.pitch = Math.min(T.pmax, c.pitch + dt * 0.35);
-      if (down('left')) c.yaw = clamp(c.yaw - dt * 0.5 * c.side, c.ymin ?? -T.yaw, c.ymax ?? T.yaw);
-      if (down('right')) c.yaw = clamp(c.yaw + dt * 0.5 * c.side, c.ymin ?? -T.yaw, c.ymax ?? T.yaw);
+      if (down('forward')) A.e -= dt * 0.35;
+      if (down('back')) A.e += dt * 0.35;
+      if (down('left')) A.h += dt * 0.5;
+      if (down('right')) A.h -= dt * 0.5;
+    }
+    {
+      const wd = v1.set(Math.sin(A.h) * Math.cos(A.e), Math.sin(A.e), Math.cos(A.h) * Math.cos(A.e));
+      s.dirToLocal(wd);
+      const ly = Math.atan2(wd.z, wd.x * c.side), lp = Math.asin(clamp(wd.y, -1, 1));
+      c.yaw = clamp(ly, c.ymin ?? -T.yaw, c.ymax ?? T.yaw); c.pitch = clamp(lp, T.pmin, T.pmax);
+      if (Math.abs(c.yaw - ly) > 1e-4 || Math.abs(c.pitch - lp) > 1e-4) worldAim(s, c, A);   // at a stop: the aim rests there
     }
     const [pos, dir] = s.cannonMuzzle(c);
     const vel = dir.clone().multiplyScalar(T.speed).add(s.velocity(v2)); vel.y -= s.vy;
-    let pts = arcPoints(pos, vel, PSPEC[T.proj]?.grav ?? 9.8, T.proj === 'ac' || T.proj === 'rocket' ? 120 : 80);
-    if (T.proj === 'torpedo') {     // its run under the waves
-      const e = pts.at(-1), h = Math.hypot(dir.x, dir.z) || 1;
-      pts = pts.concat(Array.from({ length: 12 }, (_, i) => new THREE.Vector3(e.x + dir.x / h * i * 7, waveHeight(e.x + dir.x / h * i * 7, e.z + dir.z / h * i * 7), e.z + dir.z / h * i * 7)));
-    }
-    this.aim.geometry.setFromPoints(pts); this.aim.computeLineDistances(); this.aim.visible = true;
-    const end = pts.at(-1);
-    this.aimRing.position.set(end.x, waveHeight(end.x, end.z) + 0.15, end.z); this.aimRing.visible = true;
+    // where it lands: the arc stops on the first hull, rock or wave; green ring = it hits an enemy ship
+    const shot = shotPath(s, T, pos, vel), end = shot.end;
+    const onTarget = isEnemyShip(s, shot.ship);
+    this.aim.geometry.setFromPoints(shot.pts); this.aim.computeLineDistances(); this.aim.visible = true;
+    this.aim.material.color.set(onTarget ? '#7dff8a' : '#ffffff');
+    this.aimRing.position.set(end.x, (shot.ship ? end.y : waveHeight(end.x, end.z)) + 0.15, end.z); this.aimRing.visible = !shot.far;
+    this.aimRing.material.color.set(onTarget ? '#5ce36a' : shot.ship ? '#e8e8e8' : '#ff5a3a');
     this.aimRing.scale.setScalar(mortar ? 2.2 + pos.distanceTo(end) / 60 : 0.6 + pos.distanceTo(end) / 120);
     this.gunRange = Math.round(Math.hypot(end.x - pos.x, end.z - pos.z));
+    // the lead: where the nearest enemy ship in front of the gun will be when the shot gets there
+    const L = leadFor(s, T, pos, Math.atan2(dir.x, dir.z));
+    this.gunAim = { onTarget, far: shot.far, max: Math.round(maxRange(T)), target: L ? Math.round(L.dist) : null, inRange: L?.inRange ?? false };
+    this.gunLead = leadOn() ? L : null;
     if (mortar) { this.mortarAim = this.mortarAim || end.clone(); this.mortarAim.lerp(end, Math.min(1, dt * 8)); this.mortarFrom = pos.clone(); }
     const want = T.heat ? IN.lmb : IN.lmbHit;
     if (want && !fireCannon(s, c, this, this.skill === 'gunner' ? 0.65 : 1) && IN.lmbHit) G.toast?.(c.over ? 'Overheated! Let it cool.' : 'Reloading…');
@@ -861,6 +894,7 @@ export class Player {
       cam.rotation.set(this.pitch, this.worldYaw(), 0, 'YXZ');
     }
     if (shake > 0) { cam.position.x += rand(-1, 1) * shake * 0.12; cam.position.y += rand(-1, 1) * shake * 0.12; }
+    if (this.mode === 'cannon') showLead(this.gunLead, cam.position);
     const st = this.mode === 'walk' ? this.gun.stats() : null;
     const zoom = st ? lerp(1, st.zoom, this.gun.ads) : 1;
     fov /= zoom;
@@ -874,14 +908,12 @@ export class Player {
 export function openCrate(c, p) {
   removeCrate(c);
   G.game?.onCrateOpened?.(c);
-  if (c.loot === 'planks') {
-    const s = p.frame || p.home;
-    if (s && s.storage) { s.storage.planks = Math.min(12, s.storage.planks + 3); updateStorage(s); }
-  }
+  if (c.loot === 'planks') addPlanks(p.frame || p.home, 3);
   applyLoot(c.loot, p);
 }
 export function applyLoot(loot, p) {
   sfx.pickup();
+  if (loot === 'survivor') return G.toast?.('🛟 You helped a castaway aboard!', 'good');
   if (loot === 'ammo') { for (const k of ['primary', 'secondary']) { const s = p.inv[k]; s.reserve = WEAPONS[s.id].reserve; s.mag = s.magMax; } if (p.inv.gadget) p.inv.gadget.count = Math.max(p.inv.gadget.count, WEAPONS[p.inv.gadget.id].count); }
   else if (loot === 'health') p.hp = 100;
   else if (loot === 'weapon') {

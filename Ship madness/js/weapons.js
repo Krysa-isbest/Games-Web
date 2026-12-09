@@ -745,7 +745,7 @@ export class Gunner {
     if (m.eject && !m.rig.noEject) this.ejectCasing(m);       // (pump and bolt guns throw theirs when worked)
     sfx.shot(s.id, null, st.quiet);
     const r2 = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100];
-    G.netFx?.({ k: 'shot', w: s.id, a: r2(muzzle), b: r2(first), q: st.quiet });
+    G.netFx?.({ k: 'shot', w: s.id, a: r2(muzzle), b: r2(first), q: st.quiet, pl: G.net?.id });
     if (s.id === 'shotgun') { this.pumpT = 0.6; setTimeout(() => sfx.pump(), 250); }       // the pump moves 0.25 s after the shot
     if (s.id === 'sniper') setTimeout(() => sfx.reload(0), 450);
   }

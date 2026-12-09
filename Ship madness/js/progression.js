@@ -2,7 +2,7 @@
 // FFA and the campaign each have their own level, FT and unlocks. The sandbox owns everything for free.
 import { P, saveProfile, newKit } from './state.js';
 import { WEAPONS, ATTACH } from './weapons.js';
-import { SHIP_TYPES, ARMOR_PER_LVL, PUMP_RATES, ENGINE_LVL } from './ship.js';
+import { SHIP_TYPES, ARMOR_PER_LVL, PUMP_RATES, ENGINE_LVL, RACK_STACK, RACK_CAP } from './ship.js';
 import { CANNONS } from './cannons.js';
 
 export const SKILLS = {
@@ -39,6 +39,7 @@ export const UPGRADES = {
   armor: { name: 'Hull plating', desc: 'Every hull block takes more hits before it breaks, so shells punch smaller holes.', price: [300, 650, 1100], fx: lv => lv ? `+${Math.round(lv * ARMOR_PER_LVL * 100)} % hull toughness` : 'standard hull' },
   pump: { name: 'Bilge pump', desc: 'Pumps the water out of the hold by itself, all the time.', price: [250, 550, 950], fx: lv => lv ? `pumps ${PUMP_RATES[lv]} m³/s` : 'no pump' },
   engine: { name: 'Engine tuning', desc: 'More top speed, faster acceleration and tighter turns.', price: [200, 450, 800], fx: lv => lv ? `+${Math.round(lv * ENGINE_LVL.speed * 100)} % speed · +${Math.round(lv * ENGINE_LVL.acc * 100)} % acceleration · +${Math.round(lv * ENGINE_LVL.turn * 100)} % turning` : 'stock engine' },
+  racks: { name: 'Plank racks', desc: 'Bigger plank stacks: grab several planks at once from the storage and nail them one after another, so you run back less. The storage holds more too.', price: [200, 450, 800], fx: lv => `${RACK_STACK[lv]} plank${RACK_STACK[lv] > 1 ? 's' : ''} a trip · storage holds ${RACK_CAP[lv]}` },
 };
 export const gunPrice = n => 150 + 150 * n;
 
@@ -131,13 +132,14 @@ export function kit(mode) {
   if (!k.ships) k.ships = {};
   if (!k.att) k.att = {};
   if (!Array.isArray(k.crew)) k.crew = [];
-  if (!k.ships[k.ship]) k.ships[k.ship] = { guns: 0, armor: 0, pump: 0, engine: 0 };
+  if (!k.ships[k.ship]) k.ships[k.ship] = { guns: 0, armor: 0, pump: 0, engine: 0, racks: 0 };
   return k;
 }
 export function shipCfg(mode, key) {
   const k = kit(mode);
-  if (!k.ships[key]) k.ships[key] = { guns: 0, armor: 0, pump: 0, engine: 0 };
+  if (!k.ships[key]) k.ships[key] = { guns: 0, armor: 0, pump: 0, engine: 0, racks: 0 };
   if (!k.ships[key].gunTypes) k.ships[key].gunTypes = [];
+  if (k.ships[key].racks == null) k.ships[key].racks = 0;          // saves from before v0.6.21
   return k.ships[key];
 }
 // which gun type sits on gun pair n

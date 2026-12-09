@@ -24,6 +24,7 @@ import { initLobby, lobbyBack, renderPlayers } from './lobby.js';
 import { Player } from './player.js';
 import { initMusic, musicTick } from './music.js';
 import { initNukeFx } from './nuke.js';
+import { bodyDetail } from './bodies.js';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: S.aa, powerPreference: 'high-performance' });
@@ -70,6 +71,11 @@ function applyGraphics() {
   G.fxScale = { low: 0.45, normal: 1, high: 1 }[S.particles] ?? 1;
   G.gibScale = { low: 0.4, normal: 1, high: 1.5 }[S.particles] ?? 1;      // debris pieces alive / made a frame, wreck chunks
   document.getElementById('fps').classList.toggle('hidden', !S.showFps);
+  if (G.bodyDetail !== bodyDetail()) {      // Characters: Simple / Full, every sailor and player gets a new body
+    G.bodyDetail = bodyDetail();
+    for (const b of G.bots) if (!b.gone) b.rebuildBody();
+    for (const p of G.players) if (p.isRemote) p.rebuildBody();
+  }
   scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.needsUpdate = true; }); });
 }
 G.oceanDetail = S.ocean;
@@ -245,7 +251,7 @@ function initUI() {
     toResults: () => { G.running = false; setAdmin(false); UI.closeOverlay(); unlock(); },
     applySettings: k => {
       if (k === 'vol') setVolume(S.vol);
-      if (['preset', 'scale', 'shadows', 'ocean', 'particles', 'view', 'showFps'].includes(k)) applyGraphics();
+      if (['preset', 'scale', 'shadows', 'ocean', 'particles', 'view', 'showFps', 'bodies'].includes(k)) applyGraphics();
       UI.buildHelp();
     },
   });

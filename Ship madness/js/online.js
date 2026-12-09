@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { G, P, S, isGuest, isHost, isOnline, rand, damp, angDiff, clamp } from './state.js';
 import { NET, on, send, broadcast, sendFast, act } from './net.js';
 import { spawnShip, PLANK_FIX, FURN_K } from './ship.js';
-import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, crateWorld, ITEMS, raySphere } from './entities.js';
-import { Bot } from './ai.js';
+import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, crateWorld, ITEMS, raySphere, addPlanks, plankStack, usePlank, setPlankCount } from './entities.js';
+import { Bot, LOOKS, lookOf } from './ai.js';
+import { makeBody, poseBody, moveHand } from './bodies.js';
 import { addProjectile, fireCannon, cannonFx, explode, placeC4, detonateC4, armNuke, nukeVisual, nukeBoomVisual, NUKE_R } from './weapons.js';
 import { cannonOf } from './cannons.js';
 import { FX } from './fx.js';
@@ -31,9 +32,6 @@ export const byId = {
 };
 
 // ---------- remote players ----------
-const skin = new THREE.MeshStandardMaterial({ color: '#c99a74', roughness: 0.8 });
-const pants = new THREE.MeshStandardMaterial({ color: '#2b2d33', roughness: 0.9 });
-const gunM = new THREE.MeshStandardMaterial({ color: '#222', metalness: 0.6, roughness: 0.4 });
 function nameTag(text, color) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const x = c.getContext('2d');
@@ -51,20 +49,24 @@ export class Avatar {
     this.frame = null; this.pos = new THREE.Vector3(); this.tpos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0;
     this.buf = []; this.off = null; this.lastQ = null;      // recent updates, for smooth movement
     this.inSea = false; this.underwater = false; this.swimming = false; this.mode = 'walk'; this.talk = false; this.kills = 0; this.sunk = 0;
-    const shirt = new THREE.MeshStandardMaterial({ color: info.shirt || '#2f6fb3', roughness: 0.85 });
+    // friend blue / enemy red as seen from this screen (paint()), not the shirt picked in the profile.
+    // The body is bodies.js (walk cycle, rifle in both hands, crouch, swim, ladder, a fall when they die).
     const g = new THREE.Group();
-    const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-    add(new THREE.BoxGeometry(0.5, 0.62, 0.3), shirt, 0, 1.12, 0);
-    this.legL = add(new THREE.BoxGeometry(0.2, 0.8, 0.24), pants, -0.13, 0.4, 0);
-    this.legR = add(new THREE.BoxGeometry(0.2, 0.8, 0.24), pants, 0.13, 0.4, 0);
-    this.head = add(new THREE.BoxGeometry(0.3, 0.3, 0.3), skin, 0, 1.62, 0);
-    for (const s of [-1, 1]) { const a = add(new THREE.BoxGeometry(0.14, 0.55, 0.14), shirt, s * 0.32, 1.15, 0.14); a.rotation.x = -1.1; }
-    this.hand = new THREE.Group(); this.hand.position.set(0, 1.15, 0.45); g.add(this.hand);
-    this.gun = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.6), gunM); this.gun.position.set(0.12, 0, 0); this.hand.add(this.gun);
-    this.tag = nameTag(this.name, info.shirt || '#fff'); this.tag.position.y = 2.15; g.add(this.tag);
-    this.mic = nameTag('🎙️', '#3fd47a'); this.mic.scale.set(0.8, 0.2, 1); this.mic.position.y = 2.45; this.mic.visible = false; g.add(this.mic);
     this.mesh = g;
+    this.rebuildBody();
+    this.tag = nameTag(this.name, LOOKS.friend.tag); this.tag.position.y = 2.15; g.add(this.tag);
+    this.mic = nameTag('🎙️', '#3fd47a'); this.mic.scale.set(0.8, 0.2, 1); this.mic.position.y = 2.45; this.mic.visible = false; g.add(this.mic);
+    this.look = null; this.paint();
+    this.deadT = 0; this.holdId = null;
     G.scene.add(g);
+  }
+  // a fresh body (first one, or the Characters setting changed): what's in their hands moves over
+  rebuildBody() {
+    const old = this.body, B = makeBody();
+    if (old) { moveHand(old, B); this.mesh.remove(old.mesh); }
+    this.body = B; this.hand = B.hand;          // entities.js holdItem() puts a carried thing in .hand
+    this.mesh.add(B.mesh);
+    if (old) { const L = LOOKS[this.look] || LOOKS.friend; B.mats[1] = L.shirt; B.mats[2] = L.hat; }
   }
   worldPos(out = new THREE.Vector3()) { out.copy(this.pos); return this.frame ? this.frame.toWorld(out) : out; }
   eyeWorld(out = new THREE.Vector3()) { out.copy(this.pos); out.y += 1.6; return this.frame ? this.frame.toWorld(out) : out; }
@@ -72,6 +74,18 @@ export class Avatar {
   worldYaw() { return this.yaw + (this.frame ? this.frame.yaw : 0); }
   forwardLocal(out) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
   stationShip() { return this.frame; }
+  // blue on your team, red if not (FFA: everyone else); the name tag takes the same colour
+  paint() {
+    const look = lookOf(this.team, false);
+    if (look === this.look) return;
+    this.look = look;
+    this.body.mats[1] = LOOKS[look].shirt; this.body.mats[2] = LOOKS[look].hat;
+    if (!this.tag) return;
+    const t = nameTag(this.name, LOOKS[look].tag);
+    t.position.y = this.tag.position.y;
+    this.mesh.remove(this.tag); this.tag.material.map?.dispose(); this.tag.material.dispose();
+    this.tag = t; this.mesh.add(t);
+  }
   hitTest(o, d, max) {
     if (!this.alive) return null;
     const c = this.center(v1);
@@ -101,15 +115,16 @@ export class Avatar {
     if (!last || ts > last.t) { this.buf.push({ t: ts, p: new THREE.Vector3().fromArray(ps.p), yaw: ps.yaw, pitch: ps.pitch }); if (this.buf.length > 20) this.buf.shift(); }
     this.tpos.fromArray(ps.p); this.netYaw = ps.yaw; this.netPitch = ps.pitch;
     this.mode = ps.mode; this.alive = ps.alive; this.hp = ps.hp; this.inSea = ps.sea; this.underwater = ps.uw; this.swimming = ps.sw; this.talk = ps.talk;
-    this.mesh.visible = ps.alive;
-    this.crouched = !!ps.cr; this.mesh.scale.y = ps.cr ? 0.68 : 1;
-    this.tag.scale.y = ps.cr ? 0.4 / 0.68 : 0.4; this.mic.scale.y = ps.cr ? 0.2 / 0.68 : 0.2;     // keep the name tag unsquashed
-    this.gun.visible = !ps.hold;
+    if (ps.alive) { this.deadT = 0; this.deadFrame = undefined; }
+    else if (this.deadFrame === undefined) this.deadFrame = this.frame;       // where they fell (the body lies there a moment)
+    this.crouched = !!ps.cr;
+    this.holdId = ps.hold ?? null;
     this.lastPs = ps;
     return true;
   }
   // drawn ~100 ms in the past, smoothly between two real updates; a short guess ahead if one is late
   update(dt) {
+    this.paint();
     const b = this.buf, rt = performance.now() / 1000 - (this.off ?? 0) - INTERP;
     v2.copy(this.pos);
     if (b.length) {
@@ -126,18 +141,27 @@ export class Avatar {
         this.yaw = c.yaw; this.pitch = c.pitch;
       }
     }
-    const spd = dt > 0 ? v2.distanceTo(this.pos) / dt : 0;
-    this.spd = damp(this.spd || 0, spd, 8, dt);
+    // dead: the body falls where they were and lies there 4 s (unless they've moved on to another ship already)
+    if (!this.alive) {
+      this.deadT += dt;
+      this.mesh.visible = this.deadT < 4 && this.deadFrame === this.frame;
+      this.tag.visible = this.mic.visible = false;
+      if (this.mesh.visible) poseBody(this.body, { dt, t: G.t, state: 'dead', deadT: this.deadT, fallDir: this.swimming ? -1 : 1 });
+      return;
+    }
+    this.mesh.visible = this.tag.visible = true;
+    const dist = Math.hypot(this.pos.x - v2.x, this.pos.z - v2.z), step = dist < 1.5 ? dist : 0;   // a jump is not a step
+    this.spd = damp(this.spd || 0, dt > 0 ? step / dt : 0, 8, dt);
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.y = this.yaw + Math.PI;
-    this.head.rotation.x = -this.pitch * 0.6;
-    this.hand.rotation.x = -this.pitch;
-    const moving = this.spd > 0.4;
-    const sw = moving ? Math.sin(G.t * 10) * 0.5 : 0;
-    this.legL.rotation.x = sw; this.legR.rotation.x = -sw;
+    const state = this.swimming ? 'swim' : this.mode === 'ladder' ? 'climb' : this.crouched ? 'crouch' : 'stand';
+    const carry = this.holdId != null || this.mode === 'wheel' || this.mode === 'cannon';     // both hands on it, rifle slung
+    poseBody(this.body, { dist: step, spd: this.spd, dt, t: G.t, pitch: this.pitch, state, ready: 1, hold: !carry, carry });
+    this.tag.position.y = this.crouched ? 1.7 : 2.15; this.mic.position.y = this.tag.position.y + 0.3;
     this.mic.visible = this.talk;
-    this.mesh.rotation.x = this.swimming ? -1.2 : 0;
   }
+  // a shot from them (their tracer came in): the rifle kicks
+  fired() { this.body.kick = 1; }
   remove() { this.mesh.parent?.remove(this.mesh); }
 }
 
@@ -157,10 +181,10 @@ export function installHooks() {
 function spawnData(kind, o) {
   const V = p => p ? [r2(p.x), r2(p.y), r2(p.z)] : null;
   if (kind === 'ship') return o.netSpawn();
-  if (kind === 'item') return { id: o.id, kind: o.kind, s: o.ship?.id ?? null, p: V(o.ship ? o.lp : o.wp), r: o.rotY != null ? r2(o.rotY) : null };
+  if (kind === 'item') return { id: o.id, kind: o.kind, s: o.ship?.id ?? null, p: V(o.ship ? o.lp : o.wp), r: o.rotY != null ? r2(o.rotY) : null, n: o.count > 1 ? o.count : undefined };
   if (kind === 'crate') return { id: o.id, loot: o.loot, p: V(o.wp), chute: o.chute, state: o.state };
   if (kind === 'shark') return { id: o.id, p: V(o.pos) };
-  if (kind === 'bot') return { id: o.id, s: o.ship.id, lp: V(o.lp), hp: o.hp, captain: o.captain, name: o.name, team: o.team, colors: o.ship.colors };
+  if (kind === 'bot') return { id: o.id, s: o.ship.id, lp: V(o.lp), hp: o.hp, captain: o.captain, name: o.name, team: o.team, colors: o.ship.colors, crew: o.crew ? 1 : 0 };
   if (kind === 'c4') return { id: o.id, s: o.ship?.id ?? null, p: V(o.ship ? o.lp : o.wp) };
   return {};
 }
@@ -200,7 +224,7 @@ export function hostTick(dt) {
   const m = { t: 'st' };
   if (pick('sea', [G.seaAmp, G.admin.everyone])) { m.sea = G.seaAmp; m.adm = G.admin.everyone; }
   const sh = G.ships.filter(s => !s.gone).map(s => s.netSlow()).filter(a => pick('s' + a[0], a));
-  const bo = G.bots.map(b => [b.id, b.alive ? 1 : 0, r2(b.mesh.rotation.y), r2(b.lp.x), r2(b.lp.z)]).filter(a => pick('b' + a[0], a));
+  const bo = G.bots.map(b => [b.id, b.alive ? 1 : 0, r2(b.mesh.rotation.y), r2(b.lp.x), r2(b.lp.z), r2(b.lp.y)]).filter(a => pick('b' + a[0], a));
   const it = G.items.map(i => [i.id, i.ship?.id ?? null, i.holder ? null : V3(i.ship ? i.lp : i.wp), i.holder?.id ?? null, i.full ? 1 : 0]).filter(a => pick('i' + a[0], a));
   const game = G.game?.netState?.() ?? null;
   if (sh.length) m.ships = sh;
@@ -291,18 +315,19 @@ export function installActions() {
     if (!c) return null;
     removeCrate(c);
     G.game?.onCrateOpened?.(c);
-    if (c.loot === 'planks') { const who = avatarOf(pid), s = who.frame || G.ships.find(x => x.team === 'player'); if (s?.storage) { s.storage.planks = Math.min(12, s.storage.planks + 3); updateStorage(s); } }
+    if (c.loot === 'planks') { const who = avatarOf(pid); addPlanks(who.frame || G.ships.find(x => x.team === 'player'), 3); }
     return c.loot;
   };
-  A.takePlank = (pid, sid) => {
+  A.takePlank = (pid, sid) => {          // a stack as big as the ship's plank racks allow
     const s = byId.ship(sid);
     if (!s?.storage || s.storage.planks <= 0) return null;
-    s.storage.planks--; updateStorage(s);
-    const it = makeItem('plank', null, new THREE.Vector3(0, -50, 0));
+    const n = Math.min(plankStack(s), s.storage.planks);
+    s.storage.planks -= n; updateStorage(s);
+    const it = makeItem('plank', null, new THREE.Vector3(0, -50, 0), null, null, n);
     holdItem(it, avatarOf(pid));
     return it.id;
   };
-  A.returnPlank = (pid, sid, iid) => { const s = byId.ship(sid), it = byId.item(iid); if (it) destroyItem(it); if (s?.storage) { s.storage.planks++; updateStorage(s); } return true; };
+  A.returnPlank = (pid, sid, iid) => { const s = byId.ship(sid), it = byId.item(iid), n = it?.count || 1; if (it) destroyItem(it); if (s?.storage) { s.storage.planks += n; updateStorage(s); } return true; };
   A.pickItem = (pid, iid) => { const it = byId.item(iid); if (!it || it.holder) return false; holdItem(it, avatarOf(pid)); return true; };
   A.dropItem = (pid, iid, sid, p) => {
     const it = byId.item(iid);
@@ -318,7 +343,7 @@ export function installActions() {
     if (!s) return 0;
     const lp = new THREE.Vector3(...p);            // ship space: lag can't move where it lands
     const fix = plank ? s.repairAt(lp, 1.2, PLANK_FIX, carp ? 1 : 0.9, true) : s.repairAt(lp, 0.9, Math.round((it?.def.fix || 3) * 4 * FURN_K * (carp ? 2 : 1)), 1, true);
-    if (fix && it) destroyItem(it);
+    if (fix && it && (!plank || usePlank(it))) destroyItem(it);       // a plank stack loses one plank
     if (fix) sfx.hammer(s.toWorld(lp.clone()));
     return fix;
   };
@@ -340,7 +365,7 @@ export function installActions() {
   };
   A.respawnShip = pid => G.game?.respawnShip?.(avatarOf(pid))?.id ?? null;
   A.vote = (pid, i) => { G.game?.vote?.(pid, i); return true; };
-  A.shopShip = (pid, id) => G.game?.shipBuy?.(id) ?? false;
+  A.shopShip = (pid, id) => G.game?.shipBuy?.(id, pid) ?? false;
   // cratesOnly: a guest with the secret code (settings rat) may drop supply crates, nothing else
   A.admin = (pid, label, cratesOnly) => { const all = G.mode === 'sandbox' && G.admin.everyone; if (!all && !cratesOnly) return false; G.adminRun?.(label, avatarOf(pid), !all); return true; };
   A.chat = (pid, text) => { broadcast({ t: 'chat', id: pid, text: String(text).slice(0, 140) }); G.chat?.(pid, text); return true; };
@@ -389,6 +414,7 @@ export function installGuestHandlers() {
   on('cclose', () => { G.ui.closeOverlay(); G.toast('⛵ Setting sail! Click the game to take control.', 'good'); });
   on('cshop', () => G.ui.campaignShop(null, false));
   on('cdock', () => G.ui.campaignDock(null, false));
+  on('cpaid', m => G.ui.campaignPaid(m.paid));
   on('creward', m => { G.campReward?.(m); if (m.heal && G.me) G.me.hp = 100; });
   on('cres', m => G.campResults?.(m.r));
   on('ffaEnd', m => G.game?.ffaEnd?.(m));
@@ -401,7 +427,7 @@ function spawnFromNet(kind, d) {
   } else if (kind === 'item') {
     if (byId.item(d.id)) return;
     const s = d.s ? byId.ship(d.s) : null;
-    makeItem(d.kind, s, new THREE.Vector3(...(d.p || [0, -50, 0])), d.id, d.r);
+    makeItem(d.kind, s, new THREE.Vector3(...(d.p || [0, -50, 0])), d.id, d.r, d.n || 1);
   } else if (kind === 'crate') {
     if (byId.crate(d.id)) return;
     const c = spawnCrate(new THREE.Vector3(...d.p), d.loot, d.chute, d.id);
@@ -414,6 +440,7 @@ function spawnFromNet(kind, d) {
     let ref = s;
     if (d.team !== s.team) { ref = Object.create(s); ref.team = d.team; ref.colors = d.colors; }
     const b = new Bot(ref, new THREE.Vector3(...d.lp), { hp: d.hp, captain: d.captain, name: d.name, id: d.id });
+    b.hired = !!d.crew;            // someone's hired crew: their own look (paint() picks it up)
     G.bots.push(b);
   } else if (kind === 'c4') {
     placeC4(null, { ship: d.s ? byId.ship(d.s) : null, point: new THREE.Vector3(...d.p), normal: new THREE.Vector3(0, 0, 0), local: !!d.s, id: d.id });
@@ -435,12 +462,13 @@ function applySnap(m) {
 function applyState(m) {
   if (m.sea != null) { G.seaAmp = m.sea; G.admin.everyone = m.adm; }
   for (const a of m.ships || []) { const s = byId.ship(a[0]); if (s) { s.applySlow(a); updateStorage(s); } }
-  for (const [id, alive, ry, x, z] of m.bots || []) {
+  for (const [id, alive, ry, x, z, y] of m.bots || []) {
     const b = byId.bot(id);
     if (!b) continue;
     if (!alive && b.alive) b.alive = false;
     b.netRot = ry;
-    if (x != null && (Math.abs(x - b.lp.x) > 0.02 || Math.abs(z - b.lp.z) > 0.02)) b.netLp = new THREE.Vector3(x, b.lp.y, z);     // walking to a gun
+    // walking to a gun (up and down steps too: the height comes along, or a bot on a raised deck would be drawn in it)
+    if (x != null && (Math.abs(x - b.lp.x) > 0.02 || Math.abs(z - b.lp.z) > 0.02 || (y != null && Math.abs(y - b.lp.y) > 0.02))) b.netLp = new THREE.Vector3(x, y ?? b.lp.y, z);
   }
   for (const [id, sid, p, holder, full] of m.items || []) {
     const it = byId.item(id);
@@ -481,8 +509,13 @@ export function installSharedHandlers() {
 const hasFx = new Set();
 function playFx(m) {
   const P3 = a => new THREE.Vector3(...a);
-  if (m.k === 'shot') { const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w, a, m.q); if (!m.q) FX.flash(a.x, a.y, a.z, 2); }
-  else if (m.k === 'tr') { const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w || 'ak', a); }
+  if (m.k === 'shot') { const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w, a, m.q); if (!m.q) FX.flash(a.x, a.y, a.z, 2); if (m.pl != null) byId.player(m.pl)?.fired?.(); }
+  else if (m.k === 'icount') { const it = byId.item(m.id); if (it) setPlankCount(it, m.n); }      // a plank stack got smaller
+  else if (m.k === 'tr') {
+    const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w || 'ak', a);
+    const bt = m.bot != null ? byId.bot(m.bot) : null;
+    if (bt?.body) { bt.netShotT = 1.5; bt.body.kick = 1; }          // a sailor fired: rifle up and a kick
+  }
   else if ((m.k === 'cannon' || m.k === 'proj') && m.by && m.by === G.net.id) return;     // my own shot: I showed it already
   else if (m.k === 'cannon') {
     // v0.6.16: the gun that fired recoils here too (rockets leave its pod, the torpedo slides back in)

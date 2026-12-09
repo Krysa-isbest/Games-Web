@@ -175,7 +175,7 @@ function paintTab() {
 function infoPlate() {
   const k = kit(mode), d = SHIP_TYPES[k.ship], cfg = shipCfg(mode, k.ship);
   return `<small>${{ ffa: 'FREE-FOR-ALL', camp: 'CAMPAIGN', sandbox: 'SANDBOX' }[mode]} SHIP</small><b>${d.name}</b>
-    <div class="g2-plate-row"><span>${d.L} m</span>${d.turrets ? `<span>${d.turrets.length} turret${d.turrets.length > 1 ? 's' : ''}</span>` : ''}<span>${cfg.guns}/${d.maxGuns} gun pairs</span><span>Plating ${cfg.armor}</span><span>Pump ${cfg.pump}</span><span>Engine ${cfg.engine}</span></div>
+    <div class="g2-plate-row"><span>${d.L} m</span>${d.turrets ? `<span>${d.turrets.length} turret${d.turrets.length > 1 ? 's' : ''}</span>` : ''}<span>${cfg.guns}/${d.maxGuns} gun pairs</span><span>Plating ${cfg.armor}</span><span>Pump ${cfg.pump}</span><span>Engine ${cfg.engine}</span><span>Racks ${cfg.racks || 0}</span></div>
     <p>Drag to turn the ship · click a gun mount to change its gun</p>`;
 }
 

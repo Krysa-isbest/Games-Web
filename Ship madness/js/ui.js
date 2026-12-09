@@ -176,17 +176,27 @@ export function campaignVotes(votes) {
     el.parentElement.classList.toggle('mine', votes[G.net.id] === i);
   });
 }
+// what the crew already paid for at this dock / harbour (host keeps it, everyone sees it): nobody pays twice
+let paidList = [], paidRedraw = null;
+const esc = t => String(t ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+export function campaignPaid(list) { paidList = list || []; paidRedraw?.(); }
+const paidBy = id => paidList.filter(x => x.id === id).map(x => esc(x.by));
+const ONCE = new Set(['dock', 'repair']);        // these can only be bought once per stop
+const doneList = () => paidList.length ? `<p class="note paid">Already paid by the crew: ${paidList.map(x => `<b>${esc(x.name)}</b> (${esc(x.by)})`).join(' · ')}</p>` : '';
 // host: the real game object; guests: their own personal items + ship items through the host
 export function campaignShop(game, hostUI) {
   const ov = $('overlay');
   ov.classList.remove('hidden');
+  paidList = [];
   const draw = () => {
     const me = G.me, ft = prog('camp').ft;
-    const ship = SHIP_SHOP.map(it => ({ ...it, ship: true, ok: () => true }));
+    const ship = SHIP_SHOP.map(it => ({ ...it, ship: true, ok: () => !(ONCE.has(it.id) && paidBy(it.id).length) }));
     const items = [...ship, ...personalShop(me)];
+    const btn = it => { const by = it.ship && ONCE.has(it.id) ? paidBy(it.id) : []; return by.length ? `✅ Done by ${by[0]}` : it.price ? it.price + ' FT' : 'Free'; };
     ov.innerHTML = `<div class="ov-box shopbox"><h2>🛒 Harbour shop</h2>
       <p class="note">Your campaign FT: <b>${ft}</b> · ❤️ ${Math.ceil(me.hp)}. Ship items help the whole crew; anyone can pay.</p>
-      <div class="shop-list">${items.map((it, n) => `<div class="shop-item"><span>${it.name}</span><button data-n="${n}" ${!it.ok() || ft < it.price ? 'disabled' : ''}>${it.price ? it.price + ' FT' : 'Free'}</button></div>`).join('')}</div>
+      <div class="shop-list">${items.map((it, n) => `<div class="shop-item"><span>${it.name}</span><button data-n="${n}" ${!it.ok() || ft < it.price ? 'disabled' : ''}>${btn(it)}</button></div>`).join('')}</div>
+      ${doneList()}
       <div class="row">${hostUI ? '<button id="shop-leave" class="primary">⛵ Set sail</button>' : '<span class="note">Waiting for the host to set sail…</span>'}</div></div>`;
     ov.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => {
       const it = items[+b.dataset.n], p = prog('camp');
@@ -194,34 +204,40 @@ export function campaignShop(game, hostUI) {
       let ok;
       if (it.ship) ok = hostUI ? G.game.shipBuy(it.id) : await G.netAct('shopShip', it.id);
       else { ok = it.ok(); if (ok) it.buy(); }
-      if (ok) { p.ft -= it.price; saveProfile(); sfx.coin(); } else toast('That cannot be bought right now.');
+      if (ok) { p.ft -= it.price; saveProfile(); sfx.coin(); } else toast(it.ship && paidBy(it.id).length ? `${paidBy(it.id)[0]} already paid for that.` : 'That cannot be bought right now.');
       draw();
     });
     const l = $('shop-leave'); if (l) l.onclick = () => game.leaveShop();
   };
+  paidRedraw = () => { if (ov.querySelector('.shopbox h2')?.textContent.includes('Harbour')) draw(); };
   draw();
 }
 // after a fight: a small dock. 2 free planks, a cheap repair. Host: real game object; guests: through the host.
 export function campaignDock(game, hostUI) {
   const ov = $('overlay');
   ov.classList.remove('hidden');
-  let bought = false;
+  paidList = [];
   const draw = () => {
     const ft = prog('camp').ft, s = G.me?.home || G.ships.find(x => x.team === 'player' && !x.sunk);
     const st = s?.stats();
+    const fine = st && st.hull > 0.995 && st.flood < 0.01 && st.engine > 99.5;
+    const btn = it => { const by = paidBy(it.id); return by.length ? [`✅ Done by ${by[0]}`, true] : fine ? ['Nothing to fix', true] : [it.price + ' FT', ft < it.price]; };
     ov.innerHTML = `<div class="ov-box shopbox"><h2>⚓ Back at the dock</h2>
       <p class="note">The harbour master threw in <b>2 free planks</b>. Your campaign FT: <b>${ft}</b>${st ? ` · Hull ${Math.round(st.hull * 100)}% · Water ${Math.round(st.flood * 100)}% · Engine ${Math.round(st.engine)}%` : ''}</p>
-      <div class="shop-list">${DOCK_SHOP.map((it, n) => `<div class="shop-item"><span>🔧 ${it.name}</span><button data-n="${n}" ${bought || ft < it.price ? 'disabled' : ''}>${bought ? 'Done' : it.price + ' FT'}</button></div>`).join('')}</div>
+      <div class="shop-list">${DOCK_SHOP.map((it, n) => { const [t, off] = btn(it); return `<div class="shop-item"><span>🔧 ${it.name}</span><button data-n="${n}" ${off ? 'disabled' : ''}>${t}</button></div>`; }).join('')}</div>
+      ${doneList()}
       <div class="row">${hostUI ? '<button id="dock-leave" class="primary">🧭 To the map</button>' : '<span class="note">Waiting for the host…</span>'}</div></div>`;
     ov.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => {
       const it = DOCK_SHOP[+b.dataset.n], p = prog('camp');
-      if (p.ft < it.price || bought) return;
+      if (p.ft < it.price || paidBy(it.id).length) return;
       const ok = hostUI ? G.game.shipBuy(it.id) : await G.netAct('shopShip', it.id);
-      if (ok) { p.ft -= it.price; saveProfile(); sfx.coin(); bought = true; toast('🔧 The dock crew patched you up.', 'good'); } else { bought = true; toast('Someone already paid for the repair.'); }
+      if (ok) { p.ft -= it.price; saveProfile(); sfx.coin(); toast('🔧 The dock crew patched you up.', 'good'); }
+      else toast(paidBy(it.id).length ? `${paidBy(it.id)[0]} already paid for the repair.` : 'Someone already paid for the repair.');
       draw();
     });
     const l = $('dock-leave'); if (l) l.onclick = () => game.leaveDock();
   };
+  paidRedraw = () => { if (ov.querySelector('.shopbox h2')?.textContent.includes('dock')) draw(); };
   draw();
 }
 // ---------- HUD ----------
@@ -273,8 +289,14 @@ export function updateHUD(dt) {
     $('gs-heat').parentElement.classList.toggle('hidden', !T.heat);
     if (T.heat) { $('gs-heat').style.width = Math.min(100, (c.heat || 0) / T.heat * 100) + '%'; $('gs-heat').classList.toggle('over', !!c.over); }
     $('gs-state').textContent = c.over ? 'OVERHEATED' : ready >= 1 ? 'READY' : 'RELOADING';
-    $('gs-zoom').textContent = (c.type === 'mortar' ? `RANGE ${me.gunRange ?? 0} m  ` : '') + (me.gunZoom > 1.3 ? `ZOOM ${me.gunZoom.toFixed(1)}×` : '');
+    $('gs-zoom').textContent = (me.gunAim?.far ? 'TOO FAR: NO LANDING  ' : `LANDS AT ${me.gunRange ?? 0} m  `) + (me.gunZoom > 1.3 ? `ZOOM ${me.gunZoom.toFixed(1)}×` : '');
     gs.classList.toggle('mortar', c.type === 'mortar');       // top-down view: the landing ring is the sight
+    // in range or not: the enemy ship in front of the gun against how far this gun can throw; green = on target
+    const a = me.gunAim, tg = $('gs-target');
+    gs.classList.toggle('hit', !!a?.onTarget);
+    tg.className = !a ? '' : a.onTarget ? 'hit' : a.target == null ? '' : a.inRange ? 'ok' : 'far';
+    tg.textContent = !a ? '' : a.onTarget ? 'ON TARGET' : a.target == null ? `MAX RANGE ${a.max} m`
+      : `TARGET ${a.target} m · ${a.inRange ? 'IN RANGE' : `OUT OF RANGE (max ${a.max} m)`}`;
   }
   const mh = G.game?.hud?.() || '';
   $('mode-hud').innerHTML = mh; $('mode-hud').classList.toggle('hidden', !mh);
@@ -291,7 +313,7 @@ export function updateHUD(dt) {
   $('hitmark').style.color = G.hitHead ? '#ffcf4a' : '#ff4d4d';
   $('hurt').style.opacity = me.hurtT > 0 ? me.hurtT * 1.5 : (me.hp < 30 && me.alive ? 0.25 : 0);
   $('dead').classList.toggle('hidden', me.alive);
-  $('dead-t').textContent = me.out ? 'You are out. Spectating…' : `Back in ${Math.ceil(me.respawnT)}…`;
+  $('dead-t').textContent = me.out ? 'You are out. Spectating…' : me.held ? 'No ship left: you come back when a crewmate captures one.' : `Back in ${Math.ceil(me.respawnT)}…`;
   $('nuke').classList.toggle('hidden', !G.nuke);
   if (G.nuke) {         // the countdown, and how far you are from ground zero
     const p = me.worldPos(), d = Math.hypot(p.x - G.nuke.x, p.z - G.nuke.z);

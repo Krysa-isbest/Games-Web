@@ -29,7 +29,7 @@
   <div id="gunsight" class="hidden">
     <div class="gs-ring"></div><div class="gs-h"></div><div class="gs-v"></div>
     <div class="gs-ticks"><i></i><i></i><i></i><i></i></div>
-    <div class="gs-info"><b id="gs-name"></b><span id="gs-state"></span><div class="gs-meter"><i id="gs-reload"></i></div><div class="gs-meter heat"><i id="gs-heat"></i></div><small id="gs-zoom"></small></div>
+    <div class="gs-info"><b id="gs-name"></b><span id="gs-state"></span><div class="gs-meter"><i id="gs-reload"></i></div><div class="gs-meter heat"><i id="gs-heat"></i></div><small id="gs-target"></small><small id="gs-zoom"></small></div>
   </div>
   <div id="hitmark">✕</div>
   <div id="mode-hud" class="card hidden"></div>
@@ -84,7 +84,7 @@
       </div>
       <div class="mode-card camp" data-go="camp">
         <div class="mc-art">🧭</div>
-        <div class="mc-body"><b>Campaign</b><p>Plot a route through battles, wrecks and storms. Upgrade between stops. The Ferryman waits at the end.</p><span id="mc-camp" class="chip"></span></div>
+        <div class="mc-body"><b>Campaign</b><p>Plot a route through battles, raider anchorages, escorts, rescues, wrecks and storms. Upgrade between stops. The Ferryman waits at the end.</p><span id="mc-camp" class="chip"></span></div>
       </div>
       <div class="mode-card sand" data-go="sandbox">
         <div class="mc-art">🏝️</div>
@@ -99,6 +99,41 @@
   <section id="tab-news" class="menu-main hidden">
     <h2 class="section-title">What's new</h2>
     <div class="news card-glass">
+      <h3>v0.6.21 · Campaign: new stops and fair repairs</h3>
+      <ul>
+        <li>Three new stops on the campaign map. 🏴 <b>Raider anchorage</b>: raiders sleep at anchor by an island. Sneak up and fire first, because one hit or getting close wakes the whole pack. 🚢 <b>Escort</b>: a merchant ship is running from raiders. Sink them before they sink her, and she pays you in FT and 4 planks. 🛟 <b>Castaways</b>: sailors adrift after a raid. Steer right alongside them or swim out to haul them aboard before they get tired. The more you save, the more you're paid.</li>
+        <li>Dock and shop: everyone now sees who already paid for what. Once someone pays for the 10 FT dock repair, the button shows "Done by" and their name, so nobody pays twice. When the ship has no damage, it says "Nothing to fix". The shop's full repair can also only be bought once per visit.</li>
+        <li>New ship upgrade, Plank racks: grab 2, 3 or 4 planks at once from the storage and nail them one after another. You can see the stack in your hands get smaller. The storage holds more planks too (up to 24).</li>
+        <li>The Ferryman fight is harder: if your ship is lost there, anyone who dies stays down until a crewmate captures an enemy ship. If nobody is left alive, the run is over. This rule is only for the boss fight.</li>
+        <li>When a stop ends, any enemy ships still out there stop firing while you're at the dock.</li>
+        <li>Checked offline, not played in the game yet: tell us if anything looks off.</li>
+      </ul>
+      <h3>v0.6.20 · Better gun aiming</h3>
+      <ul>
+        <li>Deck guns hold their aim. The mount is stabilised, so the sight stays where you put it while the ship rolls, pitches and turns under you.</li>
+        <li>The aiming arc now stops where the shot really hits: an enemy hull, a rock, a building or the waves. The torpedo line follows its run under the water into a hull.</li>
+        <li>The landing ring and the gunsight turn green when the shot will hit an enemy ship.</li>
+        <li>The gunsight shows where the shot lands, how far the gun can reach, and whether the ship in front of you is in range.</li>
+        <li>Lead mark: a yellow diamond over the water shows where a moving ship will be when your shot gets there. Put the landing ring on it and fire. You can turn it off in Settings, General, Aim help.</li>
+        <li>Checked offline, not played in the game yet: tell us if anything looks off.</li>
+      </ul>
+      <h3>v0.6.19 · New sailors</h3>
+      <ul>
+        <li>New bodies for everyone: enemy sailors, your crew and the other players. They have a head, arms, legs and boots, and captains wear a peaked officer's cap.</li>
+        <li>They walk properly now. Their feet stay on the deck instead of sliding, and longer, faster steps when they run. They turn smoothly towards where they're going.</li>
+        <li>They hold their rifle in both hands: low while walking, raised and aimed (up or down) when they shoot, and it kicks with every shot.</li>
+        <li>Players crouch, swim, climb ladders, hold the wheel and carry things with both hands. When someone dies, they fall over instead of vanishing.</li>
+        <li>New graphics setting, Characters: Simple or Full. Simple bodies have fewer parts and no shadows, for slower PCs. The Low preset picks Simple.</li>
+        <li>Team colours stay the same: friends blue, enemies red, your hired crew light blue with a white cap.</li>
+        <li>Checked offline, not played in the game yet: tell us if anything looks off.</li>
+      </ul>
+      <h3>v0.6.18 · Fixes and team colours</h3>
+      <ul>
+        <li>Sailors no longer walk through walls. When a sailor runs to another gun, he finds a real way across the ship: round the bridge, the containers and other walls, up and down steps, and never through a railing.</li>
+        <li>Friend or foe at a glance: friendly sailors and players wear blue, enemies wear red. Your hired crew wear a lighter blue with a white cap. In free-for-all, everyone who isn't on your side is red.</li>
+        <li>The main menu music no longer keeps playing after a match starts. It fades out in a second.</li>
+        <li>Checked offline, not played in the game yet: tell us if anything looks off.</li>
+      </ul>
       <h3>v0.6.17 · Remaster part 7: polish</h3>
       <ul>
         <li>The stern crane is gone. Swim out to supply crates and open them in the water, then climb back aboard by a ladder. Its keys are gone from the controls too.</li>
@@ -190,7 +225,7 @@
       </ul>
       <h3>v0.6</h3>
       <ul>
-        <li>Deck guns: you look straight down the barrel with a gunsight, and the mouse moves the gun. RMB zooms, a ring shows where the shot lands.</li>
+        <li>Deck guns: you look straight down the barrel with a gunsight, and the mouse moves the gun. It holds its aim while the ship rolls. RMB zooms, a ring shows where the shot lands (green = it hits an enemy ship), and a yellow mark shows where a moving ship will be when the shot gets there.</li>
         <li>Five deck gun types: deck gun, autocannon, mortar, rocket pod and torpedo tube. In the Garage, click a gun mount on your ship to change it.</li>
         <li>A new Garage: your ship turns on the water (drag it), with readable panels for ship, armament, upgrades, loadout, skills and paint. Settings are new and easier to read too.</li>
         <li>New driving: hold W/S to move the throttle (it stops at STOP first), A/D move the rudder. Ships have momentum, slide in turns and need water past the rudder. R drops the anchor.</li>
@@ -250,7 +285,7 @@
 
 <div id="camp" class="screen hidden"><div class="panel">
   <div class="panel-head"><button class="back" data-go="menu">‹</button><h2>🧭 Campaign</h2></div>
-  <p class="note">A route of 7 stops: battles, wrecks, storms, shops and calm coves, then the Ferryman's ghost liner. Damage stays between stops; after every fight the dock gives you 2 planks and a 10 FT repair. If your ship sinks, the run is over. Harder runs pay much more FT.</p>
+  <p class="note">A route of 7 stops: battles, raider anchorages, escorts, castaway rescues, wrecks, storms, shops and calm coves, then the Ferryman's ghost liner. Damage stays between stops. After every stop, the dock gives you 2 planks and a 10 FT repair (one person pays, everyone sees who). If your ship sinks, board an enemy ship and take it, or the run is over. Harder runs pay much more FT.</p>
   <div class="opt"><span>Difficulty</span><div class="seg" id="camp-diff" data-value="normal"><button data-v="easy">Easy · ×0.6 FT</button><button data-v="normal">Normal · ×1 FT</button><button data-v="hard">Hard · ×1.6 FT</button><button data-v="ferryman">Ferryman · ×2.4 FT</button></div></div>
   <div class="panel-foot"><button data-go="garage" data-mode="camp">🛠 Campaign Garage</button><button id="camp-start" class="primary">SET SAIL ▶</button></div>
 </div></div>

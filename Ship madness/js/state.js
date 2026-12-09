@@ -1,5 +1,5 @@
 // Shared game state, settings, profile and small helpers.
-export const VERSION = 'Prototype v0.6.17';
+export const VERSION = 'Prototype v0.6.21';
 
 export const G = {
   scene: null, camera: null, renderer: null, sun: null,
@@ -25,17 +25,17 @@ export function bumpId(id) { if (typeof id === 'number' && id > uidN) uidN = id;
 // ---------- settings ----------
 const SKEY = 'shipmadness.settings';
 export const S = Object.assign({
-  sens: 1, invertY: false, fov: 75, showFps: false,
+  sens: 1, invertY: false, fov: 75, showFps: false, aimHelp: 'lead',
   vol: 0.7, sfxVol: 1, ambVol: 1, musicVol: 0.5, menuVol: 0.6,
-  preset: 'high', scale: 1, shadows: 'high', ocean: 'high', particles: 'normal', view: 'far', aa: true,
+  preset: 'high', scale: 1, shadows: 'high', ocean: 'high', particles: 'normal', view: 'far', aa: true, bodies: 'full',
   voice: true, voiceMode: 'ptt', mic: '', micVol: 1, voiceVol: 1, noise: true,
 }, safeLoad(SKEY));
 if (typeof S.shadows === 'boolean') S.shadows = S.shadows ? 'high' : 'off';
 export const PRESETS = {
-  low: { scale: 0.7, shadows: 'off', ocean: 'low', particles: 'low', view: 'near', aa: false },
-  medium: { scale: 0.85, shadows: 'low', ocean: 'medium', particles: 'normal', view: 'mid', aa: true },
-  high: { scale: 1, shadows: 'high', ocean: 'high', particles: 'normal', view: 'far', aa: true },
-  ultra: { scale: 1, shadows: 'ultra', ocean: 'ultra', particles: 'high', view: 'far', aa: true },
+  low: { scale: 0.7, shadows: 'off', ocean: 'low', particles: 'low', view: 'near', aa: false, bodies: 'simple' },
+  medium: { scale: 0.85, shadows: 'low', ocean: 'medium', particles: 'normal', view: 'mid', aa: true, bodies: 'full' },
+  high: { scale: 1, shadows: 'high', ocean: 'high', particles: 'normal', view: 'far', aa: true, bodies: 'full' },
+  ultra: { scale: 1, shadows: 'ultra', ocean: 'ultra', particles: 'high', view: 'far', aa: true, bodies: 'full' },
 };
 export function saveSettings() { localStorage.setItem(SKEY, JSON.stringify(S)); }
 

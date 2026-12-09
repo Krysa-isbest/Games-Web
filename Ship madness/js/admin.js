@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { G, S, rand, isGuest } from './state.js';
 import { spawnShip, SHIP_TYPES } from './ship.js';
-import { populateShip, spawnCrate, spawnShark, clearSharks, updateStorage, LOOT } from './entities.js';
+import { populateShip, spawnCrate, spawnShark, clearSharks, addPlanks, LOOT } from './entities.js';
 import { makeAI } from './ai.js';
 import { WEAPONS, PRIMARIES, SECONDARIES, armNuke, callAirstrike, hitscan, gunState } from './weapons.js';
 import { FX } from './fx.js';
@@ -55,7 +55,7 @@ const SECTIONS = () => [
   ['My ship', false, [
     ['🔧 Repair', w => shipOf(w)?.repairAll()],
     ['🪣 Pump out water', w => shipOf(w)?.pumpAll()],
-    ['🪵 +6 planks', w => { const s = shipOf(w); if (s) { s.storage.planks = Math.min(12, s.storage.planks + 6); updateStorage(s); } }],
+    ['🪵 +6 planks', w => addPlanks(shipOf(w), 6)],
     ['🔥 Start a fire', w => { const s = shipOf(w); if (s) s.ignite(new THREE.Vector3(rand(-1.5, 1.5), 0, rand(-s.hl, s.hl) * 0.5), true); }],
     ['💥 Sink it', w => { const s = shipOf(w); if (s) for (const c of s.comps) c.vol = c.cap; }],
     ['⚙️ Break the engine', w => { const s = shipOf(w); if (s) s.damageEngine(200); }],

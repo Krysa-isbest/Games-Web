@@ -4,9 +4,15 @@ import * as THREE from 'three';
 import { G, rand, pick, damp, angDiff, isGuest, nextId, bumpId } from './state.js';
 import { waveHeight } from './ocean.js';
 import { groundHeight } from './islands.js';
-import { VS, STORAGE } from './ship.js';
+import { VS, STORAGE, RACK_STACK, RACK_CAP } from './ship.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
+import { makeBody } from './bodies.js';
+
+// the plank racks upgrade: how many planks the storage holds and how many you grab per trip
+export const plankCap = s => RACK_CAP[s?.racks || 0] ?? 12;
+export const plankStack = s => RACK_STACK[s?.racks || 0] ?? 1;
+export function addPlanks(s, n) { if (!s?.storage) return false; s.storage.planks = Math.min(plankCap(s), s.storage.planks + n); updateStorage(s); return true; }
 
 const v = new THREE.Vector3(), v2 = new THREE.Vector3();
 const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
@@ -40,7 +46,9 @@ function itemMesh(kind) {
     const w = add(new THREE.CircleGeometry(0.18, 10).rotateX(-Math.PI / 2), bucketWater, 0, 0.26, 0);
     w.visible = false; g.userData.water = w;
     const h = add(new THREE.TorusGeometry(0.19, 0.012, 4, 12, Math.PI), metalM, 0, 0.32, 0); h.rotation.y = Math.PI / 2;
-  } else if (kind === 'plank') add(new THREE.BoxGeometry(0.22, 0.05, 1.6), woodM, 0, 0.03, 0);
+  } else if (kind === 'plank') {        // a stack of up to 4 (plank racks); setPlankCount shows as many as it holds
+    g.userData.planks = [0, 1, 2, 3].map(i => { const m = add(new THREE.BoxGeometry(0.22, 0.05, 1.6), woodM, (i % 2) * 0.03, 0.03 + i * 0.055, (i % 2) * 0.04); m.visible = i === 0; return m; });
+  }
   else if (kind === 'barrel') { add(new THREE.CylinderGeometry(0.3, 0.3, 0.8, 12), darkWood, 0, 0.4, 0); add(new THREE.TorusGeometry(0.31, 0.02, 4, 14).rotateX(Math.PI / 2), metalM, 0, 0.2, 0); add(new THREE.TorusGeometry(0.31, 0.02, 4, 14).rotateX(Math.PI / 2), metalM, 0, 0.6, 0); }
   else if (kind === 'chair') { add(new THREE.BoxGeometry(0.45, 0.05, 0.45), woodM, 0, 0.45, 0); add(new THREE.BoxGeometry(0.45, 0.5, 0.05), woodM, 0, 0.72, -0.2); for (const [x, z] of [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19]]) add(new THREE.BoxGeometry(0.05, 0.45, 0.05), woodM, x, 0.22, z); }
   else if (kind === 'table') { add(new THREE.BoxGeometry(1.2, 0.07, 0.8), woodM, 0, 0.75, 0); for (const [x, z] of [[-0.5, -0.32], [0.5, -0.32], [-0.5, 0.32], [0.5, 0.32]]) add(new THREE.BoxGeometry(0.07, 0.75, 0.07), woodM, x, 0.37, z); }
@@ -69,9 +77,10 @@ function itemMesh(kind) {
   return g;
 }
 
-export function makeItem(kind, ship, p, id = null, rot = null) {
-  const it = { id: id ?? nextId(), kind, def: ITEMS[kind], ship, lp: ship ? p.clone() : null, wp: ship ? null : p.clone(), mesh: itemMesh(kind), full: false, holder: null, rotY: rot ?? undefined };
+export function makeItem(kind, ship, p, id = null, rot = null, count = 1) {
+  const it = { id: id ?? nextId(), kind, def: ITEMS[kind], ship, lp: ship ? p.clone() : null, wp: ship ? null : p.clone(), mesh: itemMesh(kind), full: false, holder: null, rotY: rot ?? undefined, count: 1 };
   bumpId(it.id);
+  if (kind === 'plank') setPlankCount(it, count);
   placeMesh(it);
   G.items.push(it);
   hook('spawn', 'item', it);
@@ -112,6 +121,18 @@ export function dropItem(it, player, at = null) {
     else { it.ship = null; it.wp = player.pos.clone().add(f); it.lp = null; }
   }
   placeMesh(it);
+}
+// how many planks a plank item (a stack) holds; the host tells everyone when it changes
+export function setPlankCount(it, n) {
+  it.count = Math.max(1, Math.min(4, n | 0));
+  it.mesh.userData.planks?.forEach((m, i) => { m.visible = i < it.count; });
+  if (!isGuest() && G.items.includes(it)) G.netFx?.({ k: 'icount', id: it.id, n: it.count });
+}
+// one plank of a stack nailed: true = the stack is used up (destroy it)
+export function usePlank(it) {
+  if ((it.count || 1) <= 1) return true;
+  setPlankCount(it, it.count - 1);
+  return false;
 }
 export function destroyItem(it) {
   it.mesh.parent?.remove(it.mesh);
@@ -183,7 +204,7 @@ export function populateShip(s) {
   const crate = new THREE.Mesh(new THREE.BoxGeometry(STORAGE.w, 0.5, STORAGE.l), darkWood); crate.position.y = 0.25; crate.castShadow = true;
   st.add(crate);
   s.storage.stack = [];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < plankCap(s); i++) {
     const pl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 1.6), woodM);
     pl.position.set(-0.25 + (i % 3) * 0.25, 0.53 + Math.floor(i / 3) * 0.055, 0);
     st.add(pl); s.storage.stack.push(pl);
@@ -232,7 +253,39 @@ export function rollLoot() {
   return 'ammo';
 }
 const chuteMat = new THREE.MeshStandardMaterial({ color: '#ff7a1a', side: THREE.DoubleSide, roughness: 0.9 });
+// a castaway (the campaign's Castaways stop): a sailor treading water in an orange life ring, waving.
+// It's a crate as far as the game is concerned (floats, drifts, is pushed by hulls, synced online), loot 'survivor'.
+const ringMat = std('#ff6a1a', { emissive: '#ff4a00', emissiveIntensity: 0.25 }), ringBand = std('#f2f2f2');
+const civShirt = std('#d8d2c2'), civHair = std('#3a2a1c');
+function castawayMesh() {
+  const g = new THREE.Group();
+  const B = makeBody({ detail: 'low' });
+  B.mats[1] = civShirt; B.mats[2] = civHair;
+  B.gun.visible = false;
+  B.mesh.position.y = -1.25;                 // chest at the waterline
+  g.add(B.mesh);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.09, 8, 18).rotateX(Math.PI / 2), ringMat);
+  ring.position.y = 0.08; g.add(ring);
+  for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.19, 0.19), ringBand); const a = i * Math.PI / 2; b.position.set(Math.cos(a) * 0.34, 0.08, Math.sin(a) * 0.34); b.rotation.y = -a; g.add(b); }
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshBasicMaterial({ color: '#ffd23a' }));
+  beacon.position.set(-0.32, 0.75, 0.1); g.userData.beacon = beacon; g.add(beacon);       // a little light on the ring
+  g.userData.chute = new THREE.Group();
+  g.userData.body = B;
+  return g;
+}
+// the castaway waves one arm over his head (and the other keeps him up); seed = his own rhythm
+function waveCastaway(c) {
+  const b = c.mesh.userData.body?.b;
+  if (!b) return;
+  const t = G.t * 3 + c.id;
+  b.armUR.rotation.set(0, 0, -2.6 + Math.sin(t) * 0.45);
+  b.armLR.rotation.set(0, 0, -0.4);
+  b.armUL.rotation.set(Math.sin(t * 0.7) * 0.4, 0, 0.9);
+  b.head.rotation.set(-0.15, Math.sin(t * 0.3) * 0.5, 0);
+  b.legUL.rotation.x = Math.sin(t * 0.8) * 0.4; b.legUR.rotation.x = -Math.sin(t * 0.8) * 0.4;
+}
 function crateMesh(loot) {
+  if (loot === 'survivor') return castawayMesh();
   const g = new THREE.Group();
   const band = loot === 'nuke' ? '#e3c228' : loot === 'airstrike' ? '#d8261c' : '#2f6fb3';
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), woodM); box.castShadow = true;
@@ -281,7 +334,7 @@ export function placeCrate(c, state, ship, p) {
 }
 
 export function updateCrates(dt) {
-  for (const c of G.crates) c.mesh.userData.beacon.visible = Math.sin(G.t * 6 + c.id) > 0;
+  for (const c of G.crates) { c.mesh.userData.beacon.visible = Math.sin(G.t * 6 + c.id) > 0; if (c.loot === 'survivor') waveCastaway(c); }
   if (isGuest()) {
     const k = 1 - Math.exp(-dt * 14);
     for (const c of G.crates) { const t = c.state === 'deck' && c.ship ? c.lp : c.wp; if (t) c.mesh.position.lerp(t, k); }
