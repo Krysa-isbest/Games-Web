@@ -63,6 +63,17 @@ dialog::backdrop{background:rgba(31,27,22,.35);backdrop-filter:blur(3px)}
 .dh{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px 8px 18px}
 .dh b{font:600 19px var(--serif)}
 .dh button{background:none;border:1px solid var(--line);border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--soft);font-size:17px}
+/* fill-in tables (truth table, Karnaugh map) */
+.ttwrap{overflow-x:auto;margin-bottom:4px}
+.tt{border-collapse:collapse;margin:0 auto;font:500 16px var(--sans)}
+.tt th,.tt td{border:1px solid var(--line);padding:6px 12px;text-align:center;background:#fff;min-width:42px}
+.tt th{background:var(--bg);color:var(--soft);font-weight:600}
+.tt td.in{padding:3px}
+.cell{width:40px;height:32px;text-align:center;font:600 17px var(--sans);color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;outline:none;padding:0}
+.cell:focus{border-color:var(--accent)}
+.cell:disabled{opacity:1;color:var(--ink);-webkit-text-fill-color:currentColor}
+.cell.ok{background:var(--okbg);border-color:var(--ok)}
+.cell.bad{background:var(--badbg);border-color:var(--bad);color:var(--bad)}
 dialog img{display:block;width:100%;height:auto;background:#fff}
 dialog small{display:block;padding:8px 18px 12px;color:var(--faint);font-size:12px}
 
@@ -136,8 +147,10 @@ function start(set, list) {
 // turn a question into what is shown: generated numbers, shuffled options
 function prepare(q) {
   if (q.t === 'num') return { src: q, t: 'num', ...q.gen() };
+  if (q.t === 'tab') return { src: q, t: 'tab', ...q.gen() };
   if (q.t === 'mc') { const d = q.gen ? q.gen() : q; return { src: q, t: 'mc', q: d.q, opts: shuffle(d.a.map((text, k) => ({ text, ok: k === 0 }))), e: d.e }; }
-  return { src: q, t: 'txt', q: q.q, a: q.a, e: q.e };
+  const d = q.gen ? q.gen() : q;
+  return { src: q, t: 'txt', q: d.q, a: d.a, e: d.e };
 }
 function ask() {
   if (S.i >= S.list.length) return end();
@@ -147,17 +160,36 @@ function ask() {
     <div class="meta"><span>${S.i + 1} / ${S.list.length}</span>${S.set.help ? `<button class="helpbtn" id="helpBtn">${esc(S.set.help.label || '📋 Nápověda')}</button>` : ''}<span>✓ ${S.right}</span></div>
     <div class="card">${S.i === 0 && S.set.note ? `<p class="note">${esc(S.set.note)}</p>` : ''}<p class="q">${esc(c.q)}</p>`;
   if (c.t === 'mc') h += `<div class="opts">${c.opts.map((o, k) => `<button class="opt" data-k="${k}"><kbd>${k + 1}</kbd><span>${esc(o.text)}</span></button>`).join('')}</div>`;
+  else if (c.t === 'tab') {
+    // a cell is shown text, or { a: 'answer' } = a box to fill in; side: first cell of each row is a label
+    const cell = (x, j) => x && typeof x === 'object' ? '<td class="in"><input class="cell" maxlength="1" inputmode="numeric" autocomplete="off"></td>' : j === 0 && c.side ? `<th>${esc(x)}</th>` : `<td>${esc(x)}</td>`;
+    h += `<div class="ttwrap"><table class="tt"><tr>${c.head.map(x => `<th>${esc(x)}</th>`).join('')}</tr>${c.rows.map(r => `<tr>${r.map(cell).join('')}</tr>`).join('')}</table></div>
+      <div class="next"><button class="btn" id="check">Zkontrolovat</button></div>`;
+  }
   else h += `<div class="row"><input id="ans" autocomplete="off" spellcheck="false" ${c.t === 'num' ? 'inputmode="decimal"' : ''} placeholder="Tvoje odpověď">${c.unit ? `<span class="unit">${esc(c.unit)}</span>` : ''}<button class="btn" id="check">Zkontrolovat</button></div>`;
   h += '<div id="fb"></div></div>';
   app.innerHTML = h;
-  const inp = document.getElementById('ans');
+  const inp = document.getElementById('ans') || document.querySelector('.cell');
   if (inp) inp.focus();
 }
 function answer(k) {
   if (S.done) return;
   const c = S.cur;
-  let ok, right;
-  if (c.t === 'mc') {
+  let ok, right, bad = 0;
+  if (c.t === 'tab') {
+    const cells = [...document.querySelectorAll('.cell')];
+    const want = c.rows.flat().filter(x => x && typeof x === 'object').map(x => String(x.a));
+    const empty = cells.find(i => !i.value.trim());
+    if (empty) { empty.focus(); return; }
+    cells.forEach((inp, j) => {
+      const good = inp.value.trim() === want[j];
+      inp.disabled = true;
+      inp.classList.add(good ? 'ok' : 'bad');
+      if (!good) { bad++; inp.value = want[j]; } // a wrong box shows the right value in red
+    });
+    ok = bad === 0;
+    document.getElementById('check').closest('.next').remove();
+  } else if (c.t === 'mc') {
     ok = c.opts[k].ok;
     right = c.opts.find(o => o.ok).text;
     document.querySelectorAll('.opt').forEach((b, j) => { b.disabled = true; if (c.opts[j].ok) b.classList.add('ok'); else if (j === k) b.classList.add('bad'); });
@@ -177,7 +209,8 @@ function answer(k) {
   }
   S.done = true;
   if (ok) S.right++; else S.wrong.push(c.src);
-  document.getElementById('fb').innerHTML = `<div class="fb ${ok ? 'ok' : 'bad'}"><b>${ok ? '✓ Správně' : '✗ Špatně, správně je: ' + esc(right)}</b>${c.e ? esc(c.e) : ''}</div>
+  const head = ok ? '✓ Správně' : c.t === 'tab' ? `✗ Špatně: ${bad} ${bad === 1 ? 'chyba' : bad < 5 ? 'chyby' : 'chyb'} (červená políčka teď ukazují správnou hodnotu)` : '✗ Špatně, správně je: ' + esc(right);
+  document.getElementById('fb').innerHTML = `<div class="fb ${ok ? 'ok' : 'bad'}"><b>${head}</b>${c.e ? esc(c.e) : ''}</div>
     <div class="next"><button class="btn" id="next">${S.i + 1 < S.list.length ? 'Další →' : 'Výsledek'}</button></div>`;
   document.getElementById('next').focus();
 }
@@ -208,6 +241,16 @@ app.addEventListener('click', e => {
     helpDlg.showModal();
   }
 });
+// table boxes take only 0 / 1 and jump to the next box after typing
+app.addEventListener('input', e => {
+  const t = e.target;
+  if (!t.classList.contains('cell')) return;
+  t.value = t.value.replace(/[^01]/g, '');
+  if (!t.value) return;
+  const all = [...document.querySelectorAll('.cell')], nx = all[all.indexOf(t) + 1];
+  (nx || document.getElementById('check')).focus();
+});
+app.addEventListener('focusin', e => { if (e.target.classList.contains('cell')) e.target.select(); });
 const helpDlg = document.getElementById('help');
 document.getElementById('helpClose').onclick = () => helpDlg.close();
 helpDlg.addEventListener('click', e => { if (e.target === helpDlg) helpDlg.close(); });
@@ -215,7 +258,7 @@ helpDlg.addEventListener('click', e => { if (e.target === helpDlg) helpDlg.close
 helpDlg.addEventListener('close', () => { const a = document.getElementById('ans'); if (a && !a.disabled) a.focus(); });
 document.addEventListener('keydown', e => {
   if (!S || S.i >= S.list.length || helpDlg.open || e.target.closest('#calc')) return;
-  if (e.key === 'Enter' && !S.done && S.cur.t !== 'mc' && e.target.id === 'ans') { e.preventDefault(); answer(); }
+  if (e.key === 'Enter' && !S.done && S.cur.t !== 'mc' && (e.target.id === 'ans' || e.target.classList.contains('cell'))) { e.preventDefault(); answer(); }
   else if (!S.done && S.cur.t === 'mc' && /^[1-9]$/.test(e.key) && +e.key <= S.cur.opts.length) answer(+e.key - 1);
 });
 /* ---------------- Calculator ----------------

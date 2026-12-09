@@ -4,6 +4,8 @@
      { t: 'mc',  q: 'otázka', a: ['SPRÁVNÁ', 'špatná', 'špatná', ...], e: 'vysvětlení' }   (správná je vždy první, stránka je zamíchá)
      { t: 'txt', q: 'otázka', a: ['odpověď', 'jiná přijatelná odpověď'], e: '...' }      (nezáleží na velkých písmenech ani na háčcích)
      { t: 'num', gen: () => ({ q, a: číslo, unit: 'N', e }) }                            (příklad, pokaždé s jinými čísly)
+     { t: 'txt', gen: () => ({ q, a: [...], e }) }                                       (psaná odpověď, pokaždé jiná)
+     { t: 'tab', gen: () => ({ q, head: [...], rows: [[...]], side, e }) }               (tabulka k doplnění: buňka { a: '1' } = políčko)
    ===================================================================== */
 (() => {
   // náhodné číslo od min do max po krocích step
@@ -147,8 +149,252 @@
         { t: 'mc', q: 'Vazba Cl–Cl (dva stejné atomy) je:', a: ['Nepolární, ΔX = 0', 'Polární', 'Iontová', 'Kovová'], e: 'Stejné atomy mají stejnou elektronegativitu → ΔX = 0 → nepolární.' },
         { t: 'mc', q: 'Vazba v NaCl (X(Na) = 0,94, X(Cl) = 3,16) je:', a: ['Iontová, ΔX = 2,22', 'Polární, ΔX = 2,22', 'Nepolární, ΔX = 0,22', 'Iontová, ΔX = 4,1'], e: '|0,94 − 3,16| = 2,22 > 1,7 → iontová.' }
       ]
+    },
+    {
+      id: 'dejepis-lucemburkove',
+      subject: 'Dějepis',
+      title: 'Lucemburkové a husitství',
+      note: 'Od Jana Lucemburského po Jiřího z Poděbrad. Psané odpovědi můžeš psát bez háčků a čárek.',
+      questions: [
+        /* ---------- Lucemburkové ---------- */
+        { t: 'mc', q: 'Kdo byl první Lucemburk na českém trůně?', a: ['Jan Lucemburský', 'Karel IV.', 'Václav IV.', 'Zikmund'], e: 'Jan Lucemburský se stal českým králem v roce 1310.' },
+        { t: 'mc', q: 'Jakou přezdívku měl Jan Lucemburský?', a: ['Král cizinec', 'Otec vlasti', 'Král železný a zlatý', 'Husitský král'], e: 'Jan byl „král cizinec“, v Čechách skoro nepobýval.' },
+        { t: 'txt', q: 'V jakém roce se Jan Lucemburský stal českým králem?', a: ['1310'], e: '1310.' },
+        { t: 'mc', q: 'Kdo byla manželka Jana Lucemburského?', a: ['Eliška Přemyslovna', 'Eliška Rejčka', 'Anna Falcká', 'Kunhuta Uherská'], e: 'Eliška Přemyslovna, dcera Václava II.' },
+        { t: 'mc', q: 'Kde padl Jan Lucemburský?', a: ['V bitvě u Kresčaku', 'V bitvě u Lipan', 'V bitvě na Vítkově', 'V bitvě u Domažlic'], e: 'Jan padl v roce 1346 v bitvě u Kresčaku.' },
+        { t: 'txt', q: 'V jakém roce padl Jan Lucemburský u Kresčaku?', a: ['1346'], e: '1346, a vládu po něm převzal Karel IV.' },
+        { t: 'mc', q: 'Jakou přezdívku měl Karel IV.?', a: ['Otec vlasti', 'Král cizinec', 'Král dvojího lidu', 'Slepý král'], e: 'Karel IV. = Otec vlasti.' },
+        { t: 'mc', q: 'Kdy vládl Karel IV.?', a: ['1346–1378', '1310–1346', '1378–1419', '1458–1471'], e: 'Karel IV. vládl 1346–1378.' },
+        { t: 'mc', q: 'Na co povýšil Karel IV. pražské biskupství?', a: ['Na arcibiskupství', 'Na papežství', 'Na klášter', 'Na univerzitu'], e: 'Pražské biskupství bylo povýšeno na arcibiskupství.' },
+        { t: 'mc', q: 'Jakou korunu nechal Karel IV. vyrobit?', a: ['Svatováclavskou', 'Svatoštěpánskou', 'Rudolfinskou', 'Jagellonskou'], e: 'Novou Svatováclavskou korunu.' },
+        { t: 'txt', q: 'V jakém roce založil Karel IV. univerzitu v Praze?', a: ['1348'], e: '1348.' },
+        { t: 'mc', q: 'Která část Prahy vznikla za Karla IV.?', a: ['Nové Město pražské', 'Staré Město', 'Malá Strana', 'Vyšehrad'], e: 'Karel založil Nové Město pražské (a rozšířil Hradčany).' },
+        { t: 'mc', q: 'Které město založil Karel IV.?', a: ['Karlovy Vary', 'Tábor', 'Hradec Králové', 'Jihlavu'], e: 'Karlovy Vary.' },
+        { t: 'mc', q: 'Jak se dnes jmenuje Kamenný most, který dal postavit Karel IV.?', a: ['Karlův most', 'Mánesův most', 'Juditin most', 'Most legií'], e: 'Kamenný most = dnešní Karlův most.' },
+        { t: 'mc', q: 'Co byla Hladová zeď?', a: ['Obranná zeď, při jejíž stavbě lidé v hospodářské krizi dostali práci a peníze na jídlo', 'Zeď kolem hladomorny na Karlštejně', 'Hradba, za kterou se schovávali husité', 'Zeď, u které se rozdávalo jídlo chudým zdarma'], e: 'Obranná zeď; stavba dala lidem práci a peníze na jídlo v době krize.' },
+        { t: 'mc', q: 'Co dal postavit Karel IV.?', a: ['Hrad Karlštejn', 'Město Tábor', 'Betlémskou kapli', 'Hrad Kotnov u Tábora'], e: 'Karlštejn (místo pro korunovační klenoty).' },
+        { t: 'mc', q: 'Kdo vládl po Karlu IV.?', a: ['Václav IV.', 'Jan Lucemburský', 'Jiří z Poděbrad', 'Prokop Holý'], e: 'Syn Václav IV.' },
+        { t: 'mc', q: 'Jak se za Václava IV. vyvíjelo hospodářství?', a: ['Zhoršovalo se', 'Velmi se zlepšilo', 'Nezměnilo se', 'Začala se stavět Hladová zeď'], e: 'Za Václava IV. se hospodářství zhoršovalo.' },
+        { t: 'mc', q: 'Proč se Václav IV. přel s pražským arcibiskupem?', a: ['Arcibiskup chtěl větší moc církve v politice, Václav nesouhlasil', 'Arcibiskup chtěl zrušit univerzitu', 'Václav chtěl, aby se stal arcibiskupem Jan Hus', 'Arcibiskup podporoval Zikmunda jako krále'], e: 'Arcibiskup chtěl víc moci církve v politice.' },
+        { t: 'mc', q: 'Koho nechal Václav IV. umučit a jeho tělo hodit do Vltavy?', a: ['Jana z Pomuku', 'Jana Husa', 'Jana Želivského', 'Jana Žižku'], e: 'Jan z Pomuku (Jan Nepomucký).' },
+        { t: 'mc', q: 'Co chtěla šlechta po Václavovi IV.?', a: ['Větší moc; dokonce krále dvakrát zajala', 'Aby založil univerzitu', 'Aby vyhlásil křížovou výpravu', 'Aby se vzdal trůnu ve prospěch Husa'], e: 'Šlechta chtěla víc moci a Václava IV. dvakrát zajala.' },
+        { t: 'txt', q: 'Kolikrát šlechta zajala Václava IV.?', a: ['2', 'dvakrat', '2x', '2krat'], e: 'Dvakrát.' },
+        { t: 'mc', q: 'Co bylo papežské schizma?', a: ['Rozkol, kdy byli najednou dva papežové', 'Zákaz bohoslužeb v Praze', 'Prohlášení člověka za kacíře', 'Sjezd církve v Kostnici'], e: 'Schizma = rozkol církve, dva papežové najednou.' },
+        /* ---------- Reformní hnutí, Jan Hus ---------- */
+        { t: 'mc', q: 'Co je reformní hnutí?', a: ['Kritika nešvarů v církvi a snaha je napravit', 'Snaha zrušit církev', 'Válka proti křižákům', 'Hnutí za větší moc šlechty'], e: 'Reformní hnutí kritizovalo nešvary v církvi a chtělo je napravit.' },
+        { t: 'mc', q: 'Kde kázal Jan Hus?', a: ['V Betlémské kapli', 'V chrámu sv. Víta', 'Na Karlštejně', 'V Kostnici'], e: 'Betlémská kaple v Praze.' },
+        { t: 'mc', q: 'Co změnil Dekret kutnohorský?', a: ['Poměr hlasů na pražské univerzitě na 3 : 1 ve prospěch Čechů', 'Povolil přijímání pod obojí', 'Zakázal Husovi kázat', 'Uznal Zikmunda králem'], e: 'Češi dostali na univerzitě 3 hlasy, cizinci 1.' },
+        { t: 'txt', q: 'V jakém roce byl vydán Dekret kutnohorský?', a: ['1409'], e: '1409.' },
+        { t: 'mc', q: 'Jaký poměr hlasů na univerzitě zavedl Dekret kutnohorský?', a: ['3 : 1 pro Čechy', '1 : 3 pro Čechy', '1 : 1', '2 : 1 pro cizince'], e: '3 : 1 ve prospěch Čechů.' },
+        { t: 'mc', q: 'Co pro Husa znamenala klatba?', a: ['Byl prohlášen za kacíře a nesměl kázat (ale neuposlechl)', 'Bohoslužby v Praze by se zrušily', 'Byl upálen', 'Musel odejít z univerzity do Kostnice'], e: 'Klatba: kacíř, zákaz kázání. Hus neuposlechl.' },
+        { t: 'mc', q: 'Co byl interdikt?', a: ['Zákaz bohoslužeb v Praze, pokud bude Hus dál kázat', 'Prohlášení Husa za kacíře', 'Dohoda husitů se Zikmundem', 'Vyhození konšelů z oken'], e: 'Interdikt = zrušení bohoslužeb v Praze. Hus proto odešel.' },
+        { t: 'mc', q: 'Co udělal Hus kvůli interdiktu?', a: ['Odešel z Prahy a kázal pod širým nebem', 'Odvolal své učení', 'Odjel do Říma za papežem', 'Přestal kázat úplně'], e: 'Odešel z Prahy a kázal pod širým nebem.' },
+        { t: 'mc', q: 'Proč jel Hus na koncil do Kostnice?', a: ['Byl pozván, aby obhájil své názory', 'Chtěl tam být zvolen papežem', 'Jel korunovat Zikmunda', 'Jel podepsat kompaktáta'], e: 'Měl tam obhájit své názory.' },
+        { t: 'mc', q: 'Co se stalo s Husem v Kostnici?', a: ['Byl zatčen, uvězněn a upálen, protože své učení neodvolal', 'Učení odvolal a vrátil se do Prahy', 'Utekl a skrýval se na Táboře', 'Byl zvolen arcibiskupem'], e: 'Neodvolal, proto byl upálen.' },
+        { t: 'mc', q: 'Kdy byl upálen Jan Hus?', a: ['6. 7. 1415', '6. 7. 1419', '11. 10. 1424', '30. 7. 1409'], e: '6. července 1415 v Kostnici.' },
+        /* ---------- Husitská revoluce ---------- */
+        { t: 'mc', q: 'Jak se jinak říkalo husitům?', a: ['Kališníci (utrakvisté)', 'Křižáci', 'Lucemburkové', 'Jagellonci'], e: 'Husité = kališníci = utrakvisté (přijímání pod obojí).' },
+        { t: 'mc', q: 'Čím byli husité typičtí v bohoslužbě?', a: ['Přijímáním pod obojí (i z kalicha)', 'Bohoslužbou jen v latině', 'Uctíváním dvou papežů', 'Zákazem kázání'], e: 'Přijímání pod obojí, odtud kalich jako symbol.' },
+        { t: 'txt', q: 'V jakém roce byla první pražská defenestrace?', a: ['1419'], e: '1419, tím začala husitská revoluce.' },
+        { t: 'mc', q: 'Co se stalo při první pražské defenestraci?', a: ['Konšelé, kteří byli proti husitům, byli vyhozeni z oken radnice', 'Hus byl upálen', 'Zikmund byl korunován', 'Husité byli poraženi u Lipan'], e: 'Úředníci (konšelé) proti husitům byli vyhozeni z oken; začala revoluce.' },
+        { t: 'mc', q: 'Kdo vedl první pražskou defenestraci?', a: ['Jan Želivský', 'Jan Žižka', 'Prokop Holý', 'Jan Hus'], e: 'Jan Želivský.' },
+        { t: 'mc', q: 'Co se stalo s Václavem IV. po defenestraci?', a: ['Zemřel na mrtvici', 'Byl vyhozen z okna', 'Utekl do Uher', 'Vedl křížovou výpravu'], e: 'Václav IV. dostal mrtvici a zemřel.' },
+        { t: 'mc', q: 'Kde bylo centrum táboritů?', a: ['Tábor', 'Hradec Králové', 'Praha', 'Jihlava'], e: 'Táboři: Tábor; Orebité: Hradec Králové; Pražané: Praha.' },
+        { t: 'mc', q: 'Kde bylo centrum orebitů?', a: ['Hradec Králové', 'Tábor', 'Praha', 'Čáslav'], e: 'Orebité: Hradec Králové.' },
+        { t: 'mc', q: 'Jak si říkali orebité po smrti Jana Žižky?', a: ['Sirotci', 'Táboři', 'Pražané', 'Kališníci'], e: 'Sirotci, protože „osiřeli“ po Žižkovi.' },
+        { t: 'mc', q: 'Co byly Čtyři pražské artikuly?', a: ['Program (cíle) husitů', 'Zákony Karla IV.', 'Dohoda husitů se Zikmundem', 'Čtyři husitské bitvy'], e: 'Čtyři pražské artikuly = cíle husitů.' },
+        { t: 'mc', q: 'Který bod patří do Čtyř pražských artikulů?', a: ['Svobodné kázání slova Božího', 'Zrušení šlechty', 'Volba krále celým lidem', 'Povinná vojenská služba pro všechny'], e: 'Artikuly: kalich, trestání smrtelných hříchů, kněží bez světské moci a majetku, svobodné kázání.' },
+        { t: 'mc', q: 'Který bod patří do Čtyř pražských artikulů?', a: ['Kněží nesmějí mít světskou moc ani majetek (mají žít v chudobě)', 'Univerzita bude jen pro Čechy', 'Král musí být Čech', 'Bohoslužby jen v latině'], e: 'Artikuly: kalich, trestání smrtelných hříchů, kněží bez majetku, svobodné kázání.' },
+        { t: 'mc', q: 'Který bod patří do Čtyř pražských artikulů?', a: ['Trestat smrtelné hříchy bez výjimky (u všech stejně)', 'Zrušit všechny kláštery', 'Zakázat přijímání z kalicha', 'Uznat Zikmunda králem'], e: 'Artikuly: kalich, trestání smrtelných hříchů, kněží bez majetku, svobodné kázání.' },
+        { t: 'mc', q: 'Kdo vyhlásil křížovou výpravu proti husitům?', a: ['Papež', 'Zikmund', 'Jan Želivský', 'Václav IV.'], e: 'Papež; křižáky vedl Zikmund.' },
+        { t: 'mc', q: 'Kdo vedl křižáky proti husitům?', a: ['Zikmund, bratr Václava IV.', 'Matyáš Korvín', 'Jan Lucemburský', 'Prokop Holý'], e: 'Zikmund Lucemburský.' },
+        { t: 'mc', q: 'Kdo vedl husity proti první křížové výpravě?', a: ['Jan Žižka', 'Prokop Holý', 'Jan Hus', 'Jiří z Poděbrad'], e: 'Jan Žižka.' },
+        { t: 'mc', q: 'Jak dopadla bitva na Vítkově?', a: ['Vyhráli husité, ale Zikmund se přesto nechal korunovat', 'Vyhrál Zikmund a husitství skončilo', 'Padl v ní Jan Žižka', 'Skončila uzavřením kompaktát'], e: 'První bitva husitských válek (1420); husité vyhráli.' },
+        { t: 'txt', q: 'V jakém roce byla bitva na Vítkově?', a: ['1420'], e: '1420, první bitva husitských válek.' },
+        { t: 'mc', q: 'Co rozhodl sněm v Čáslavi (1421)?', a: ['Neuznal Zikmundovu korunovaci a zvolil prozatímní zemskou vládu', 'Zvolil králem Jiřího z Poděbrad', 'Uznal Zikmunda králem', 'Vyhlásil křížovou výpravu'], e: 'Čáslavský sněm neuznal korunovaci a zvolil prozatímní vládu.' },
+        { t: 'mc', q: 'Kdy a kde zemřel Jan Žižka?', a: ['11. 10. 1424 u Přibyslavi', '6. 7. 1415 v Kostnici', '1434 u Lipan', '1420 na Vítkově'], e: 'Při tažení na Moravu, 11. 10. 1424 u Přibyslavi.' },
+        { t: 'mc', q: 'Kdo převzal vedení husitů po Žižkově smrti?', a: ['Prokop Holý', 'Jan Želivský', 'Zikmund', 'Jiří z Poděbrad'], e: 'Prokop Holý.' },
+        { t: 'mc', q: 'Co byly spanilé jízdy?', a: ['Výpravy husitů do sousedních zemí pod vedením Prokopa Holého', 'Korunovační průvody Karla IV.', 'Křížové výpravy proti husitům', 'Cesty Husa na venkov'], e: 'Spanilé jízdy vedl Prokop Holý.' },
+        { t: 'mc', q: 'Proč husité podnikali spanilé jízdy?', a: ['Šířit husitské myšlenky, získat spojence a peníze na další boje', 'Najít nového papeže', 'Získat českou korunu', 'Utéct před Zikmundem'], e: 'Šíření myšlenek, spojenci, peníze.' },
+        { t: 'mc', gen: () => { const win = ['Ústí nad Labem', 'Tachov', 'Domažlice'][r(0, 2)]; return { q: 'Kde vyhráli husité pod vedením Prokopa Holého?', a: [win, ...shuf(['Lipany', 'Kresčak', 'Bílá hora', 'Moravské pole']).slice(0, 3)], e: 'Prokop Holý vyhrál u Ústí nad Labem, Tachova a Domažlic.' }; } },
+        { t: 'mc', q: 'Co chtěl Prokop Holý na Basilejském koncilu?', a: ['Aby Čtyři pražské artikuly přijali jako společný program všech křesťanů', 'Aby byl zvolen papežem', 'Aby byl Hus prohlášen za svatého', 'Aby byl králem Jiří z Poděbrad'], e: 'Neuspěl, odešel a koncil jednal dál bez něj.' },
+        { t: 'mc', q: 'Kdo proti sobě bojoval u Lipan?', a: ['Radikální husité proti Pražanům spojeným s katolíky', 'Husité proti Zikmundovým křižákům', 'Táboři proti orebitům', 'Jiří z Poděbrad proti Matyáši Korvínovi'], e: 'Umírnění (Pražané + katolíci) porazili radikály.' },
+        { t: 'mc', q: 'Jak dopadla bitva u Lipan?', a: ['Vyhráli umírnění a porazili Prokopa Holého', 'Vyhrál Prokop Holý', 'Vyhrál Jan Žižka', 'Skončila nerozhodně'], e: 'U Lipan byl poražen Prokop Holý.' },
+        { t: 'txt', q: 'V jakém roce byla bitva u Lipan?', a: ['1434'], e: '1434.' },
+        { t: 'mc', q: 'Co byla Basilejská kompaktáta?', a: ['Dohoda husitů se Zikmundem', 'Program husitů', 'Rozkol v církvi', 'Zákon o univerzitě'], e: 'Kompaktáta = dohoda husitů se Zikmundem (1436, Jihlava).' },
+        { t: 'mc', q: 'Kde a kdy byla vyhlášena Basilejská kompaktáta?', a: ['V Jihlavě, 1436', 'V Basileji, 1434', 'V Kostnici, 1415', 'V Čáslavi, 1421'], e: '1436 v Jihlavě.' },
+        { t: 'mc', q: 'Co povolovala Basilejská kompaktáta?', a: ['Přijímání z kalicha, ale nesmělo se dál šířit', 'Zrušení církve', 'Volbu Prokopa Holého králem', 'Spanilé jízdy'], e: 'Kalich povolen, ale nesměl se šířit; husité museli uznat Zikmunda králem.' },
+        { t: 'mc', q: 'Co museli husité podle kompaktát udělat?', a: ['Uznat Zikmunda za krále', 'Odevzdat Tábor', 'Přestat přijímat z kalicha', 'Vydat Prokopa Holého'], e: 'Museli uznat Zikmunda králem.' },
+        { t: 'mc', q: 'Kdo neuznal Basilejská kompaktáta?', a: ['Papež', 'Zikmund', 'Pražané', 'Čáslavský sněm'], e: 'Papež kompaktáta neuznal.' },
+        { t: 'mc', q: 'Co znamená „království dvojího lidu“?', a: ['V Čechách žili katolíci i husité', 'Čechy měly dva krále', 'V Čechách žili Češi a Němci', 'Byli dva papežové'], e: 'Dvojí lid = katolíci a husité (kališníci).' },
+        /* ---------- Jiří z Poděbrad ---------- */
+        { t: 'txt', q: 'V jakém roce byl zvolen králem Jiří z Poděbrad?', a: ['1458'], e: '1458; byl to obratný politik.' },
+        { t: 'mc', q: 'Jaký byl Jiří z Poděbrad?', a: ['Obratný politik', 'Král cizinec', 'Husitský vojevůdce', 'Kazatel z Betlémské kaple'], e: 'Obratný politik.' },
+        { t: 'mc', q: 'Kdo vedl křížovou výpravu proti Jiřímu z Poděbrad?', a: ['Matyáš Korvín, uherský král', 'Zikmund', 'Prokop Holý', 'Karel IV.'], e: 'Výpravu vyhlásil papež, vedl ji Matyáš Korvín.' },
+        { t: 'mc', q: 'Kdy zemřel Jiří z Poděbrad a kdo vládl po něm?', a: ['1471, pak Jagellonci', '1458, pak Lucemburkové', '1434, pak Zikmund', '1378, pak Václav IV.'], e: '1471 zemřel, boje skončily, nastoupili Jagellonci.' },
+        /* ---------- Časová osa ---------- */
+        { t: 'mc', gen: () => earlierQ() },
+        { t: 'mc', gen: () => earlierQ() },
+        { t: 'txt', gen: () => { const E = EVENTS[r(0, EVENTS.length - 1)]; return { q: `V jakém roce: ${E[0]}?`, a: [String(E[1])], e: `${E[1]}.` }; } }
+      ]
+    },
+    {
+      id: 'cit-funkce',
+      subject: 'Číslicová technika',
+      title: 'Funkce tří proměnných, Karnaughova mapa',
+      note: 'Proměnné C, B, A; C je nejvyšší bit (číslo řádku = 4·C + 2·B + 1·A). C̄ znamená negaci C. Do tabulek piš 0 nebo 1, kurzor skočí sám dál. Kreslení schématu tu zkontrolovat nejde, to si procvič na papíře.',
+      questions: [
+        /* ---------- Tabulka ---------- */
+        { t: 'txt', q: 'Kolik řádků má pravdivostní tabulka funkce tří proměnných?', a: ['8'], e: '2³ = 8 řádků (0 až 7).' },
+        { t: 'txt', q: 'Kolik řádků má pravdivostní tabulka funkce čtyř proměnných?', a: ['16'], e: '2⁴ = 16.' },
+        { t: 'mc', q: 'Kolik řádků má pravdivostní tabulka funkce n proměnných?', a: ['2ⁿ', 'n²', '2·n', 'n + 1'], e: 'Každá proměnná může být 0 nebo 1 → 2ⁿ kombinací.' },
+        { t: 'mc', q: 'Jakou váhu má proměnná C v pořadí C B A?', a: ['4', '1', '2', '8'], e: 'C = 4, B = 2, A = 1.' },
+        { t: 'num', gen: () => { const m = r(0, 7), [c, b, a] = bits(m); return { q: `Který řádek tabulky má C = ${c}, B = ${b}, A = ${a}?`, a: m, unit: '', e: `${c}·4 + ${b}·2 + ${a}·1 = ${m}.` }; } },
+        { t: 'txt', gen: () => { const m = r(0, 7); return { q: `Napiš řádek ${m} jako hodnoty C B A (tři číslice, např. 101).`, a: [bin(m), bin(m).split('').join(' ')], e: `${m} = ${bits(m).map((x, i) => x + '·' + [4, 2, 1][i]).join(' + ')} → ${bin(m)}.` }; } },
+        { t: 'tab', gen: () => { const S = randSet(2, 5); return { q: `Doplň sloupec f pro f = Σ(${S.join(', ')}).`, ...truthTab(S), e: `Jednička je v řádcích ${S.join(', ')}, jinde 0.` }; } },
+        { t: 'tab', gen: () => exprTabQ(truthTab, 'Doplň sloupec f pro') },
+        { t: 'tab', gen: () => exprTabQ(truthTab, 'Doplň sloupec f pro') },
+        /* ---------- Mintermy, maxtermy ---------- */
+        { t: 'mc', q: 'Co je minterm?', a: ['Součin (AND) všech proměnných; je roven 1 jen v jednom řádku', 'Součet (OR) všech proměnných; je roven 0 jen v jednom řádku', 'Nejmenší smyčka v Karnaughově mapě', 'Řádek, kde jsou všechny proměnné 0'], e: 'Minterm = součin, píšeme ho pro řádky, kde f = 1.' },
+        { t: 'mc', q: 'Co je maxterm?', a: ['Součet (OR) všech proměnných; je roven 0 jen v jednom řádku', 'Součin (AND) všech proměnných; je roven 1 jen v jednom řádku', 'Největší smyčka v Karnaughově mapě', 'Řádek, kde jsou všechny proměnné 1'], e: 'Maxterm = součet, píšeme ho pro řádky, kde f = 0.' },
+        { t: 'mc', q: 'Co znamená zápis f = Σ(…)?', a: ['Součet mintermů: vypíšeš řádky, kde f = 1', 'Součin maxtermů: vypíšeš řádky, kde f = 0', 'Součet všech proměnných', 'Počet jedniček ve funkci'], e: 'Σ = součtový tvar (řádky s jedničkou).' },
+        { t: 'mc', q: 'Co znamená zápis f = Π(…)?', a: ['Součin maxtermů: vypíšeš řádky, kde f = 0', 'Součet mintermů: vypíšeš řádky, kde f = 1', 'Součin všech proměnných', 'Počet nul ve funkci'], e: 'Π = součinový tvar (řádky s nulou).' },
+        { t: 'mc', q: 'V mintermu je proměnná negovaná (s pruhem), když:', a: ['má v tom řádku hodnotu 0', 'má v tom řádku hodnotu 1', 'je to proměnná C', 'nikdy'], e: 'Minterm má být 1 → proměnnou, která je 0, znegujeme. Např. řádek 6 = 110 → C·B·Ā.' },
+        { t: 'mc', q: 'V maxtermu je proměnná negovaná (s pruhem), když:', a: ['má v tom řádku hodnotu 1', 'má v tom řádku hodnotu 0', 'je to proměnná A', 'vždy'], e: 'Maxterm má být 0 → proměnnou, která je 1, znegujeme. Např. řádek 5 = 101 → C̄ + B + Ā.' },
+        { t: 'mc', gen: () => { const m = r(0, 7); return { q: `Jaký je minterm řádku ${m} (${bin(m)})?`, a: uniq(minterm(m), [maxterm(m), minterm(7 - m), minterm(m ^ 1), minterm(m ^ 4), minterm(m ^ 2)]), e: `${bin(m)}: proměnná s hodnotou 0 dostane pruh → ${minterm(m)}.` }; } },
+        { t: 'mc', gen: () => { const m = r(0, 7); return { q: `Jaký je maxterm řádku ${m} (${bin(m)})?`, a: uniq(maxterm(m), [minterm(m), maxterm(7 - m), maxterm(m ^ 1), maxterm(m ^ 4), maxterm(m ^ 2)]), e: `${bin(m)}: proměnná s hodnotou 1 dostane pruh → ${maxterm(m)}.` }; } },
+        { t: 'mc', gen: () => { const S = randSet(2, 6), P = comp(S); return { q: `f = Σ(${S.join(', ')}). Jak zní stejná funkce jako Π?`, a: uniq(`Π(${P.join(', ')})`, [`Π(${S.join(', ')})`, ...[1, 2, 3, 4, 5, 6].map(() => `Π(${flip(P).join(', ')})`)]), e: `Π obsahuje zbylé řádky (kde f = 0): ${P.join(', ')}.` }; } },
+        { t: 'mc', gen: () => { const P = randSet(2, 6), S = comp(P); return { q: `f = Π(${P.join(', ')}). Jak zní stejná funkce jako Σ?`, a: uniq(`Σ(${S.join(', ')})`, [`Σ(${P.join(', ')})`, ...[1, 2, 3, 4, 5, 6].map(() => `Σ(${flip(S).join(', ')})`)]), e: `Σ obsahuje řádky, které v Π nejsou: ${S.join(', ')}.` }; } },
+        { t: 'mc', gen: () => wordQ() },
+        { t: 'mc', gen: () => wordQ() },
+        /* ---------- Karnaughova mapa ---------- */
+        { t: 'mc', q: 'Co je Karnaughova mapa?', a: ['Dvourozměrný obrázek pravdivostní tabulky; slouží ke zjednodušení logické funkce', 'Schéma zapojení hradel', 'Tabulka převodu čísel do dvojkové soustavy', 'Seznam všech maxtermů'], e: 'Mapa = 2D tabulka, ve které se dají snadno najít sousední jedničky.' },
+        { t: 'mc', q: 'Které jedničky smí být v Karnaughově mapě v jedné smyčce?', a: ['Jen sousední vodorovně nebo svisle, ne úhlopříčně', 'Jakékoli, i úhlopříčně', 'Jen ty v jednom řádku', 'Jen ty v jednom sloupci'], e: 'Sousedé jen vodorovně a svisle.' },
+        { t: 'mc', q: 'Kolik buněk může mít smyčka v Karnaughově mapě?', a: ['Mocninu 2: 1, 2, 4, 8 …', 'Jakýkoli počet', 'Jen sudý počet: 2, 4, 6, 8', 'Vždy přesně 2'], e: 'Velikost smyčky musí být mocnina 2.' },
+        { t: 'mc', gen: () => ({ q: 'Která velikost smyčky NENÍ povolená?', a: [String([3, 5, 6, 7][r(0, 3)]), ...shuf(['1', '2', '4', '8']).slice(0, 3)], e: 'Povolené jsou jen mocniny 2: 1, 2, 4, 8.' }) },
+        { t: 'mc', q: 'Sousedí v mapě levý a pravý okraj?', a: ['Ano, mapa je jako stočená do válce', 'Ne, nikdy', 'Jen v horním řádku', 'Jen když je smyčka o 8 buňkách'], e: 'Krajní sloupce se liší jen v jedné proměnné, takže sousedí. Např. Σ(0, 1, 3, 5, 7): smyčka 0–1 přes okraj → C̄·B̄.' },
+        { t: 'mc', q: 'Jak jdou čísla buněk v mapě (C v řádcích, BA ve sloupcích 00, 10, 11, 01)?', a: ['0 2 3 1 / 4 6 7 5', '0 1 2 3 / 4 5 6 7', '0 2 1 3 / 4 6 5 7', '7 6 5 4 / 3 2 1 0'], e: 'Horní řádek C = 0: 0 2 3 1, dolní C = 1: 4 6 7 5.' },
+        { t: 'mc', q: 'Proč sloupce mapy nejdou po sobě jako 00, 01, 10, 11?', a: ['Sousední buňky se smějí lišit jen v jedné proměnné', 'Aby se mapa dala snadno přečíst', 'Protože C je nejvyšší bit', 'Je to jen zvyk, na pořadí nezáleží'], e: 'Mezi 01 a 10 by se změnily dvě proměnné, tak by nebyly sousedy.' },
+        { t: 'tab', gen: () => { const S = randSet(2, 5); return { q: `Zapiš f = Σ(${S.join(', ')}) do Karnaughovy mapy.`, ...kmapTab(S), e: 'Buňky jdou 0 2 3 1 (C = 0) a 4 6 7 5 (C = 1).' }; } },
+        { t: 'tab', gen: () => { const S = randSet(2, 5); return { q: `Zapiš f = Σ(${S.join(', ')}) do Karnaughovy mapy.`, ...kmapTab(S), e: 'Buňky jdou 0 2 3 1 (C = 0) a 4 6 7 5 (C = 1).' }; } },
+        { t: 'tab', gen: () => exprTabQ(kmapTab, 'Zapiš do Karnaughovy mapy') },
+        { t: 'mc', gen: () => { const m = r(0, 7), n = Math.random() < 0.5 ? m ^ (1 << r(0, 2)) : (m + r(1, 7)) % 8, d = pop(m ^ n); return { q: `Smějí buňky ${Math.min(m, n)} a ${Math.max(m, n)} tvořit v mapě smyčku o dvou?`, a: d === 1 ? ['Ano', 'Ne'] : ['Ne', 'Ano'], e: `${bin(m)} a ${bin(n)} se liší ${d === 1 ? 'jen v 1 proměnné → jsou sousedé' : 'v ' + d + ' proměnných → nejsou sousedé'}.` }; } },
+        { t: 'mc', gen: () => loopQ() },
+        { t: 'mc', gen: () => loopQ() },
+        /* ---------- Zjednodušení ---------- */
+        { t: 'mc', q: 'Proč funkci zjednodušujeme mapou?', a: ['Aby bylo potřeba méně hradel: zapojení je levnější a jednodušší', 'Aby měla tabulka víc řádků', 'Aby funkce dávala jiné výsledky', 'Protože zápis Σ je špatně'], e: 'Nezjednodušené zapojení je „příliš drahé“.' },
+        { t: 'mc', gen: () => simpQ() },
+        { t: 'mc', gen: () => simpQ() },
+        { t: 'mc', gen: () => simpQ() },
+        { t: 'mc', gen: () => { const S = randSet(2, 5), ex = exprStr(simplify(S)); return { q: `f = ${ex}. Jak zní jako Σ?`, a: uniq(`Σ(${S.join(', ')})`, [`Σ(${comp(S).join(', ')})`, ...[1, 2, 3, 4, 5, 6].map(() => `Σ(${flip(S).join(', ')})`)]), e: `Rozepiš smyčky na buňky (nebo dosaď řádky): ${S.join(', ')}.` }; } },
+        /* ---------- Zapojení a hradla ---------- */
+        { t: 'mc', q: 'Jaký znak je v obdélníku hradla AND?', a: ['&', '≥1 (v sešitě 1)', '1 s kroužkem na výstupu', '=1'], e: 'AND = &.' },
+        { t: 'mc', q: 'Jaký znak je v obdélníku hradla OR?', a: ['≥1 (v sešitě 1)', '&', '1 s kroužkem na výstupu', '=0'], e: 'OR = ≥1.' },
+        { t: 'mc', q: 'Jak se kreslí invertor (NOT)?', a: ['Obdélník s 1 a kroužkem na výstupu', 'Obdélník s &', 'Obdélník s ≥1 bez kroužku', 'Jen čára s pruhem'], e: 'NOT = 1 s kroužkem (kroužek = negace).' },
+        { t: 'num', gen: () => { const S = randSet(3, 5), neg = [0, 1, 2].filter(i => S.some(m => !bits(m)[i])).length; const Q = [['Kolik 3vstupových hradel AND potřebuješ', S.length], ['Kolik vstupů má hradlo OR', S.length], ['Kolik invertorů (NOT) potřebuješ', neg]][r(0, 2)]; return { q: `${Q[0]} pro NEzjednodušenou funkci f = Σ(${S.join(', ')})?`, a: Q[1], unit: '', e: `Každý minterm = jeden 3vstupový AND (${S.length}×), všechny jdou do jednoho OR s ${S.length} vstupy. NOT je potřeba pro každou proměnnou, která je někde s pruhem (${neg}×).` }; } },
+        { t: 'num', gen: () => gatesQ() },
+        { t: 'num', gen: () => gatesQ() },
+        { t: 'num', gen: () => gatesQ() }
+      ]
     }
   ];
+
+  /* ---------- Dějepis ---------- */
+  const shuf = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const EVENTS = [['nástup Jana Lucemburského na trůn', 1310], ['bitva u Kresčaku', 1346], ['založení univerzity v Praze', 1348], ['Dekret kutnohorský', 1409], ['upálení Jana Husa', 1415], ['první pražská defenestrace', 1419], ['bitva na Vítkově', 1420], ['sněm v Čáslavi', 1421], ['smrt Jana Žižky', 1424], ['bitva u Lipan', 1434], ['Basilejská kompaktáta', 1436], ['zvolení Jiřího z Poděbrad králem', 1458], ['smrt Jiřího z Poděbrad', 1471]];
+  function earlierQ() {
+    const [A, B] = shuf(EVENTS).slice(0, 2), first = A[1] < B[1] ? A : B, other = first === A ? B : A;
+    return { q: `Co bylo dřív: ${A[0]}, nebo ${B[0]}?`, a: [first[0], other[0]], e: `${first[0]}: ${first[1]}, ${other[0]}: ${other[1]}.` };
+  }
+
+  /* ---------- Číslicová technika: funkce tří proměnných C, B, A ---------- */
+  const POS = ['C', 'B', 'A'], NEG = ['C̄', 'B̄', 'Ā'];
+  const bits = m => [m >> 2 & 1, m >> 1 & 1, m & 1];
+  const bin = m => bits(m).join('');
+  const pop = m => bits(m).reduce((s, x) => s + x, 0);
+  const minterm = m => bits(m).map((b, i) => b ? POS[i] : NEG[i]).join('·');
+  const maxterm = m => bits(m).map((b, i) => b ? NEG[i] : POS[i]).join(' + ');
+  const comp = S => [0, 1, 2, 3, 4, 5, 6, 7].filter(m => !S.includes(m));
+  const randSet = (lo, hi) => shuf([0, 1, 2, 3, 4, 5, 6, 7]).slice(0, r(lo, hi)).sort((a, b) => a - b);
+  // S with one row added or removed (a near miss for wrong answers); never empty or all 8
+  function flip(S) {
+    for (;;) { const m = r(0, 7), T = S.includes(m) ? S.filter(x => x !== m) : [...S, m].sort((a, b) => a - b); if (T.length > 0 && T.length < 8) return T; }
+  }
+  // the right answer first, then up to 3 different wrong ones
+  function uniq(right, cands) {
+    const out = [right];
+    for (const c of cands) if (!out.includes(c) && out.length < 4) out.push(c);
+    return out;
+  }
+  // a term = [C, B, A], each 0, 1 or 2 (2 = the variable drops out)
+  const covers = (t, m) => bits(m).every((b, i) => t[i] === 2 || t[i] === b);
+  const termStr = t => t.map((v, i) => v === 2 ? '' : v ? POS[i] : NEG[i]).filter(Boolean).join('·') || '1';
+  const exprStr = T => T.length ? T.map(termStr).join(' + ') : '0';
+  const lits = t => t.filter(v => v !== 2).length;
+  const ALLTERMS = [];
+  for (let x = 0; x < 27; x++) { const t = [x / 9 | 0, (x / 3 | 0) % 3, x % 3]; ALLTERMS.push({ t, cov: [0, 1, 2, 3, 4, 5, 6, 7].filter(m => covers(t, m)) }); }
+  // the smallest sum of products (what you get from the map): fewest loops, then fewest letters
+  function simplify(S) {
+    const imp = ALLTERMS.filter(p => p.cov.every(m => S.includes(m)));
+    const primes = imp.filter(p => !imp.some(q => q.cov.length > p.cov.length && p.cov.every(m => q.cov.includes(m))));
+    let best = null, bestCost = Infinity;
+    for (let mask = 1; mask < 1 << primes.length; mask++) {
+      const ch = primes.filter((p, i) => mask >> i & 1);
+      if (!S.every(m => ch.some(p => p.cov.includes(m)))) continue;
+      const cost = ch.length * 100 + ch.reduce((s, p) => s + lits(p.t), 0);
+      if (cost < bestCost) { bestCost = cost; best = ch; }
+    }
+    return (best || []).map(p => p.t).sort((a, b) => lits(a) - lits(b));
+  }
+  const cells = t => ALLTERMS.find(p => p.t.join() === t.join()).cov;
+  function truthTab(S) {
+    return { head: ['n', 'C', 'B', 'A', 'f'], rows: [0, 1, 2, 3, 4, 5, 6, 7].map(m => [m, ...bits(m), { a: S.includes(m) ? '1' : '0' }]) };
+  }
+  const KMAP = [[0, 2, 3, 1], [4, 6, 7, 5]];
+  function kmapTab(S) {
+    return { head: ['C \\ BA', '00', '10', '11', '01'], side: true, rows: KMAP.map((row, c) => [String(c), ...row.map(m => ({ a: S.includes(m) ? '1' : '0' }))]) };
+  }
+  // fill a table from a simplified expression
+  function exprTabQ(tab, text) {
+    const S = randSet(2, 5), T = simplify(S);
+    return { q: `${text} f = ${exprStr(T)}.`, ...tab(S), e: `${T.map(t => termStr(t) + ' → buňky ' + cells(t).join(', ')).join('; ')}. Celkem f = Σ(${S.join(', ')}).` };
+  }
+  // which term a loop of 2 or 4 cells gives
+  function loopQ() {
+    const pool = ALLTERMS.filter(p => p.cov.length === 2 || p.cov.length === 4);
+    const P = pool[r(0, pool.length - 1)];
+    const same = pool.filter(p => p.cov.length === P.cov.length && p !== P);
+    const kept = P.t.map((v, i) => v === 2 ? null : `${POS[i]} = ${v}`).filter(Boolean);
+    const gone = P.t.map((v, i) => v === 2 ? POS[i] : null).filter(Boolean);
+    return { q: `Smyčka v mapě obsahuje buňky ${P.cov.join(', ')}. Jaký člen z ní vznikne?`, a: uniq(termStr(P.t), shuf(same).map(p => termStr(p.t))), e: `Nemění se ${kept.join(', ')} → zůstanou (0 s pruhem). Mění se ${gone.join(' a ')} → vypadne. Člen: ${termStr(P.t)}.` };
+  }
+  function simpQ() {
+    for (;;) {
+      const S = randSet(2, 6), T = simplify(S);
+      if (T.length === 1 && lits(T[0]) === 3) continue; // a single row: nothing to simplify
+      const right = exprStr(T), wrong = [];
+      for (let k = 0; k < 20; k++) wrong.push(exprStr(simplify(flip(S))));
+      const a = uniq(right, wrong);
+      if (a.length < 4) continue;
+      return { q: `Zjednoduš mapou: f = Σ(${S.join(', ')}).`, a, e: `Smyčky: ${T.map(t => termStr(t) + ' = buňky ' + cells(t).join(', ')).join('; ')}. f = ${right}.` };
+    }
+  }
+  // gates after simplification: NOT for each variable with a bar, AND for each term with 2+ letters, one OR
+  function gatesQ() {
+    for (;;) {
+      const S = randSet(3, 6), T = simplify(S);
+      if (T.length < 2) continue;
+      const neg = [0, 1, 2].filter(i => T.some(t => t[i] === 0)).length, and = T.filter(t => lits(t) >= 2).length;
+      const Q = [['Kolik invertorů (NOT)', neg], ['Kolik hradel AND', and], ['Kolik vstupů má hradlo OR', T.length]][r(0, 2)];
+      return { q: `${Q[0]} potřebuješ pro zjednodušenou funkci f = ${exprStr(T)}?`, a: Q[1], unit: '', e: `NOT: ${neg} (proměnné s pruhem), AND: ${and} (členy se 2 a více písmeny; samotné písmeno AND nepotřebuje), OR: 1 s ${T.length} vstupy.` };
+    }
+  }
+  const WORDS = [['aspoň 2 ze 3 vypínačů', n => n >= 2], ['právě 2 ze 3 vypínačů', n => n === 2], ['právě 1 vypínač', n => n === 1], ['aspoň 1 vypínač', n => n >= 1], ['lichý počet vypínačů', n => n % 2 === 1], ['nejvýš 1 vypínač', n => n <= 1]];
+  const wordSet = fn => [0, 1, 2, 3, 4, 5, 6, 7].filter(m => fn(pop(m)));
+  function wordQ() {
+    const [txt, fn] = WORDS[r(0, WORDS.length - 1)], S = wordSet(fn);
+    return { q: `Tři vypínače C, B, A. Lampa svítí, když je zapnutý ${txt}. Jaká je funkce?`, a: uniq(`Σ(${S.join(', ')})`, shuf(WORDS).map(([, g]) => `Σ(${wordSet(g).join(', ')})`)), e: `Vypiš řádky s daným počtem jedniček: Σ(${S.join(', ')}).` };
+  }
 
   // elektronegativity podle tabulky (img/elektronegativita.png); v sešitě je Na 0,94, v tabulce 0,93
   const EN = [['H', 2.2], ['Li', 0.98], ['C', 2.55], ['N', 3.04], ['O', 3.44], ['F', 3.98], ['Na', 0.93], ['Mg', 1.31], ['Al', 1.61], ['S', 2.58], ['Cl', 3.16], ['K', 0.82], ['Ca', 1.0], ['Br', 2.96], ['I', 2.66]];
