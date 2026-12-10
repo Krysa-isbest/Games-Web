@@ -18,14 +18,23 @@ import { clearLifeboats } from './lifeboat.js';
 const v1 = new THREE.Vector3();
 const fmtT = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
+// open deep water near (cx, cz). Widens the search when it finds nothing, and never gives back a spot on land
+// (it used to return its last try even when that was on an island)
 export function openSpot(cx = 0, cz = 0, spread = 60, clear = 35) {
-  let x = cx, z = cz;
-  for (let i = 0; i < 60; i++) {
-    x = cx + rand(-spread, spread); z = cz + rand(-spread, spread);
-    if (Math.abs(x) > 380 || Math.abs(z) > 380) continue;
-    if (!ISLANDS.some(isl => Math.hypot(isl.x - x, isl.z - z) < isl.r * 1.5 + clear) && groundHeight(x, z) < -10 && !G.ships.some(s => !s.sunk && Math.hypot(s.x - x, s.z - z) < clear + 10)) break;
+  let best = null, bs = -Infinity;
+  for (let k = 0; k < 5; k++) {
+    const sp = spread * (1 + k), cl = clear * (1 - k * 0.2);
+    for (let i = 0; i < 60; i++) {
+      const x = cx + rand(-sp, sp), z = cz + rand(-sp, sp);
+      if (Math.abs(x) > 380 || Math.abs(z) > 380 || groundHeight(x, z) > -10) continue;
+      const isl = Math.min(...ISLANDS.map(o => Math.hypot(o.x - x, o.z - z) - o.r * 1.5), 1e9);
+      const shp = Math.min(...G.ships.filter(s => !s.sunk).map(s => Math.hypot(s.x - x, s.z - z) - 10), 1e9);
+      if (isl > cl && shp > cl) return { x, z };
+      const score = Math.min(isl, shp);
+      if (score > bs) { bs = score; best = { x, z }; }
+    }
   }
-  return { x, z };
+  return best || { x: cx, z: cz };
 }
 
 // the humans in this game: me + everyone from the lobby (each with their own kit and colours)
@@ -106,7 +115,8 @@ export class FFA {
     G.seaAmp = this.o.sea;
     G.admin.drops = true; G.dropT = 15;
     this.t = 0; this.over = false;
-    this.zone = { x: rand(-60, 60), z: rand(-60, 60), r: 380 };
+    const zc = openSpot(0, 0, 60, 30);               // the arena ship sits here in "all on one ship": open water
+    this.zone = { x: zc.x, z: zc.z, r: 380 };
     this.rivals = [];       // { name, id, bot|null, human: bool, ship, alive }
     const names = [...RIVAL_NAMES].sort(() => Math.random() - 0.5);
     const hs = humans(), nAI = this.o.rivals, R = 150;
@@ -150,7 +160,7 @@ export class FFA {
     this.makeWall();
     this.stormT = 0;
     sfx.horn();
-    G.announce(`⚔️ Free-for-all! ${this.rivals.length - 1} rival captain${this.rivals.length > 2 ? 's' : ''}. You respawn on your boat while it floats and you die within ${FFA_RESPAWN_DIST} m of it. Last one standing wins.`, 'good');
+    G.announce(`⚔️ Free-for-all! ${this.rivals.length - 1} rival captain${this.rivals.length > 2 ? 's' : ''}. ${this.o.layout === 'one' ? 'One life each.' : `You respawn on your boat while it floats and you die within ${FFA_RESPAWN_DIST} m of it.`} Last one standing wins.`, 'good');
   }
   makeWall() {
     const wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 120, 96, 1, true), new THREE.MeshBasicMaterial({ color: '#2a1f3a', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
@@ -199,7 +209,8 @@ export class FFA {
   onDeath(p, by, kind) {
     const r = this.rivals.find(x => x.id === p.id);
     if (!r || !r.alive) { if (p === G.me) p.out = true; return; }
-    if (kind !== 'left' && boatHolds(r.ship, p.worldPos?.(v1))) { if (p === G.me) p.out = false; return; }
+    // "all on one ship": one life each, no respawns
+    if (this.o.layout !== 'one' && kind !== 'left' && boatHolds(r.ship, p.worldPos?.(v1))) { if (p === G.me) p.out = false; return; }
     this.knockOut(r, p);
   }
   knockOut(r, p, told = false) {
@@ -210,7 +221,7 @@ export class FFA {
     G.announce(`☠️ ${r.name} is out! ${this.alive()} left.`, 'warn');
   }
   ffaOut(pid) { const r = this.rivals.find(x => x.id === pid); if (r) this.knockOut(r, G.players.find(x => x.id === pid), true); }
-  respawnShip(p) { const r = this.rivals.find(x => x.id === p.id); return r && r.alive && boatHolds(r.ship) ? r.ship : null; }
+  respawnShip(p) { if (this.o.layout === 'one') return null; const r = this.rivals.find(x => x.id === p.id); return r && r.alive && boatHolds(r.ship) ? r.ship : null; }
   endRound(winner) {
     if (this.over) return;
     this.over = true; this.endT = 3;
@@ -797,7 +808,7 @@ export class GuestGame {
   }
   onDeath(p, by, kind) {
     if (this.mode !== 'ffa' || this.ended) return;
-    p.out = !boatHolds(this.boat(p), p.worldPos(v1));
+    p.out = this.o?.layout === 'one' || !boatHolds(this.boat(p), p.worldPos(v1));     // one ship: one life
     if (p.out) act('ffaOut');
   }
   spectate(cam) { spectateCam(cam, G.ships.find(s => !s.sunk && s.team !== 'neutral')); }

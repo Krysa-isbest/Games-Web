@@ -99,7 +99,11 @@ export class Player {
     if (!this.alive || G.admin.god) return;
     if (by?.crew && by.team === this.team) return;          // your own hired crew never hurt you
     // in a lifeboat, fire aimed at you hits the boat
-    if (this.mode === 'raft' && this.raft?.state === 'float' && RAFT_KINDS.has(kind)) { raftHurt(this.raft, amount); this.hurtT = 0.15; return; }
+    if (this.mode === 'raft' && this.raft?.state === 'float') {
+      if (kind === 'boom') { this.hurtT = 0.15; return; }      // the blast already hit the boat's own hit box
+      if (RAFT_KINDS.has(kind)) { raftHurt(this.raft, amount); this.hurtT = 0.15; return; }
+      if (kind === 'shark' || kind === 'drown') { if (kind === 'shark') raftHurt(this.raft, amount * 0.3); return; }   // sharks only gnaw the hull
+    }
     amount *= 1 - vestCut(this.kit, kind);                   // the bulletproof vest (Advanced games)
     this.hp -= amount; this.hurtT = 0.4;
     this.lastHurt = by;
@@ -196,6 +200,7 @@ export class Player {
     if (this.mode === 'walk' || this.mode === 'wheel' || this.mode === 'ladder' || this.mode === 'raft') {
       this.yaw -= IN.mdx * sens; this.pitch = clamp(this.pitch - IN.mdy * sens * (S.invertY ? -1 : 1), -1.5, 1.5);
     }
+    this.scopeSway(dt);
     if (this.mode === 'raft') rideRaft(this, dt);
     else if (this.mode === 'wheel') this.updateWheel(dt);
     else if (this.mode === 'cannon') this.updateCannon(dt);
@@ -206,9 +211,23 @@ export class Player {
     if (wasWalk && this.mode === 'walk') this.prompt = this.findInteract();
     else if (this.mode === 'walk') this.prompt = '';
     const moving = this.mode === 'walk' && (down('forward') || down('left') || down('back') || down('right'));
-    this.gun.update(dt, (this.mode === 'walk' || (this.mode === 'raft' && this.raftSeat > 0)) && !this.holding && !this.climbing, moving, moving && down('sprint') && down('forward') && !this.swimming);
+    this.gun.update(dt, (this.mode === 'walk' || (this.mode === 'raft' && this.raftSeat > 0 && !this.onMg)) && !this.holding && !this.climbing, moving, moving && down('sprint') && down('forward') && !this.swimming);
     this.updateTools(dt, moving);
     this.updateRepairFx(dt);
+  }
+
+  // the scope sways (a nerf for snipers): a slow figure-of-eight drift plus a little tremble that moves the real
+  // aim, not just the picture. Crouching halves it, moving doubles it, and it grows the longer you stay scoped.
+  scopeSway(dt) {
+    const prev = this.swayO || (this.swayO = { x: 0, y: 0 });
+    if (!this.scoped) { this.swayT = 0; prev.x = prev.y = 0; return; }
+    this.swayT = (this.swayT || 0) + dt;
+    const t = G.t, moving = down('forward') || down('back') || down('left') || down('right');
+    const amp = 0.0045 * (this.crouch > 0.5 ? 0.5 : 1) * (moving ? 2 : 1) * (1 + Math.min(this.swayT, 8) * 0.08);
+    const x = (Math.sin(t * 0.9) * 1.0 + Math.sin(t * 7.3) * 0.12) * amp;
+    const y = (Math.sin(t * 1.8) * 0.6 + Math.cos(t * 8.1) * 0.12) * amp;
+    this.yaw += x - prev.x; this.pitch += y - prev.y;
+    prev.x = x; prev.y = y;
   }
 
   // green preview of what a plank / furniture / the hammer fixes; red markers on holes that let the sea in
@@ -517,7 +536,7 @@ export class Player {
     if (s) {
       if (!this.helmTaken(s)) out.push({ kind: 'wheel', ship: s, p: W(s.wheelLp, 1.1), label: `Take the helm of the ${s.name}` });
       // (your own crew gunner steps aside for you)
-      s.cannons.forEach((c, ci) => { if (!c.user || c.user === this || (c.user.crew && c.user.team === this.team)) out.push({ kind: 'cannon', ship: s, c, ci, p: W(c.lp, 0.7), label: `Man the ${cannonOf(c).name.toLowerCase()}` }); });
+      s.cannons.forEach((c, ci) => { if (!c.lost) if (!c.user || c.user === this || (c.user.crew && c.user.team === this.team)) out.push({ kind: 'cannon', ship: s, c, ci, p: W(c.lp, 0.7), label: `Man the ${cannonOf(c).name.toLowerCase()}` }); });
       if (s.storage) out.push({ kind: 'storage', ship: s, p: W(s.storage.lp, 0.5), label: this.holding?.kind === 'plank' ? ((this.holding.count || 1) > 1 ? 'Put the planks back' : 'Put the plank back') : plankStack(s) > 1 && s.storage.planks > 1 ? `Take ${Math.min(plankStack(s), s.storage.planks)} planks (${s.storage.planks} left)` : `Take a plank (${s.storage.planks} left)` });
       if (s.engineHp < 100) out.push({ kind: 'engine', ship: s, p: W(s.engineC, s.engineSize.y / 2 + 0.2), label: `Engine core ${pct(s.engineHp)}${s.engineFactor() <= 0 ? ' · WRECKED' : ''}: fix it with the wrench (${kn('slot7')})` });
       for (const L of s.ladders) if (this.pos.y > s.deckTop - 0.3) out.push({ kind: 'ladder', ship: s, L, p: W(new THREE.Vector3(L.x - L.side * 0.15, L.top, L.z), 0.6), label: 'Climb down the ladder' });

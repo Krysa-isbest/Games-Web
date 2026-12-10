@@ -15,10 +15,10 @@ function myInfo() {
 }
 const segVal = id => $(id)?.dataset.value;
 function hostOpts() {
-  const mode = segVal('lb-mode');
-  if (mode === 'ffa') return { mode, opts: { rivals: +segVal('lb-ffa-ai'), layout: segVal('lb-ffa-layout'), sea: +segVal('lb-sea') } };
-  if (mode === 'camp') return { mode, opts: { diff: segVal('lb-diff') } };
-  return { mode, opts: { sea: +segVal('lb-sea'), sharks: 6, enemies: true, ff: segVal('lb-ff') === '1' } };
+  const mode = segVal('lb-mode'), advanced = segVal('lb-adv') === '1';
+  if (mode === 'ffa') return { mode, opts: { rivals: +segVal('lb-ffa-ai'), layout: segVal('lb-ffa-layout'), sea: +segVal('lb-sea'), advanced } };
+  if (mode === 'camp') return { mode, opts: { diff: segVal('lb-diff'), advanced } };
+  return { mode, opts: { sea: +segVal('lb-sea'), sharks: 6, enemies: true, ff: segVal('lb-ff') === '1', advanced } };
 }
 
 export function initLobby(h) {

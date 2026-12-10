@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { G, rand } from './state.js';
 import { waveHeightFast } from './ocean.js';
+import { groundHeight } from './islands.js';
 
 export const VOXEL = 0.2;
 
@@ -70,7 +71,7 @@ class CubePool {
 // Budget: at most `cap()` pieces alive and `budget` new ones a frame (both follow the Particles setting).
 const GIB_MAX = 3000, GVS = VOXEL;
 const STEEL = 0, WOOD = 1, GLASS = 2;
-const AIR = 0, DECK = 1, FLOAT = 2, SINK = 3;
+const AIR = 0, DECK = 1, FLOAT = 2, SINK = 3, REST = 4;     // REST: lying on an island (map debris, Part 9b)
 const gm = new THREE.Matrix4(), gq = new THREE.Quaternion(), ge = new THREE.Euler(), gs = new THREE.Vector3(), gv = new THREE.Vector3(), gl = new THREE.Vector3(), CHAR = new THREE.Color('#1c1612');
 class GibPool {
   constructor(scene) {
@@ -150,6 +151,11 @@ class GibPool {
               }
             }
           }
+        }
+        // map debris (land: true) comes to rest on the island and is gone a few seconds later
+        if (o.st === AIR && o.land && o.vy < 0) {
+          const gh = groundHeight(o.x, o.z, o.y + 0.5), half = o.sy * GVS * 0.5;
+          if (gh > -0.3 && o.y - half < gh) { o.st = REST; o.y = gh + half; o.vx = o.vy = o.vz = 0; o.rx = rand(-0.1, 0.1); o.rz = rand(-0.1, 0.1); o.life = Math.min(o.life, o.age + rand(3, 6)); }
         }
         if (o.st === AIR && !inHull) {
           const sea = waveHeightFast(o.x, o.z);
@@ -449,7 +455,7 @@ export const FX = {
         sx, sy, sz, rx: rand(0, 6), ry: rand(0, 6), rz: rand(0, 6),
         wx: rand(-12, 12), wy: rand(-8, 8), wz: rand(-12, 12),
         life: o.life ?? (kind === GLASS ? rand(3, 5) : rand(6, 10)), kind, color: c, burn, ship: o.ship || null,
-        float: !!o.float, floatLife: o.floatLife, big: !!o.big,
+        float: !!o.float, floatLife: o.floatLife, big: !!o.big, land: !!o.land,
       });
       if (!ok) break;
       made++;

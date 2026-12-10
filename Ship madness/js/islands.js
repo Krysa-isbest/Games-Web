@@ -15,6 +15,10 @@ import { waveHeightFast } from './ocean.js';
 export const ISLANDS = [];     // { kind, name, x, z, r (coast radius, roughly), h (top), box (half size of its area), solids }
 export const POIS = [];        // { kind, name, icon, x, z }
 export const SHORE = { tex: null, data: null, res: 1024, x0: -(MAP_HALF + 100), size: 2 * (MAP_HALF + 100), lo: -16, span: 20 };
+// Part 9b: what can be broken (mapdamage.js does the breaking). parts = fort wall segments, the fort tower, huts,
+// the keeper's house; trees = palms and cypresses (they fall over); bushes (they get flattened). Each has an id
+// that is the same on every screen (same seed, same order), so the host only sends ids.
+export const BREAK = { parts: [], trees: [], bushes: [], rubble: null };
 const TIME = { value: 0 };
 const anim = { beam: null, buoys: [], boats: [], flags: [], gulls: null, flock: [], grass: null, grassN: 0, bushes: null, bushN: 0 };
 
@@ -220,6 +224,7 @@ class Scatter {
     im.castShadow = this.shadow; im.receiveShadow = true;
     im.computeBoundingSphere();
     parent.add(im);
+    this.im = im;
     return im;
   }
 }
@@ -315,10 +320,11 @@ function terrainMesh(isl) {
 const clearZones = [];
 const isClear = (x, z, pad = 0) => !clearZones.some(c => Math.hypot(c.x - x, c.z - z) < c.r + pad);
 function solid(isl, s) {
-  s.bot = s.bot ?? -1e9;
+  s.bot = s.bot ?? -1e9; s.top0 = s.top;
   isl.solids.push(s);
   const ext = s.r || Math.hypot(s.hx, s.hz);
   isl.box = Math.max(isl.box, Math.abs(s.x - isl.x) + ext + 1, Math.abs(s.z - isl.z) + ext + 1);
+  return s;
 }
 // a point on the island where the ground is fairly flat, walking in from the coast along angle a
 function flatSpot(isl, a, d0, d1, maxSlope = 0.35) {
@@ -367,7 +373,10 @@ function lighthouse(isl, group) {
   for (const wx of [-1.2]) put(hg, new THREE.BoxGeometry(0.8, 0.7, 0.12), dark, wx, 1.8, 2.02, 0, 0, 0, false);
   put(hg, new THREE.BoxGeometry(0.5, 1.2, 0.5), stone, -1.4, 4.2, -0.8);
   solid(isl, { x: sp.x, z: sp.z, r: 2.6, top: sp.h - 0.4 + top + 3.4 });
-  solid(isl, { x: hX, z: hZ, hx: 2.4, hz: 2.1, c: Math.cos(-0.3), s: Math.sin(-0.3), top: sp.h - 0.4 + hF + 4.6 });
+  const hs = solid(isl, { x: hX, z: hZ, hx: 2.4, hz: 2.1, c: Math.cos(-0.3), s: Math.sin(-0.3), top: sp.h - 0.4 + hF + 4.6 });
+  mergeStatic(hg); hg.userData.own = true;
+  const hBase = sp.h - 0.4 + hF;
+  BREAK.parts.push({ id: 'house', kind: 'house', g: hg, sol: [hs], x: hX, z: hZ, y: hBase + 1.5, base: hBase, r: 3, hp0: 180, col: '#f2efe6', col2: '#b8322a', yaw: -0.3 });
   clearZones.push({ x: sp.x, z: sp.z, r: 4 }, { x: hX, z: hZ, r: 4 });
   POIS.push({ kind: 'lighthouse', name: 'Lantern Point lighthouse', icon: '🗼', x: sp.x, z: sp.z });
   anim.flock.push({ x: sp.x, z: sp.z, y: sp.h + 22, r: 16, n: 6 });
@@ -384,8 +393,10 @@ function hut(isl, parent, x, z, yaw) {
   const roof = put(g, new THREE.ConeGeometry(3.4, 2.0, 4), straw, 0, 3.4, 0, 0, Math.PI / 4, 0); roof.scale.set(1, 1, 0.9);
   put(g, new THREE.BoxGeometry(0.9, 1.7, 0.1), dark, 0, 0.98, 1.62, 0, 0, 0, false);
   put(g, new THREE.BoxGeometry(0.7, 0.6, 0.1), dark, 1.1, 1.6, 1.62, 0, 0, 0, false);
-  solid(isl, { x, z, hx: 2.0, hz: 1.8, c: Math.cos(-yaw), s: Math.sin(-yaw), top: fl + 4.4 });
+  const hs = solid(isl, { x, z, hx: 2.0, hz: 1.8, c: Math.cos(-yaw), s: Math.sin(-yaw), top: fl + 4.4 });
   clearZones.push({ x, z, r: 3.5 });
+  mergeStatic(g); g.userData.own = true;
+  BREAK.parts.push({ id: 'hut' + BREAK.parts.filter(p => p.kind === 'hut').length, kind: 'hut', wood: true, g, sol: [hs], x, z, y: fl + 1.5, base: fl - 0.4, r: 2.6, hp0: 80, col: '#9b7a52', col2: '#c8a85a', yaw });
 }
 function jetty(isl, group) {
   const a = isl.bay[0], ca = Math.cos(a), sa = Math.sin(a);
@@ -447,32 +458,64 @@ function fort(isl, group, rnd) {
   const toW = (lx, lz) => [sp.x + lx * cy - lz * sy, sp.z + lx * sy + lz * cy];
   // walls: [middle x, middle z, length, along x?]; the gate side has a gap, one stretch has crumbled
   const walls = [[0, -S / 2, S, true], [0, S / 2, S, true], [-S / 2, 0, S, false], [S / 2 - 0, -S / 4 - 1, S / 2 - 2, false], [S / 2, S / 4 + 1, S / 2 - 2, false]];
+  // Part 9b: the standing walls are built from ~2 m segments (one instanced mesh for the blocks, one for the
+  // merlons on top), so a shell knocks a gap in a wall and leaves a heap of rubble there
+  const segs = [], merl = [], m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw), v4 = new THREE.Vector3(), s4 = new THREE.Vector3();
   walls.forEach(([mx, mz, len, alongX], wi) => {
     let gmin = 1e9, gmax = -1e9;
     for (let t = -0.5; t <= 0.5; t += 0.125) { const [x, z] = toW(mx + (alongX ? t * len : 0), mz + (alongX ? 0 : t * len)); const h = bump(isl, x, z); gmin = Math.min(gmin, h); gmax = Math.max(gmax, h); }
     const broken = wi === 1, topY = gmax + (broken ? 1.6 : 3.3), base = gmin - 1.2, hgt = topY - base;
     const [wx, wz] = toW(mx, mz);
-    const w = put(g, new THREE.BoxGeometry(alongX ? len : T, hgt, alongX ? T : len), wi % 2 ? stone : stone2, wx, base + hgt / 2, wz, 0, -yaw, 0);
-    void w;
-    if (!broken) for (let t = -len / 2 + 0.5; t < len / 2; t += 1.4) { const [x, z] = toW(mx + (alongX ? t : 0), mz + (alongX ? 0 : t)); put(g, new THREE.BoxGeometry(0.7, 0.6, 0.7), stone, x, topY + 0.3, z, 0, -yaw, 0); }
-    else for (let k = 0; k < 7; k++) { const t = (rnd() - 0.5) * len, o = (rnd() - 0.5) * 3; const [x, z] = toW(mx + (alongX ? t : o), mz + (alongX ? o : t)); put(g, new THREE.BoxGeometry(0.5 + rnd() * 0.6, 0.4 + rnd() * 0.4, 0.5 + rnd() * 0.6), stone2, x, bump(isl, x, z) + 0.2, z, rnd(), rnd() * 3, rnd()); }
-    solid(isl, { x: wx, z: wz, hx: (alongX ? len : T) / 2, hz: (alongX ? T : len) / 2, c: cy, s: sy, top: topY });
+    if (broken) {
+      put(g, new THREE.BoxGeometry(alongX ? len : T, hgt, alongX ? T : len), wi % 2 ? stone : stone2, wx, base + hgt / 2, wz, 0, -yaw, 0);
+      for (let k = 0; k < 7; k++) { const t = (rnd() - 0.5) * len, o = (rnd() - 0.5) * 3; const [x, z] = toW(mx + (alongX ? t : o), mz + (alongX ? o : t)); put(g, new THREE.BoxGeometry(0.5 + rnd() * 0.6, 0.4 + rnd() * 0.4, 0.5 + rnd() * 0.6), stone2, x, bump(isl, x, z) + 0.2, z, rnd(), rnd() * 3, rnd()); }
+      solid(isl, { x: wx, z: wz, hx: (alongX ? len : T) / 2, hz: (alongX ? T : len) / 2, c: cy, s: sy, top: topY });
+      return;
+    }
+    const n = Math.max(1, Math.round(len / 2)), sl = len / n;
+    for (let k = 0; k < n; k++) {
+      const t = -len / 2 + sl * (k + 0.5), [x, z] = toW(mx + (alongX ? t : 0), mz + (alongX ? 0 : t));
+      const sw = alongX ? sl + 0.02 : T, sd = alongX ? T : sl + 0.02;
+      const rubTop = gmax + 0.55 + ((k * 7 + wi) % 3) * 0.15;
+      const seg = {
+        id: 'w' + segs.length, kind: 'wall', stone: true, x, z, y: gmax + 1.5, base, r: sl / 2 + 0.6, hp0: 90, col: wi % 2 ? '#a39a8a' : '#938a7a', yaw: -yaw, wall: true,
+        m0: m4.compose(v4.set(x, base + hgt / 2, z), q4, s4.set(sw, hgt, sd)).clone(),
+        mr: m4.compose(v4.set(x, (base + rubTop) / 2, z), q4, s4.set(sw * 1.25, rubTop - base, sd * 1.6)).clone(),
+        mi: [], i: segs.length,
+        sol: [solid(isl, { x, z, hx: sw / 2, hz: sd / 2, c: cy, s: sy, top: topY })], rubTop,
+      };
+      for (let u = -len / 2 + 0.5; u < len / 2; u += 1.4) if (u >= t - sl / 2 && u < t + sl / 2) {
+        const [ux, uz] = toW(mx + (alongX ? u : 0), mz + (alongX ? 0 : u));
+        seg.mi.push(merl.length); merl.push(m4.compose(v4.set(ux, topY + 0.3, uz), q4, s4.set(0.7, 0.6, 0.7)).clone());
+      }
+      segs.push(seg);
+      BREAK.parts.push(seg);
+    }
   });
+  const box1 = new THREE.BoxGeometry(1, 1, 1);
+  const segIM = new THREE.InstancedMesh(box1, mat('#ffffff'), Math.max(1, segs.length)), merIM = new THREE.InstancedMesh(box1, stone, Math.max(1, merl.length));
+  segs.forEach((s, k) => { segIM.setMatrixAt(k, s.m0); segIM.setColorAt(k, new THREE.Color(s.col)); s.im = segIM; s.mim = merIM; });
+  merl.forEach((m, k) => merIM.setMatrixAt(k, m));
+  for (const im of [segIM, merIM]) { im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); }
+  for (const s of segs) s.mm0 = s.mi.map(k => merl[k]);
   // the round tower in one corner, with two old cannons on top and a tattered flag
   const [tx, tz] = toW(-S / 2, -S / 2), tg = bump(isl, tx, tz), tTop = tg + 5.5;
-  put(g, new THREE.CylinderGeometry(2.4, 2.8, tTop - tg + 1.5, 12), stone2, tx, (tTop + tg - 1.5) / 2, tz);
-  for (let k = 0; k < 8; k++) put(g, new THREE.BoxGeometry(0.6, 0.6, 0.6), stone, tx + Math.cos(k * 0.785) * 2.2, tTop + 0.3, tz + Math.sin(k * 0.785) * 2.2, 0, -k * 0.785, 0);
+  const tw = new THREE.Group(); g.add(tw);           // the tower is one breakable piece (Part 9b)
+  put(tw, new THREE.CylinderGeometry(2.4, 2.8, tTop - tg + 1.5, 12), stone2, tx, (tTop + tg - 1.5) / 2, tz);
+  for (let k = 0; k < 8; k++) put(tw, new THREE.BoxGeometry(0.6, 0.6, 0.6), stone, tx + Math.cos(k * 0.785) * 2.2, tTop + 0.3, tz + Math.sin(k * 0.785) * 2.2, 0, -k * 0.785, 0);
   for (const s of [-1, 1]) {
-    const cg = new THREE.Group(); cg.position.set(tx, tTop, tz); cg.rotation.y = -yaw + Math.PI * 1.25 + s * 0.5; g.add(cg);
+    const cg = new THREE.Group(); cg.position.set(tx, tTop, tz); cg.rotation.y = -yaw + Math.PI * 1.25 + s * 0.5; tw.add(cg);
     put(cg, new THREE.BoxGeometry(0.9, 0.35, 1.2), wood, 0, 0.2, 0.4);
     put(cg, new THREE.CylinderGeometry(0.16, 0.24, 2.0, 8), iron, 0, 0.6, 0.9, Math.PI / 2 - 0.15);
     cg.translateZ(0.6);
   }
-  put(g, new THREE.CylinderGeometry(0.06, 0.08, 5, 5), iron, tx, tTop + 2.5, tz);
+  put(tw, new THREE.CylinderGeometry(0.06, 0.08, 5, 5), iron, tx, tTop + 2.5, tz);
   const fl = new THREE.PlaneGeometry(1.8, 1.1, 6, 2); fl.translate(0.9, 0, 0);
-  const fm = put(g, fl, new THREE.MeshStandardMaterial({ color: '#7a1f1a', side: THREE.DoubleSide, roughness: 1 }), tx + 0.05, tTop + 4.4, tz, 0, -yaw, 0, false);
+  const fm = put(tw, fl, new THREE.MeshStandardMaterial({ color: '#7a1f1a', side: THREE.DoubleSide, roughness: 1 }), tx + 0.05, tTop + 4.4, tz, 0, -yaw, 0, false);
   anim.flags.push(fm.geometry); fm.userData.own = true;
-  solid(isl, { x: tx, z: tz, r: 2.8, top: tTop + 0.6 });
+  const ts = solid(isl, { x: tx, z: tz, r: 2.8, top: tTop + 0.6 });
+  mergeStatic(tw); tw.userData.own = true;
+  BREAK.parts.push({ id: 'tower', kind: 'tower', stone: true, g: tw, sol: [ts], x: tx, z: tz, y: tg + 3, base: tg, r: 3, hp0: 260, col: '#938a7a', col2: '#2b2b2b', yaw: -yaw });
   clearZones.push({ x: sp.x, z: sp.z, r: S * 0.8 });
   POIS.push({ kind: 'fort', name: 'Old fort', icon: '🏰', x: sp.x, z: sp.z });
 }
@@ -561,6 +604,7 @@ const NAMES = {
 };
 export function makeIslands(scene, seed) {
   ISLANDS.length = 0; POIS.length = 0; clearZones.length = 0;
+  BREAK.parts.length = 0; BREAK.trees.length = 0; BREAK.bushes.length = 0;
   Object.assign(anim, { beam: null, buoys: [], boats: [], flags: [], gulls: null, flock: [] });
   const rnd = mulberry32(seed), lim = MAP_HALF - 70;
   const place = (kind, r0, r1, h0, h1, gap, minO) => {
@@ -638,15 +682,18 @@ export function makeIslands(scene, seed) {
     for (let k = 0; k < tries(isl.kind === 'palm' ? isl.r * 1.1 : isl.kind === 'sand' ? 4 : 0); k++) {
       const [x, z] = pick(), [h, s] = at(x, z);
       if (h < 1.0 || h > (isl.kind === 'sand' ? 9 : 7.5) || s > 0.45 || !isClear(x, z, 1)) continue;
-      const sc = 0.8 + rnd() * 0.45;
-      P[(rnd() * 3) | 0].add(x, h - 0.1, z, rnd() * 6.283, sc, sc * (0.9 + rnd() * 0.2));
-      solid(isl, { x, z, r: 0.32, top: h + 5.5 * sc });
+      const sc = 0.8 + rnd() * 0.45, v = (rnd() * 3) | 0, yaw = rnd() * 6.283, sy = sc * (0.9 + rnd() * 0.2);
+      const i = P[v].list.length;
+      P[v].add(x, h - 0.1, z, yaw, sc, sy);
+      const so = solid(isl, { x, z, r: 0.32, top: h + 5.5 * sc });
+      BREAK.trees.push({ id: 't' + BREAK.trees.length, kind: 'palm', sc: P[v], i, x, z, y: h - 0.1, yaw, s: sc, sy, sol: [so], r: 0.8, hp0: 30, wood: true });
     }
     // bushes, grass, cypresses
     for (let k = 0; k < tries(big ? isl.r * 1.6 : isl.kind === 'stack' ? 2 : 3); k++) {
       const [x, z] = pick(), [h, s] = at(x, z);
       if (h < 1.7 || s > 0.75 || !isClear(x, z, 1)) continue;
       const bs = 0.7 + rnd() * 0.7;
+      BREAK.bushes.push({ id: 'b' + BREAK.bushes.length, kind: 'bush', sc: bush, i: bush.list.length, x, z, y: h - 0.15, r: 1, hp0: 20 });
       bush.add(x, h - 0.15, z, rnd() * 6.283, bs, bs * (0.75 + rnd() * 0.5), 0, new THREE.Color().setHSL(0.27 + rnd() * 0.06, 0.45, 0.6 + rnd() * 0.25).getHex());
     }
     for (let k = 0; k < tries(big ? isl.r * 7 : isl.kind === 'stack' ? isl.r * 3 : isl.r * 2.5); k++) {
@@ -658,9 +705,10 @@ export function makeIslands(scene, seed) {
     if (isl.kind === 'rock') for (let k = 0; k < tries(isl.r * 0.9); k++) {
       const [x, z] = pick(), [h, s] = at(x, z);
       if (h < isl.h * 0.45 || s > 0.6 || !isClear(x, z, 1)) continue;
-      const sc = 0.8 + rnd() * 0.6;
-      cyp.add(x, h - 0.2, z, rnd() * 6.283, sc, sc * (0.9 + rnd() * 0.4));
-      solid(isl, { x, z, r: 0.3, top: h + 4 * sc });
+      const sc = 0.8 + rnd() * 0.6, yaw = rnd() * 6.283, sy = sc * (0.9 + rnd() * 0.4), i = cyp.list.length;
+      cyp.add(x, h - 0.2, z, yaw, sc, sy);
+      const so = solid(isl, { x, z, r: 0.3, top: h + 4 * sc });
+      BREAK.trees.push({ id: 't' + BREAK.trees.length, kind: 'cypress', sc: cyp, i, x, z, y: h - 0.2, yaw, s: sc, sy, sol: [so], r: 0.8, hp0: 30, wood: true });
     }
     // boulders: on cliff tops and coves, round the feet of cliffs and stacks (some in the water), a few on beaches
     for (let k = 0; k < tries(isl.kind === 'rock' ? isl.r * 1.4 : isl.kind === 'stack' ? 5 : isl.kind === 'palm' ? isl.r * 0.35 : 2); k++) {
@@ -689,6 +737,11 @@ export function makeIslands(scene, seed) {
   R.forEach(s => s.build(group));
   drift.build(group);
   gulls(group);
+  // rubble heaps left where buildings and trees came down (Part 9b): one instanced mesh, filled as things break
+  const rub = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.6, 0), mat('#ffffff'), 220);
+  rub.count = 0; rub.castShadow = rub.receiveShadow = true; rub.frustumCulled = false;
+  rub.setColorAt(0, new THREE.Color(1, 1, 1));
+  group.add(rub); BREAK.rubble = rub;
   bake();
   scene.add(group);
   return group;

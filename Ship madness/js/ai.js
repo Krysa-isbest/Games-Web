@@ -42,6 +42,7 @@ function crewGuns(s, target, dt) {
   const bots = G.bots.filter(b => b.ship === s && b.alive && !b.captain);
   const side = target ? Math.sign(s.toLocal(v1.set(target.x, s.y, target.z)).x) || 1 : 0;
   for (const c of s.cannons) {
+    if (c.lost) continue;                // went down with a half that snapped off (Part 9a)
     if (c.user?.isPlayer || gunnerOk(c) || (c.claim?.alive && c.claim.walk?.gun === c)) { c.emptyT = 0; continue; }
     if (c.user?.isBot) { if (c.user.gun === c) c.user.gun = null; c.user = null; }     // (he's free again: someone walks over)
     c.emptyT = (c.emptyT || 0) + dt;
@@ -164,7 +165,7 @@ function fireBroadside(s, target, dist) {
   if (dist > 200) return;
   const err = DIFF.aim * (s.ghost ? 0.6 : 1);
   for (const c of s.cannons) {
-    if (!gunnerOk(c)) continue;      // no sailor at the gun = it doesn't fire
+    if (c.lost || !gunnerOk(c)) continue;      // no sailor at the gun = it doesn't fire
     aimAndFire(s, c, target, dist, err, s.ghost ? 0.7 : 1, { isBot: true, ship: s });
   }
 }

@@ -6,10 +6,11 @@
 // - break-up: a sinking ship can snap in two where its hull is weakest; both halves rear up as it goes down.
 // - flotsam: planks and crates that come up when a ship has gone under.
 import * as THREE from 'three';
-import { G, rand, clamp } from './state.js';
+import { G, rand, clamp, isGuest } from './state.js';
 import { waveHeightFast } from './ocean.js';
 import { FX, VOXEL } from './fx.js';
 import { sfx } from './sfx.js';
+import { launchRaft } from './lifeboat.js';
 
 const VS = VOXEL;
 const CHUNKS = [];
@@ -34,19 +35,20 @@ export function eachNb(s, n, cb) {
 // ---------- chunks ----------
 // `cells` are already gone from the ship (their colours are still in its mesh). A guest gets all the pieces
 // of one update in one list, so split it into connected pieces first.
-export function breakOff(s, cells, blast) {
+// big = { side } for a half that snapped off (Part 9a): it leaves the ship at once, tips its broken end down
+export function breakOff(s, cells, blast, big = null) {
   if (!G.scene || !cells.length || s.gone) return;
   const set = new Set(cells), seen = new Set();
   for (const c0 of cells) {
     if (seen.has(c0)) continue;
     const comp = [c0]; seen.add(c0);
     for (let q = 0; q < comp.length; q++) eachNb(s, comp[q], m => { if (set.has(m) && !seen.has(m)) { seen.add(m); comp.push(m); } });
-    makeChunk(s, comp, blast);
+    makeChunk(s, comp, blast, big && comp.length > 60 ? big : null);
   }
 }
 
-function makeChunk(s, comp, blast) {
-  while (CHUNKS.length >= maxChunks()) crumble(CHUNKS[0]);
+function makeChunk(s, comp, blast, big = null) {
+  while (CHUNKS.length >= maxChunks()) crumble(CHUNKS.find(c => !c.big) || CHUNKS[0]);
   const n = comp.length;
   let cx = 0, cy = 0, cz = 0;
   const pos = comp.map(c => { const [i, j, k] = s.ijk(c); const p = [s.xOf(i), s.yOf(j), s.zOf(k)]; cx += p[0]; cy += p[1]; cz += p[2]; return p; });
@@ -92,6 +94,14 @@ function makeChunk(s, comp, blast) {
     floats: wood / n > 0.4 || n < 40, burn: fire ? rand(4, 9) : 0, rest: rand(9, 14), life: rand(18, 30), sinkT: 0,
     prev: new THREE.Vector3(cx, cy, cz), landed: false,
   });
+  if (big) {
+    // a snapped-off half: the broken end dips first and it drifts away from the rest of the ship, then sinks
+    // slowly (wood floats a while longer, as for any chunk)
+    const c = CHUNKS[CHUNKS.length - 1];
+    c.big = true; c.v.set(0, 0, big.side * 0.9); c.w.set(-big.side * 0.22, 0, rand(-0.06, 0.06));
+    toWorld(c);
+    c.st = 'float'; c.life = c.floats ? rand(10, 16) : rand(2.5, 4);
+  }
   if (n > 20) { w1.set(cx, cy, cz); s.toWorld(w1); sfx.crash?.(w1); }
 }
 
@@ -189,8 +199,9 @@ function worldStep(c, dt) {
       if (c.st === 'sink' && c.burn > 0) { c.burn = 0; for (let i = 0; i < 4; i++) FX.steam(p.x + rand(-0.4, 0.4), sea + 0.1, p.z + rand(-0.4, 0.4)); }
     }
   } else if (c.st === 'float') {
-    // rides low in the water, drifts and settles
-    c.v.y += ((sea - c.rad * 0.25 - p.y) * 5 - c.v.y * 2.5) * dt;
+    // rides low in the water, drifts and settles (a big half sits where it was, deep in the water)
+    if (c.big) { c.v.y += ((-0.25 - c.v.y) * 0.8) * dt; if (Math.random() < dt * 6) FX.foam(p.x + rand(-1, 1) * c.rad * 0.5, sea, p.z + rand(-1, 1) * c.rad * 0.5, 1.4); }
+    else c.v.y += ((sea - c.rad * 0.25 - p.y) * 5 - c.v.y * 2.5) * dt;
     const dr = Math.exp(-0.5 * dt);
     c.v.x *= dr; c.v.z *= dr;
     c.w.multiplyScalar(Math.exp(-1.2 * dt));
@@ -199,14 +210,14 @@ function worldStep(c, dt) {
     if (c.t > c.life) c.st = 'sink';
   } else {
     c.sinkT += dt;
-    c.v.y += ((c.floats ? -0.5 : -1.1) - c.v.y) * Math.min(1, dt * 1.5);
+    c.v.y += ((c.big ? -1.4 : c.floats ? -0.5 : -1.1) - c.v.y) * Math.min(1, dt * (c.big ? 0.5 : 1.5));
     const dr = Math.exp(-1.5 * dt);
     c.v.x *= dr; c.v.z *= dr;
-    c.w.multiplyScalar(Math.exp(-0.8 * dt));
+    c.w.multiplyScalar(Math.exp((c.big ? -0.2 : -0.8) * dt));
     p.addScaledVector(c.v, dt);
     spin(c, dt);
-    if (p.y > sea - 6 && Math.random() < dt * 4) FX.bubbles(p.x + rand(-0.5, 0.5) * c.rad, p.y, p.z + rand(-0.5, 0.5) * c.rad, 3);
-    if (p.y < sea - 12 || c.sinkT > 16) return false;
+    if (p.y > sea - 6 && Math.random() < dt * (c.big ? 14 : 4)) FX.bubbles(p.x + rand(-0.5, 0.5) * c.rad, p.y, p.z + rand(-0.5, 0.5) * c.rad, 3);
+    if (p.y < sea - (c.big ? 12 + c.rad : 12) || c.sinkT > (c.big ? 24 : 16)) return false;
   }
   return true;
 }
@@ -362,6 +373,67 @@ function split(s) {
     made += FX.gibs(w2.x, w2.y, w2.z, wc, { n: 1, kind: s.isWood(n) ? 'wood' : 'steel', from: at, power: 0.9, big: Math.random() < 0.08 });
   }
   flotsam(s, 0.4);
+}
+
+// ---------- Part 9a: snapping in two while still afloat (Advanced games only) ----------
+// The host looks at the hull's cross-section along the ship after blocks are shot away. Where under SNAP of it is
+// still there, the smaller side tears off: its blocks leave as one big piece that dips its broken end and sinks,
+// the last blocks holding it break into debris, and the rest of the ship floats on with an open end (the broken
+// face lets water in like any hole; patch it to keep going). Guns on the lost side go with it, and the lost side
+// can never be patched back (only a full refit at the dock builds a new ship).
+export const SNAP = 0.18;
+export function checkSnap(s) {
+  if (!G.advanced || s.snapped || s.sinking || s.brk || s.sunk || s.gone) return null;
+  const { nx, nz, H } = s;
+  let kb = -1, low = 1;
+  for (let k = Math.max(2, Math.round(nz * 0.12)); k <= Math.min(nz - 3, Math.round(nz * 0.88)); k++) {
+    let have = 0, was = 0;
+    for (let j = 0; j <= H; j++) for (let i = 0; i < nx; i++) { const n = s.idx(i, j, k); if (s.orig[n]) { was++; if (s.cells[n]) have++; } }
+    if (was < 8) continue;
+    const r = have / was;
+    if (r < low) { low = r; kb = k; }
+  }
+  if (kb < 0 || low >= SNAP) return null;
+  const nxy = nx * s.ny, N = s.cells.length;
+  let fore = 0, aft = 0;
+  for (let n = 0; n < N; n++) if (s.cells[n]) { const k = (n / nxy) | 0; if (k > kb) fore++; else if (k < kb) aft++; }
+  const side = fore <= aft ? 1 : -1;
+  snapShip(s, kb, side);
+  return { kb, side, ratio: low };
+}
+// mark the lost side (host and guests); the host also removes the blocks and sends them out
+export function snapShip(s, kb, side) {
+  if (s.snapped) return;
+  const nxy = s.nx * s.ny, N = s.cells.length, lost = new Uint8Array(N), gone = [], face = [];
+  for (let n = 0; n < N; n++) {
+    const k = (n / nxy) | 0;
+    if ((k - kb) * side > 0) { lost[n] = 1; if (s.cells[n]) gone.push(n); }
+    else if (k === kb && s.cells[n]) face.push(n);
+  }
+  s.snapped = { kb, side, z: s.zOf(kb) + side * VS / 2 }; s.lost = lost;
+  // guns on the lost side go down with it
+  for (const c of s.cannons || []) if ((c.lp.z - s.snapped.z) * side > 0) {
+    c.lost = true; c.group.visible = false;
+    if (c.user) { const u = c.user; c.user = null; if (u.gun === c) u.gun = null; if (u === G.me) u.leaveStation?.(); }
+  }
+  w2.set(0, s.deckTop * 0.5, s.snapped.z); s.toWorld(w2);
+  if (!isGuest()) {                                   // guests: the host sends the blocks (vox flag 3 / 0)
+    G.netFx?.({ k: 'snap', id: s.id, kb, side });
+    for (const n of gone) s.removeCell(n, false, 3);
+    for (const n of face) if (Math.random() < 0.85) s.removeCell(n, true, 0);      // the torn edge (a few jagged blocks stay)
+    breakOff(s, gone, null, { side });
+    // sailors on the lost side go down with it; a lifeboat hanging on a lost stern drops into the sea
+    for (const b of G.bots) if (b.ship === s && b.alive && b.lp && (b.lp.z - s.snapped.z) * side > 0) b.hurt?.(999, null, 'drown');
+    if (side < 0 && s.boat?.state === 'docked') launchRaft(s.boat);
+  }
+  for (const n of gone) s.holes.delete(n);           // the lost half's holes don't flood what's left
+  // the tear: a deep crack, smoke, spray and a shake
+  sfx.crash?.(w2); sfx.boom?.(w2, 1.3);
+  if (G.camera) G.shake = Math.max(G.shake || 0, Math.min(1, 6 / (1 + G.camera.position.distanceTo(w2) / 10)));
+  const sea = waveHeightFast(w2.x, w2.z);
+  FX.splash(w2.x, sea, w2.z, clamp(s.hw * 0.4, 1, 3));
+  for (let i = 0; i < 5; i++) FX.smoke(w2.x + rand(-s.hw, s.hw) * 0.6, w2.y + rand(0, 1.5), w2.z + rand(-1, 1), 1.1, true);
+  G.toast?.(`💥 ${s.name || 'A ship'} snapped in two!`, 'warn');
 }
 
 // ---------- flotsam ----------

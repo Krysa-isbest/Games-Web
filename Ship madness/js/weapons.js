@@ -47,7 +47,7 @@ const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Ve
 
 // ---------- hitscan ----------
 // targets (players, bots, sharks): hitTest(origin, dir, max) -> {dist, head} | null, hurt(amount, by, kind), center(out)
-export function targets() { return [...G.players, ...G.bots, ...G.sharks].filter(t => t.alive !== false); }
+export function targets() { return [...G.players, ...G.bots, ...G.sharks, ...(G.rafts || []).map(r => r.tgt)].filter(t => t && t.alive !== false); }
 
 export function insideAnyHull(p) {
   for (const s of G.ships) { if (s.sunk) continue; const lp = s.toLocal(tmp2.copy(p)); if (s.insideHull(lp)) return s; }
@@ -97,8 +97,9 @@ export function bulletImpact(hit, dmg, vox, by) {
   } else if (hit.kind === 'target') {
     const t = hit.target, amount = dmg * (hit.head ? 2 : 1);
     if (t.isPlayer && by?.isPlayer && !G.ff) return 0;       // no friendly fire
-    if (isGuest() && !t.isRemote) G.netHit(t.isShark ? 'shark' : 'bot', t.id, amount, 'bullet');
-    else t.hurt(amount, by, 'bullet');
+    if (isGuest() && !t.isRemote && !t.isRaft) G.netHit(t.isShark ? 'shark' : 'bot', t.id, amount, 'bullet');
+    else t.hurt(amount, by, 'bullet');        // a lifeboat: raftHurt asks the host on guests
+    if (t.isRaft) return 1;                     // raftHurt makes the chips and the sound
     if (!t.isShark) FX.blood(hit.point.x, hit.point.y, hit.point.z);
     return hit.head ? 2 : 1;
   } else if (hit.kind === 'water') FX.splash(hit.point.x, hit.point.y, hit.point.z, 0.2);
@@ -119,6 +120,7 @@ export function explode(pos, { r = 2, power = 6, dmg = 100, owner = null, sound 
       else if (!(t.isPlayer && owner?.isPlayer && owner !== t && !G.ff)) t.hurt(dmg * (1 - d / R), owner, 'boom', pos);
     }
     if (isHost() && !fromProj) G.netFx?.({ k: 'boom', p: [pos.x, pos.y, pos.z], r, s: sound === 'c4' ? 'c4' : undefined });
+    G.mapBlast?.(pos, r, dmg);           // Part 9b: walls, buildings, trees (Advanced games; mapdamage.js)
   }
   FX.explosion(pos.x, pos.y, pos.z, r, { surf });
   if (sound === 'c4') sfx.c4(pos);
@@ -158,7 +160,7 @@ const torpMat = new THREE.MeshStandardMaterial({ color: '#3a4046', metalness: 0.
 
 export function fireCannon(ship, c, owner, reloadMul = 1) {
   const T = cannonOf(c);
-  if (c.cd > 0 || c.over) return false;
+  if (c.cd > 0 || c.over || c.lost) return false;
   const heat = () => { if (T.heat) { c.heat = (c.heat || 0) + 1; if (c.heat >= T.heat) c.over = true; } };
   const guest = isGuest();
   if (guest) {       // the host fires the real shot; we show ours right away (it's only for the eyes)

@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import { G, P, S, isGuest, isHost, isOnline, rand, damp, angDiff, clamp } from './state.js';
 import { NET, on, send, broadcast, sendFast, act } from './net.js';
 import { spawnShip, PLANK_FIX, FURN_K } from './ship.js';
-import { applyRaftNet, boardRaft, unboardRaft, launchRaft, raftHurt } from './lifeboat.js';
+import { snapShip } from './wreck.js';
+import { applyMapBreak } from './mapdamage.js';
+import { applyRaftNet, boardRaft, unboardRaft, launchRaft, raftHurt, mgFromGuest } from './lifeboat.js';
 import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, crateWorld, ITEMS, raySphere, addPlanks, plankStack, usePlank, setPlankCount } from './entities.js';
 import { Bot, LOOKS, lookOf } from './ai.js';
 import { makeBody, poseBody, moveHand } from './bodies.js';
@@ -118,7 +120,7 @@ export class Avatar {
     this.mode = ps.mode; this.alive = ps.alive; this.hp = ps.hp; this.inSea = ps.sea; this.underwater = ps.uw; this.swimming = ps.sw; this.talk = ps.talk;
     if (ps.alive) { this.deadT = 0; this.deadFrame = undefined; }
     else if (this.deadFrame === undefined) this.deadFrame = this.frame;       // where they fell (the body lies there a moment)
-    this.crouched = !!ps.cr;
+    this.crouched = !!ps.cr; this.scoped = !!ps.sc;
     this.holdId = ps.hold ?? null;
     this.lastPs = ps;
     return true;
@@ -160,10 +162,37 @@ export class Avatar {
     poseBody(this.body, { dist: step, spd: this.spd, dt, t: G.t, pitch: this.pitch, state, ready: 1, hold: !carry, carry });
     this.tag.position.y = this.crouched ? 1.7 : 2.15; this.mic.position.y = this.tag.position.y + 0.3;
     this.mic.visible = this.talk;
+    this.updateGlare();
   }
+  // a scoped sniper's lens catches the sun: a bright glint you see when they look your way (from far off too)
+  updateGlare() {
+    const on = this.alive && this.scoped && !this.swimming;
+    if (!on) { if (this.glare) this.glare.visible = false; return; }
+    if (!this.glare) { this.glare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glareTex(), color: '#fff6d8', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); G.scene.add(this.glare); }
+    const eye = this.eyeWorld(v1), yaw = this.worldYaw(), p = this.pitch || 0;
+    const fx = -Math.sin(yaw) * Math.cos(p), fy = Math.sin(p), fz = -Math.cos(yaw) * Math.cos(p);
+    eye.x += fx * 0.4; eye.y += fy * 0.4 - 0.05; eye.z += fz * 0.4;
+    const cam = G.camera.position, dx = cam.x - eye.x, dy = cam.y - eye.y, dz = cam.z - eye.z, d = Math.hypot(dx, dy, dz) || 1;
+    const facing = (fx * dx + fy * dy + fz * dz) / d;
+    const k = Math.max(0, (facing - 0.55) / 0.45);
+    this.glare.visible = k > 0.01;
+    this.glare.position.copy(eye);
+    this.glare.material.opacity = Math.min(1, k * (0.75 + Math.sin(G.t * 9) * 0.15));
+    const s = (0.5 + d * 0.025) * (0.6 + k * 0.6);
+    this.glare.scale.set(s * 2.2, s, 1);
+  }
+  remove() { this.mesh.parent?.remove(this.mesh); if (this.glare) G.scene.remove(this.glare); }
   // a shot from them (their tracer came in): the rifle kicks
   fired() { this.body.kick = 1; }
-  remove() { this.mesh.parent?.remove(this.mesh); }
+}
+let glareT = null;
+function glareTex() {
+  if (glareT) return glareT;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.18, 'rgba(255,245,210,0.9)'); r.addColorStop(0.5, 'rgba(255,220,150,0.25)'); r.addColorStop(1, 'rgba(255,200,120,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return (glareT = new THREE.CanvasTexture(c));
 }
 
 // ---------- hooks used by the game code ----------
@@ -263,7 +292,7 @@ export function sendMyState(dt) {
   const me = G.me;
   if (psT > 0 || !me) return;
   psT = 1 / 20;
-  const ps = { t: 'ps', id: G.net.id, q: ++psN, ts: Math.round(performance.now()) / 1000, s: me.frame?.id ?? null, p: [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)], yaw: r2(me.yaw), pitch: r2(me.pitch), mode: me.mode, alive: me.alive, hp: Math.round(me.hp), sea: me.inSea, uw: me.underwater, sw: me.swimming, talk: talking(), hold: me.holding?.id ?? null, cr: me.crouch > 0.5 ? 1 : 0 };
+  const ps = { t: 'ps', id: G.net.id, q: ++psN, ts: Math.round(performance.now()) / 1000, s: me.frame?.id ?? null, p: [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)], yaw: r2(me.yaw), pitch: r2(me.pitch), mode: me.mode, alive: me.alive, hp: Math.round(me.hp), sea: me.inSea, uw: me.underwater, sw: me.swimming, talk: talking(), hold: me.holding?.id ?? null, cr: me.crouch > 0.5 ? 1 : 0, sc: me.scoped ? 1 : 0 };
   if (me.mode === 'wheel' && me.station) { const s = me.station; ps.drive = [s.id, r2(s.throttle), r2(s.rudderIn), s.brake ? 1 : 0]; }
   if (me.mode === 'cannon') { const { ship, c } = me.station; ps.gun = [ship.id, ship.cannons.indexOf(c), r2(c.yaw), r2(c.pitch)]; }
   sendFast('*', ps);
@@ -382,6 +411,7 @@ export function installActions() {
   A.raftLeave = (pid, id) => { const r = raft(id); if (r) unboardRaft(pid, r); return true; };
   A.raftDrive = (pid, id, thr, rud) => { const r = raft(id); if (r && r.riders[0] === pid) r.inp = { thr: +thr || 0, rud: +rud || 0, t: G.t }; return true; };
   A.raftLaunch = (pid, id) => { const r = raft(id); if (r) launchRaft(r); return true; };
+  A.raftAim = (pid, id, gy, gp, mag, res) => { const r = raft(id); if (r) mgFromGuest(r, pid, gy, gp, mag, res); return true; };
   A.raftHit = (pid, id, n) => { const r = raft(id); if (r) raftHurt(r, Math.min(Math.max(+n || 0, 0), 200)); return true; };
   A.chat = (pid, text) => { broadcast({ t: 'chat', id: pid, text: String(text).slice(0, 140) }); G.chat?.(pid, text); return true; };
 }
@@ -525,7 +555,7 @@ export function installSharedHandlers() {
 const hasFx = new Set();
 function playFx(m) {
   const P3 = a => new THREE.Vector3(...a);
-  if (m.k === 'shot') { const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w, a, m.q); if (!m.q) FX.flash(a.x, a.y, a.z, 2); if (m.pl != null) byId.player(m.pl)?.fired?.(); }
+  if (m.k === 'shot') { const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w, a, m.q); if (!m.q) FX.flash(a.x, a.y, a.z, 2); if (m.pl != null) byId.player(m.pl)?.fired?.(); if (m.mg != null) { const b = G.rafts.find(r => r.id === m.mg); if (b?.mg) b.mg.kick = 1; } }
   else if (m.k === 'icount') { const it = byId.item(m.id); if (it) setPlankCount(it, m.n); }      // a plank stack got smaller
   else if (m.k === 'tr') {
     const a = P3(m.a), b = P3(m.b); FX.tracer(a, b); sfx.shot(m.w || 'ak', a);
@@ -545,7 +575,9 @@ function playFx(m) {
   else if (m.k === 'nukeBoom') nukeBoomVisual(m.x, m.z);
   else if (m.k === 'raft') { if (isGuest()) applyRaftNet(m); }
   else if (m.k === 'splash') { FX.splash(m.p[0], m.p[1], m.p[2], m.s); sfx.splash(P3(m.p), m.s); }
-  else if (m.k === 'scrub') byId.ship(m.id)?.clearScars();      // a full repair: fresh paint, no patches or soot
+  else if (m.k === 'scrub') { const s = byId.ship(m.id); s?.unsnap(); s?.clearScars(); }      // a full repair: fresh paint, no patches or soot
+  else if (m.k === 'map') applyMapBreak(m.ids, m.p);       // Part 9b: walls, buildings, trees the host saw break
+  else if (m.k === 'snap') { const s = byId.ship(m.id); if (s) snapShip(s, m.kb, m.side); }   // Part 9a: it tore in two
 }
 
 // ---------- text chat ----------

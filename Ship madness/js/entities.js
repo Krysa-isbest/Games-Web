@@ -472,7 +472,7 @@ export class Shark {
     } else {
       let best = null, bd = 45;
       for (const t of [...G.players, ...G.bots]) {
-        if (!t.alive || !t.inSea) continue;
+        if (!t.alive || !t.inSea || t.mode === 'raft') continue;       // people in a lifeboat are out of reach
         const c = t.center(v);
         const d = Math.hypot(c.x - this.pos.x, c.z - this.pos.z);
         if (d < bd) { bd = d; best = t; }

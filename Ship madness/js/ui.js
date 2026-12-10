@@ -96,9 +96,9 @@ export function initUI(h) {
   // splash
   $('splash').onclick = () => { $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 700); h.firstClick?.(); show('menu'); };
 
-  $('sb-start').onclick = () => h.start('sandbox', { sea: +segVal('sb-sea'), sharks: +segVal('sb-sharks'), enemies: segVal('sb-enemies') === '1' });
-  $('ffa-start').onclick = () => h.start('ffa', { rivals: +segVal('ffa-rivals'), layout: segVal('ffa-layout'), sea: +segVal('ffa-sea') });
-  $('camp-start').onclick = () => h.start('camp', { diff: segVal('camp-diff') });
+  $('sb-start').onclick = () => h.start('sandbox', { sea: +segVal('sb-sea'), sharks: +segVal('sb-sharks'), enemies: segVal('sb-enemies') === '1', advanced: segVal('sb-adv') === '1' });
+  $('ffa-start').onclick = () => h.start('ffa', { rivals: +segVal('ffa-rivals'), layout: segVal('ffa-layout'), sea: +segVal('ffa-sea'), advanced: segVal('ffa-adv') === '1' });
+  $('camp-start').onclick = () => h.start('camp', { diff: segVal('camp-diff'), advanced: segVal('camp-adv') === '1' });
   $('sb-admin-key').textContent = kn('admin');
   $('p-resume').onclick = () => h.resume();
   $('p-quit').onclick = () => h.quit();

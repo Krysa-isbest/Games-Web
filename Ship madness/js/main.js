@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { G, S, isGuest, isHost, isOnline } from './state.js';
 import { buildOcean, updateOcean, waveHeight, SKY, setOceanDetail, setFogDensity } from './ocean.js';
 import { makeIslands, SHORE, updateIslands, setIslandDetail } from './islands.js';
+import { updateMapDamage, resetMap } from './mapdamage.js';
 import { spawnShip, shipCollisions, removeGoneShips, updateLamps, updateFallingProps, clearFallingProps } from './ship.js';
 import { updateWreck, clearWreck } from './wreck.js';
 import { updateItems, updateCrates, updateSharks, clearSharks, populateShip } from './entities.js';
@@ -128,6 +129,7 @@ function clearWorld() {
   for (const s of G.ships) G.scene.remove(s.group);
   G.ships = [];
   clearFallingProps(); clearWreck(); FX.clearGibs(); UI.toggleBigMap(false);
+  resetMap();            // Part 9b: a new game (or the menu) builds the islands back; a campaign keeps its damage between stops
   for (const it of G.items) it.mesh.parent?.remove(it.mesh);
   G.items = [];
   for (const c of G.crates) c.mesh.parent?.remove(c.mesh);
@@ -167,6 +169,7 @@ function start(mode, opts) {
   G.mode = mode;
   G.admin.god = false; G.admin.infAmmo = false;
   G.ff = mode === 'ffa' || (mode === 'sandbox' && !!opts.ff && isOnline());
+  G.advanced = !!opts.advanced;                 // Part 9: ships snap / cut out, vests (progression.js advancedOn)
   G.running = true; G.paused = false;
   if (isOnline()) makeAvatars();
   const game = mode === 'sandbox' ? new Sandbox(opts) : mode === 'ffa' ? new FFA(opts) : new Campaign(opts);
@@ -197,6 +200,7 @@ function startGuest(mode, opts) {
   G.mode = mode;
   G.admin.god = false; G.admin.infAmmo = false;
   G.ff = mode === 'ffa' || (mode === 'sandbox' && !!opts.ff);
+  G.advanced = !!opts?.advanced;
   G.running = true; G.paused = false;
   makeAvatars();
   G.game = new GuestGame(mode, opts);
@@ -348,6 +352,7 @@ function frame() {
   updateFallingProps(live || !G.running ? dt : 0);
   updateWreck(live || !G.running ? dt : 0);
   updateIslands(live || !G.running ? dt : 0);
+  updateMapDamage(live ? dt : 0);
   if (G.running && G.me) G.me.updateCamera(camera);
   else if (G.running) { const s = G.ships[0]; if (s) { camera.position.set(s.x + 30, 15, s.z + 30); camera.lookAt(s.x, 2, s.z); } }
   G.shake = Math.max(0, (G.shake || 0) - dt * 2.5);

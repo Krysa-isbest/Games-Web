@@ -8,7 +8,7 @@ import { groundHeight } from './islands.js';
 import { FX, voxelMaterial, VOXEL } from './fx.js';
 import { sfx } from './sfx.js';
 import { CANNONS, buildMount, cannonOf, poseMount } from './cannons.js';
-import { breakOff, planBreak, tickBreak, brokenRemove, flotsam, eachNb } from './wreck.js';
+import { breakOff, planBreak, tickBreak, brokenRemove, flotsam, eachNb, checkSnap } from './wreck.js';
 
 export const VS = VOXEL;           // 0.2 m
 const C = 1 / VS;                  // cells per metre
@@ -196,6 +196,7 @@ const vS = new THREE.Vector3(), gibCol = new THREE.Color();
 let CUT = null;
 // a piece of a ship breaks off when it can't reach the main body within this many blocks (wreck.js)
 const LOOSE_MAX = 1500;
+const LOOSE_MAX_ADV = 4000;          // Advanced games: bigger cut-out pieces come away too (Part 9a)
 const cTmp = new THREE.Color();
 const NB6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 // deck gear knocked off a ship, tumbling into the sea (all ships share the list; main.js calls updateFallingProps)
@@ -264,6 +265,7 @@ export class Ship {
   halfAt(yN, zN) { return hullHalf(yN, zN, this.hw, this.shape); }
   insideHull(lp) {
     if (lp.y < 0 || lp.y > this.deckTop || Math.abs(lp.z) > this.hl) return false;
+    if (this.snapped && (lp.z - this.snapped.z) * this.snapped.side > 0) return false;     // that half is gone (Part 9a)
     return Math.abs(lp.x) < this.halfAt(lp.y / this.deckTop, lp.z / this.hl);
   }
   compOfK(k) { return k <= this.bulks[0] ? 0 : k <= this.bulks[1] ? 1 : 2; }
@@ -1377,13 +1379,14 @@ export class Ship {
     const cut = this.cut;
     this.cut = [];
     if (this.brk || this.sinking || this.sunk || !cut.length) return;
+    if (G.advanced) this.snapDue = true;          // look at the cross-sections again soon (wreck.js checkSnap)
     const cells = this.cells, loose = this.loose, attached = new Set(), taken = new Set(), islands = [];
     for (const r of cut) eachNb(this, r, m => {
       if (!cells[m] || attached.has(m) || taken.has(m)) return;
       const comp = [m], inComp = new Set(comp);
       let anchored = loose.has(m);
       for (let h = 0; h < comp.length && !anchored; h++) {
-        if (comp.length > LOOSE_MAX) { anchored = true; break; }
+        if (comp.length > (G.advanced ? LOOSE_MAX_ADV : LOOSE_MAX)) { anchored = true; break; }
         eachNb(this, comp[h], x => {
           if (anchored || !cells[x] || inComp.has(x)) return;
           if (attached.has(x) || loose.has(x)) { anchored = true; return; }
@@ -1407,12 +1410,13 @@ export class Ship {
     for (const n of list) this.removeCell(n, false, 3);
     const [i, j, k] = this.ijk(list[0]);
     v1.set(this.xOf(i), this.yOf(j), this.zOf(k)); this.toWorld(v1);
-    breakOff(this, list, FX.blastNear(v1.x, v1.y, v1.z));
+    const big = this.lost?.[list[0]] ? { side: this.snapped.side } : null;      // the half that snapped off
+    breakOff(this, list, big ? null : FX.blastNear(v1.x, v1.y, v1.z), big);
   }
   // patch = it was fixed in a hurry (planks, the hammer, the crew): it shows as a plank patch until the dock
   restoreCell(n, patch = true) {
     const t = this.orig[n];
-    if (!t || this.cells[n] || this.brk?.done) return false;       // a ship snapped in two can't be patched
+    if (!t || this.cells[n] || this.brk?.done || this.lost?.[n]) return false;       // a ship snapped in two can't be patched
     const [i, j, k] = this.ijk(n);
     this.cells[n] = t; this.hp[n] = this.hpOf(t);
     if (isHost()) G.voxOut.push(this.id, n, patch ? 1 : 2);
@@ -1502,7 +1506,7 @@ export class Ship {
     for (let k = ck - rc; k <= ck + rc; k++) for (let j = cj - rc; j <= cj + rc; j++) for (let i = ci - rc; i <= ci + rc; i++) {
       if (i < 0 || j < 0 || k < 0 || i >= this.nx || j >= this.ny || k >= this.nz) continue;
       const n = this.idx(i, j, k);
-      if (!this.orig[n] || this.cells[n] || this.eng[n] === 2) continue;      // the engine core: only the wrench
+      if (!this.orig[n] || this.cells[n] || this.eng[n] === 2 || this.lost?.[n]) continue;      // the engine core: only the wrench
       const d = Math.hypot(this.xOf(i) - lp.x, this.yOf(j) - lp.y, this.zOf(k) - lp.z);
       if (d <= radius) list.push([d, n]);
     }
@@ -1514,12 +1518,13 @@ export class Ship {
     for (let k = ck - rc; k <= ck + rc; k++) for (let j = cj - rc; j <= cj + rc; j++) for (let i = ci - rc; i <= ci + rc; i++) {
       if (i < 0 || j < 0 || k < 0 || i >= this.nx || j >= this.ny || k >= this.nz) continue;
       const n = this.idx(i, j, k);
-      if (this.orig[n] && !this.cells[n] && this.eng[n] !== 2 && Math.hypot(this.xOf(i) - lp.x, this.yOf(j) - lp.y, this.zOf(k) - lp.z) <= radius) return true;
+      if (this.orig[n] && !this.cells[n] && this.eng[n] !== 2 && !this.lost?.[n] && Math.hypot(this.xOf(i) - lp.x, this.yOf(j) - lp.y, this.zOf(k) - lp.z) <= radius) return true;
     }
     return false;
   }
   // a full repair (the dock, admin): fresh paint too, no patches or soot left
   repairAll() {
+    this.unsnap();
     for (let n = 0; n < this.orig.length; n++) this.restoreCell(n, false);
     this.fires.length = 0;
     this.clearScars();
@@ -1531,6 +1536,12 @@ export class Ship {
     for (const n of [...this.holes]) { const j = ((n / this.nx) | 0) % this.ny; if (j < this.H) this.restoreCell(n); }
     for (let n = 0; n < this.orig.length; n++) if (this.orig[n] && !this.cells[n] && this.eng[n] !== 2 && Math.random() < f) this.restoreCell(n);
     this.repairEngine(f * 100);
+  }
+  // a full refit builds the lost half back (the dock, admin); guests are told by the 'scrub' fx
+  unsnap() {
+    if (!this.snapped) return;
+    this.snapped = null; this.lost = null; this.snapDue = false;
+    for (const c of this.cannons) if (c.lost) { c.lost = false; c.group.visible = true; }
   }
   pumpAll() { if (this.brk?.done) return; for (const c of this.comps) c.vol = 0; this.sinking = false; this.sinkT = 0; this.brk = null; }
 
@@ -1694,7 +1705,7 @@ export class Ship {
       this.dirToWorld(v3);
       flow(this.comps[this.compOfK(k)], v1.x, v1.y, v1.z, skip, v3);
     }
-    for (const o of this.openings) { v1.copy(o.lp).applyMatrix4(m); flow(this.comps[o.comp], v1.x, v1.y, v1.z, o.size, null); }
+    for (const o of this.openings) { if (this.snapped && (o.lp.z - this.snapped.z) * this.snapped.side > 0) continue; v1.copy(o.lp).applyMatrix4(m); flow(this.comps[o.comp], v1.x, v1.y, v1.z, o.size, null); }
     this.leakRate = leaks;
     if (this.pump) {
       const rate = PUMP_RATES[this.pump] * dt, tot = this.comps.reduce((s, c) => s + c.vol, 0);
@@ -1753,6 +1764,7 @@ export class Ship {
     if (isGuest()) return this.netUpdate(dt);
     const def = this.def;
     if (this.cut.length) this.detach();
+    if (this.snapDue) { this.snapT = (this.snapT || 0) - dt; if (this.snapT <= 0) { this.snapT = 0.4; this.snapDue = false; checkSnap(this); } }
     if (this.sinking) {
       this.sinkT += dt;
       for (const c of this.comps) c.vol = Math.min(c.cap, c.vol + c.cap * 0.1 * dt);
