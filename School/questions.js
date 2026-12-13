@@ -296,6 +296,123 @@
         { t: 'num', gen: () => gatesQ() },
         { t: 'num', gen: () => gatesQ() }
       ]
+    },
+    {
+      id: 'matika-mocniny',
+      subject: 'Matematika',
+      title: 'Mocniny a odmocniny',
+      note: 'Číselné exponenty jsou nahoře (a⁵, 2⁻³). Když je exponent písmeno nebo zlomek, je zapsaný a^(r+s) nebo a^(2/3). Když se ptám na exponent, napiš jen číslo (může být i záporné). Minus můžeš psát obyčejnou pomlčkou.',
+      questions: [
+        /* ---------- Pravidla ---------- */
+        { t: 'mc', q: 'aʳ · aˢ = ?', a: ['a^(r+s)', 'a^(r·s)', 'a^(r−s)', '2a^(r+s)'], e: 'Stejný základ, násobení: základ opíšu, exponenty sečtu.' },
+        { t: 'mc', q: 'aʳ : aˢ = ?', a: ['a^(r−s)', 'a^(r+s)', 'a^(r:s)', '1^(r−s)'], e: 'Dělení: základ opíšu, exponenty odečtu.' },
+        { t: 'mc', q: '(aʳ)ˢ = ?', a: ['a^(r·s)', 'a^(r+s)', 'a^(rˢ)', 'aʳ · aˢ'], e: 'Mocnina mocniny: exponenty vynásobím. Např. (2²)³ = 2²·2²·2² = 2⁶.' },
+        { t: 'mc', q: '(a · b)ⁿ = ?', a: ['aⁿ · bⁿ', 'a · bⁿ', 'aⁿ + bⁿ', '(a + b)ⁿ'], e: 'Umocním každého činitele: (2·3)² = 2²·3².' },
+        { t: 'mc', q: '(a / b)ⁿ = ?', a: ['aⁿ / bⁿ', 'aⁿ / b', 'a / bⁿ', '(a − b)ⁿ'], e: 'Umocním čitatele i jmenovatele: (2/3)² = 2²/3².' },
+        { t: 'mc', q: 'aⁿ : bⁿ = ?', a: ['(a / b)ⁿ', '(a − b)ⁿ', '(a / b)²ⁿ', 'aⁿ⁻ⁿ'], e: 'Stejný exponent: pⁿ : qⁿ = (p/q)ⁿ, např. 8⁴/4⁴ = (8/4)⁴ = 2⁴.' },
+        { t: 'mc', q: 'a⁰ = ? (a ≠ 0)', a: ['1', '0', 'a', 'nelze'], e: 'Každé nenulové číslo na nultou je 1. Např. 2³/2³ = 2⁰ = 1.' },
+        { t: 'mc', q: 'a⁻ⁿ = ?', a: ['1 / aⁿ', '−aⁿ', '−a / n', 'aⁿ / −1'], e: 'Záporný exponent = převrácená hodnota: 3⁻² = 1/3².' },
+        { t: 'mc', q: '0⁰ = ?', a: ['Nelze (není definováno)', '1', '0', '∞'], e: '0⁰ nemá smysl.' },
+        { t: 'mc', q: '1ⁿ = ?', a: ['1', 'n', '0', 'nelze'], e: 'Jednička na cokoli je 1.' },
+        { t: 'mc', q: '0ⁿ = ? (n ≥ 1)', a: ['0', '1', 'n', 'nelze'], e: 'Nula na kladný exponent je 0 (např. 0¹²¹² = 0).' },
+        { t: 'mc', q: 'Záporný základ a sudý exponent dají výsledek:', a: ['Kladný', 'Záporný', 'Nulu', 'Podle velikosti základu'], e: 'Kladný základ → vždy kladné; záporný + sudý → kladné; záporný + lichý → záporné.' },
+        { t: 'mc', q: 'Záporný základ a lichý exponent dají výsledek:', a: ['Záporný', 'Kladný', 'Nulu', 'Podle velikosti základu'], e: 'Záporný + lichý → záporné, např. (−2)⁵ = −32.' },
+        { t: 'mc', q: '−2⁴ = ?', a: ['−16', '16', '−8', '8'], e: 'Mocnina patří jen ke 2, minus je před ní: −(2⁴) = −16. Ale (−2)⁴ = 16.' },
+        { t: 'mc', q: '(−a)³ = ?', a: ['−a³', 'a³', '−3a', '3a'], e: 'Lichý exponent: minus zůstane.' },
+        { t: 'mc', q: '(−b)⁶ = ?', a: ['b⁶', '−b⁶', '−6b', '6b'], e: 'Sudý exponent: minus zmizí.' },
+        { t: 'mc', q: '(−d)²ⁿ = ?', a: ['d²ⁿ', '−d²ⁿ', '−2nd', 'dⁿ'], e: '2n je vždy sudé → minus zmizí.' },
+        { t: 'num', gen: () => signQ() },
+        { t: 'num', gen: () => signQ() },
+        { t: 'num', gen: () => signQ() },
+        /* ---------- Počítání s mocninami ---------- */
+        { t: 'num', gen: () => expMulQ() },
+        { t: 'num', gen: () => expDivQ() },
+        { t: 'num', gen: () => expPowQ() },
+        { t: 'num', gen: () => expMixQ() },
+        { t: 'num', gen: () => expMixQ() },
+        { t: 'num', gen: () => negQ() },
+        { t: 'mc', gen: () => monoQ() },
+        { t: 'mc', gen: () => monoQ() },
+        { t: 'mc', q: '−99a⁵ / 11a² = ?', a: ['−9a³', '9a³', '−9a⁷', '−88a³'], e: '−99 : 11 = −9, a⁵⁻² = a³. Pozor na znaménko!' },
+        { t: 'mc', q: '−16a²y / (−8ay) = ?', a: ['2a', '−2a', '2ay', '8a'], e: '−16 : (−8) = 2, a²⁻¹ = a, y se zkrátí.' },
+        { t: 'mc', q: '125y³ : (−25y) = ?', a: ['−5y²', '5y²', '−5y³', '−100y²'], e: '125 : (−25) = −5, y³⁻¹ = y².' },
+        { t: 'mc', q: '21h³ : 7s³ = ?', a: ['3h³ / s³', '3', '3(h/s)', '14h³ / s³'], e: 'Jiný základ (h a s) se nezkrátí: 3h³/s³ = 3·(h/s)³.' },
+        { t: 'mc', q: '(3³)² = ?', a: ['3⁶', '3⁵', '6', '9⁶'], e: 'Exponenty se násobí: 3·2 = 6 → 3⁶ (= 729, ne 6).' },
+        { t: 'mc', q: '[(−4)²]⁶ = ?', a: ['4¹²', '−4¹²', '4⁸', '(−4)⁸'], e: '(−4)¹², sudý exponent → 4¹².' },
+        { t: 'mc', q: '[(−π)³]⁴ = ?', a: ['π¹²', '−π¹²', 'π⁷', '−π⁷'], e: '(−π)¹², sudý exponent → π¹².' },
+        { t: 'txt', q: '(−3)¹⁰ : (−3)⁷ = ? (napiš číslo)', a: ['-27', '−27'], e: '(−3)³ = −27.' },
+        { t: 'mc', q: '(3x / 4)² = ?', a: ['9x² / 16', '3x² / 4', '9x / 16', '6x² / 8'], e: 'Umocním všechno: 3² = 9, x², 4² = 16.' },
+        { t: 'mc', q: '(−y / 0,5x)³ = ?', a: ['−8y³ / x³', '8y³ / x³', '−y³ / 0,5x³', '−0,125y³ / x³'], e: '(−y)³ = −y³, (0,5x)³ = 0,125x³; −y³ / 0,125x³ = −8y³/x³.' },
+        { t: 'mc', q: '32x⁷ / (2x²)² = ?', a: ['8x³', '16x³', '8x⁵', '16x⁵'], e: '(2x²)² = 4x⁴; 32 : 4 = 8, x⁷⁻⁴ = x³.' },
+        { t: 'mc', q: '(3p³ · 2p²) : p⁴ = ?', a: ['6p', '6p⁵', '5p', '6p⁹'], e: '3p³·2p² = 6p⁵; 6p⁵ : p⁴ = 6p.' },
+        { t: 'mc', q: '(x / 2)² + x² / 2 = ?', a: ['3x² / 4', 'x² / 4', '2x² / 4', 'x⁴ / 4'], e: 'x²/4 + 2x²/4 = 3x²/4.' },
+        { t: 'mc', q: '2a² · a³ − 3a³ · a² = ?', a: ['−a⁵', 'a⁵', '−a⁶', '−6a⁵'], e: '2a⁵ − 3a⁵ = −a⁵.' },
+        { t: 'mc', q: '3 · (a² · b³)³ = ?', a: ['3a⁶b⁹', '27a⁶b⁹', '3a⁵b⁶', '9a⁶b⁹'], e: 'Trojka není v závorce, tak se neumocňuje.' },
+        { t: 'mc', q: '(a² · b³)³ · a⁴ / (a³ · b²)³ = ?', a: ['a · b³', 'a² · b³', 'a · b⁶', 'a¹⁰ · b³'], e: 'a⁶b⁹·a⁴ / a⁹b⁶ = a⁶⁺⁴⁻⁹ · b⁹⁻⁶ = a·b³.' },
+        { t: 'mc', q: '[(−a) · b]³ · (−a⁴ · b³)⁵ = ?', a: ['a²³ · b¹⁸', '−a²³ · b¹⁸', 'a²³ · b¹⁵', '−a¹² · b¹⁸'], e: '(−a³b³)·(−a²⁰b¹⁵) = a²³b¹⁸ (mínus krát mínus je plus).' },
+        { t: 'mc', q: 'x⁴ · (−x)⁷ / [(−x)³ · x²] = ?', a: ['x⁶', '−x⁶', 'x⁸', '−x⁸'], e: 'x²·(−x)⁴ = x²·x⁴ = x⁶.' },
+        { t: 'mc', q: '2(a²b)³ / b² · (b / a)² = ?', a: ['2a⁴b³', '2a⁸b', '2a⁴b⁵', '8a⁴b³'], e: '2a⁶b³/b² · b²/a² = 2a⁴b³.' },
+        { t: 'mc', q: '[a²b⁷ / (b²(−a)⁴) · (−a)³ / b³]² = ?', a: ['a²b⁴', '−a²b⁴', 'a⁴b²', 'ab²'], e: 'Uvnitř: b⁵/a² · (−a³)/b³ = −ab²; na druhou → a²b⁴.' },
+        { t: 'mc', q: '(−2 / 3²)³ = ?', a: ['−2³ / 3⁶', '2³ / 3⁶', '−2³ / 3⁵', '−6 / 3⁶'], e: 'Lichý exponent: minus zůstane. (3²)³ = 3⁶.' },
+        { t: 'txt', q: '24 · 25 · 12 / (15 · 16) = ? (rozlož na prvočísla)', a: ['30'], e: '2⁵·3²·5² / (2⁴·3·5) = 2·3·5 = 30.' },
+        { t: 'mc', q: '44h⁸ / [(−h)⁵ · 8h²] = ?', a: ['−11h / 2', '11h / 2', '−11h² / 2', '−5,5h⁸'], e: '(−h)⁵·8h² = −8h⁷; 44h⁸ / (−8h⁷) = −11h/2.' },
+        /* ---------- Záporný exponent ---------- */
+        { t: 'mc', q: '(2⁷)⁻³ = ?', a: ['1 / 2²¹', '2²¹', '1 / 2⁴', '−2²¹'], e: '2⁻²¹ = 1/2²¹.' },
+        { t: 'mc', q: '4⁸ / 4⁻¹² = ?', a: ['4²⁰', '4⁻⁴', '4⁴', '1 / 4²⁰'], e: '8 − (−12) = 20.' },
+        { t: 'mc', q: '(−2x)⁻⁴ = ?', a: ['1 / (16x⁴)', '−1 / (16x⁴)', '16x⁴', '−8x⁴'], e: '(−2x)⁴ = 16x⁴ (sudý exponent), záporný exponent → převrácená hodnota.' },
+        { t: 'mc', q: '2⁻⁶ / 2⁵ = ?', a: ['1 / 2¹¹', '2⁻¹', '1 / 2', '2¹¹'], e: '−6 − 5 = −11.' },
+        { t: 'mc', q: 'a⁻³ · a⁶ / (a⁻⁴ · a⁵) = ?', a: ['a²', 'a⁴', 'a', 'a¹⁸'], e: '(−3 + 6) − (−4 + 5) = 3 − 1 = 2.' },
+        { t: 'mc', q: '5⁻¹ · 5⁻² / (5⁻³ · 5⁴) = ?', a: ['1 / 5⁴', '5⁴', '1 / 5²', '5⁻²'], e: '−3 − 1 = −4 → 1/5⁴.' },
+        { t: 'txt', q: '3⁻³ · 9⁰ · (1/3)³ / [(1/3)² · 3⁻⁵] = ? (napiš číslo)', a: ['3'], e: '(1/3)ⁿ = 3⁻ⁿ: 3⁻⁶ / 3⁻⁷ = 3¹ = 3.' },
+        { t: 'mc', q: '(7² · 2²)² · 2⁻² / [7³ · (−2²)²] = ?', a: ['7 / 4', '7 / 2', '4 / 7', '7 · 4'], e: '7⁴·2⁴·2⁻² / (7³·2⁴) = 7·2⁻² = 7/4.' },
+        { t: 'mc', q: '(a² / b³)⁻² · (a⁻²b)³ / (ab)⁻² = ?', a: ['b¹¹ / a⁸', 'a⁸ / b¹¹', 'b¹¹ / a¹⁰', 'b⁶ / a⁴'], e: 'a⁻⁴b⁶ · a⁻⁶b³ · a²b² = a⁻⁸b¹¹.' },
+        { t: 'mc', q: '(a²b)⁻² · (a⁻³)⁻² · b⁴ · b⁻³ = ?', a: ['a² / b', 'a²b', 'b / a²', 'a¹⁰ / b'], e: 'a⁻⁴b⁻² · a⁶ · b = a²b⁻¹ = a²/b.' },
+        /* ---------- Odmocniny ---------- */
+        { t: 'mc', q: 'Co je ⁿ√a?', a: ['Číslo, které umocněné na n dá a', 'a vydělené n', 'a umocněné na n', 'n umocněné na a'], e: '(ⁿ√a)ⁿ = a; √a je druhá odmocnina (²√a).' },
+        { t: 'mc', q: 'ⁿ√(a · b) = ?', a: ['ⁿ√a · ⁿ√b', 'ⁿ√a + ⁿ√b', 'a · ⁿ√b', 'ⁿ√a · b'], e: 'Odmocnina součinu = součin odmocnin.' },
+        { t: 'mc', q: 'ⁿ√(aⁿ · b) = ?', a: ['a · ⁿ√b', 'aⁿ · ⁿ√b', 'a · b', 'ⁿ√a · b'], e: 'ⁿ√aⁿ = a, ten vytknu před odmocninu (částečné odmocnění).' },
+        { t: 'mc', q: 'ⁿ√(a / b) = ?', a: ['ⁿ√a / ⁿ√b', 'ⁿ√a / b', 'a / ⁿ√b', 'ⁿ√(a − b)'], e: 'Odmocnina podílu = podíl odmocnin: √(4/25) = 2/5.' },
+        { t: 'txt', q: '√1024 = ?', a: ['32'], e: '1024 = 2¹⁰ = (2⁵)² → 2⁵ = 32.' },
+        { t: 'mc', q: '√12 = ?', a: ['2√3', '3√2', '4√3', '6√2'], e: '12 = 2²·3 → 2√3.' },
+        { t: 'mc', q: '√300 = ?', a: ['10√3', '3√10', '100√3', '30√10'], e: '300 = 10²·3 → 10√3.' },
+        { t: 'mc', q: '∛432 = ?', a: ['6∛2', '2∛6', '12∛3', '6∛12'], e: '432 = 3³·2³·2 → 3·2·∛2 = 6∛2.' },
+        { t: 'mc', q: '∜48 = ?', a: ['2∜3', '4∜3', '2∜12', '3∜2'], e: '48 = 2⁴·3 → 2∜3.' },
+        { t: 'mc', q: '∜64 = ?', a: ['2√2', '4', '2∜2', '8'], e: '64 = 2⁶ = 2⁴·2² → 2·∜4 = 2√2.' },
+        { t: 'mc', gen: () => sqrtPartQ() },
+        { t: 'mc', gen: () => sqrtPartQ() },
+        { t: 'mc', gen: () => cbrtPartQ() },
+        { t: 'num', gen: () => rootProdQ() },
+        { t: 'num', gen: () => rootProdQ() },
+        { t: 'txt', q: '√15 · √25 · √135 = ?', a: ['225'], e: '√(15·25·135) = √50 625 = √225² = 225 (rozklad: 3⁴·5⁴ = (3·3·5·5)²).' },
+        { t: 'mc', q: '2∛16 − ∛54 + 4∛4 · ∛4 = ?', a: ['9∛2', '4∛2', '7∛2', '5∛2'], e: '2∛16 = 4∛2, ∛54 = 3∛2, 4∛4·∛4 = 4∛16 = 8∛2 → 4 − 3 + 8 = 9.' },
+        { t: 'mc', q: '√(14/9) · √(8/7) = ?', a: ['4 / 3', '2 / 3', '16 / 9', '4 / 9'], e: '√(14·8 / 9·7) = √(16/9) = 4/3.' },
+        { t: 'mc', q: '∛4 / ∛32 = ?', a: ['1 / 2', '−1 / 2', '1 / 8', '2'], e: '∛(4/32) = ∛(1/8) = 1/2.' },
+        /* ---------- Usměrňování zlomků ---------- */
+        { t: 'mc', q: 'Co znamená usměrnit zlomek?', a: ['Odstranit odmocninu ze jmenovatele', 'Odstranit odmocninu z čitatele', 'Zkrátit zlomek', 'Převést zlomek na desetinné číslo'], e: 'Zlomek rozšířím tak, aby ve jmenovateli nezůstala odmocnina.' },
+        { t: 'mc', q: '(a − b) · (a + b) = ?', a: ['a² − b²', 'a² + b²', '(a − b)²', 'a² − 2ab + b²'], e: 'Rozdíl čtverců; právě kvůli němu se rozšiřuje „opačným znaménkem“.' },
+        { t: 'mc', q: 'Čím rozšíříš zlomek 1 / (√2 + 1), abys ho usměrnil?', a: ['(√2 − 1) / (√2 − 1)', '(√2 + 1) / (√2 + 1)', '√2 / √2', '2 / 2'], e: '(√2 + 1)(√2 − 1) = 2 − 1 = 1.' },
+        { t: 'mc', gen: () => ratQ() },
+        { t: 'mc', gen: () => ratQ() },
+        { t: 'mc', q: '1 / ∛2 = ?', a: ['∛4 / 2', '∛2 / 2', '∛2 / 4', '√2 / 2'], e: 'Rozšířím ∛2²: ∛4 / ∛2³ = ∛4/2.' },
+        { t: 'mc', q: '1 / ∛3 = ?', a: ['∛9 / 3', '∛3 / 3', '∛9 / 9', '√3 / 3'], e: 'Rozšířím ∛3²: ∛9/3.' },
+        { t: 'mc', q: '1 / ∛16 = ?', a: ['∛4 / 4', '∛16 / 16', '∛4 / 16', '∛2 / 4'], e: '∛16 = 2∛2; 1/(2∛2) · ∛4/∛4 = ∛4 / (2·2) = ∛4/4.' },
+        { t: 'mc', gen: () => conjQ() },
+        { t: 'mc', gen: () => conjQ() },
+        { t: 'mc', q: '√3 / (1 − √5) = ?', a: ['−(√3 + √15) / 4', '(√3 + √15) / 4', '(√3 − √15) / 4', '−(√3 + √15) / 6'], e: 'Rozšířím (1 + √5): jmenovatel 1 − 5 = −4, čitatel √3 + √15.' },
+        { t: 'mc', q: '√2 / (√2 + √3) = ?', a: ['√6 − 2', '2 − √6', '√6 + 2', '(2 − √6) / 5'], e: 'Rozšířím (√2 − √3): (2 − √6) / (2 − 3) = √6 − 2.' },
+        { t: 'mc', q: '(1 + √3) / (1 − √3) = ?', a: ['−2 − √3', '2 + √3', '−2 + √3', '(4 + 2√3) / 2'], e: 'Rozšířím (1 + √3): (4 + 2√3) / (1 − 3) = −2 − √3.' },
+        { t: 'mc', q: '4√15 / (−√5 − √3) = ?', a: ['6√5 − 10√3', '10√3 − 6√5', '6√5 + 10√3', '−4'], e: '= −4√15(√5 − √3) / 2 = −2(5√3 − 3√5) = 6√5 − 10√3.' },
+        { t: 'txt', q: '√2(√3 − √2) − √3(√2 − √3) = ? (napiš číslo)', a: ['1'], e: '√6 − 2 − √6 + 3 = 1.' },
+        { t: 'mc', q: '(√2 − √3 + √6) · (√2 + √3 − √6) = ?', a: ['6√2 − 7', '2', '−7', '7 − 6√2'], e: 'Je to (√2 − X)(√2 + X) pro X = √3 − √6: 2 − (√3 − √6)² = 2 − (9 − 6√2) = 6√2 − 7.' },
+        /* ---------- Racionální exponent ---------- */
+        { t: 'mc', q: 'ⁿ√a = ?', a: ['a^(1/n)', 'aⁿ', 'a^(−n)', 'a / n'], e: 'Odmocnina = mocnina se zlomkem: √a = a^(1/2).' },
+        { t: 'mc', q: 'ⁿ√(aᵐ) = ?', a: ['a^(m/n)', 'a^(n/m)', 'a^(m·n)', 'a^(m−n)'], e: 'Exponent pod odmocninou jde do čitatele, odmocnitel do jmenovatele.' },
+        { t: 'mc', gen: () => ratExpQ() },
+        { t: 'mc', gen: () => ratExpQ() },
+        { t: 'mc', gen: () => ratSumQ() },
+        { t: 'mc', q: 'a · √a · ∛a² : ⁶√a = ?', a: ['a²', 'a^(13/6)', 'a^(7/6)', 'a³'], e: 'a^(1 + 1/2 + 2/3 − 1/6) = a^(6/6 + 3/6 + 4/6 − 1/6) = a^(12/6) = a².' },
+        { t: 'mc', q: '√(a · √(∛a² · √a)) = ?', a: ['a^(19/24)', 'a^(19/12)', 'a^(7/12)', 'a^(7/24)'], e: '∛a²·√a = a^(7/6); √ → a^(7/12); a·a^(7/12) = a^(19/12); √ → a^(19/24).' }
+      ]
     }
   ];
 
@@ -394,6 +511,109 @@
   function wordQ() {
     const [txt, fn] = WORDS[r(0, WORDS.length - 1)], S = wordSet(fn);
     return { q: `Tři vypínače C, B, A. Lampa svítí, když je zapnutý ${txt}. Jaká je funkce?`, a: uniq(`Σ(${S.join(', ')})`, shuf(WORDS).map(([, g]) => `Σ(${wordSet(g).join(', ')})`)), e: `Vypiš řádky s daným počtem jedniček: Σ(${S.join(', ')}).` };
+  }
+
+  /* ---------- Matematika: mocniny a odmocniny ---------- */
+  const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  const sup = n => String(n).replace(/-/g, '⁻').replace(/\d/g, d => SUP[d]);
+  const mn = n => String(n).replace('-', '−'); // a real minus sign in text
+  const pm = n => n < 0 ? `(${mn(n)})` : String(n); // negative numbers in brackets inside a calculation
+  const big = (lo, hi) => { for (;;) { const v = r(lo, hi); if (Math.abs(v) > 1) return v; } };
+  const gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
+  const frac = (p, q) => { if (q < 0) { p = -p; q = -q; } const d = gcd(p, q) || 1; p /= d; q /= d; return q === 1 ? mn(p) : `${mn(p)}/${q}`; };
+  const ROOT = n => n === 2 ? '√' : n === 3 ? '∛' : n === 4 ? '∜' : sup(n) + '√';
+  const mvar = () => ['a', 'b', 'x', 'y', 'm', 'p'][r(0, 5)];
+  const nz = (lo, hi) => { for (;;) { const v = r(lo, hi); if (v) return v; } };
+  const vpow = (v, e) => e === 0 ? '1' : e === 1 ? v : v + sup(e);
+  // a^(p/q) written out: whole exponents go up top, fractions as a^(p/q)
+  const fexp = (v, p, q) => { const d = gcd(p, q) || 1; return q / d === 1 ? vpow(v, p / d) : `${v}^(${frac(p, q)})`; };
+  // a monomial like −3m⁴ (coefficient 1 and −1 are not written)
+  const mono = (c, v, e) => e === 0 ? mn(c) : (c === 1 ? '' : c === -1 ? '−' : mn(c)) + vpow(v, e);
+
+  function expMulQ() {
+    const v = mvar(), m = r(2, 12), n = r(2, 12);
+    return { q: `${v}${sup(m)} · ${v}${sup(n)} = ${v}^? Napiš exponent.`, a: m + n, unit: '', e: `Exponenty sečtu: ${m} + ${n} = ${m + n}.` };
+  }
+  function expDivQ() {
+    const v = mvar(), m = r(2, 14), n = r(1, 12);
+    return { q: `${v}${sup(m)} : ${v}${sup(n)} = ${v}^? Napiš exponent.`, a: m - n, unit: '', e: `Základ opíšu, exponenty odečtu: ${m} − ${n} = ${mn(m - n)}.` };
+  }
+  function expPowQ() {
+    const v = mvar(), m = big(-5, 7), n = big(-4, 5);
+    return { q: `(${v}${sup(m)})${sup(n)} = ${v}^? Napiš exponent.`, a: m * n, unit: '', e: `Exponenty vynásobím: ${mn(m)} · ${pm(n)} = ${mn(m * n)}.` };
+  }
+  function expMixQ() {
+    const v = mvar(), [p, q, s, t] = [nz(-6, 9), nz(-6, 9), nz(-6, 9), nz(-6, 9)], e = p + q - s - t;
+    return { q: `(${v}${sup(p)} · ${v}${sup(q)}) / (${v}${sup(s)} · ${v}${sup(t)}) = ${v}^? Napiš exponent.`, a: e, unit: '', e: `Nahoře ${mn(p)} + ${pm(q)} = ${mn(p + q)}, dole ${mn(s)} + ${pm(t)} = ${mn(s + t)}; ${mn(p + q)} − ${pm(s + t)} = ${mn(e)}.` };
+  }
+  function negQ() {
+    for (;;) {
+      const b = [2, 3, 4, 5, 10][r(0, 4)], n = r(1, 4), v = Math.pow(b, n);
+      if (v > 1000) continue;
+      return { q: `${b}${sup(-n)} = 1 / ?`, a: v, unit: '', e: `${b}${sup(-n)} = 1 / ${b}${sup(n)} = 1 / ${v}.` };
+    }
+  }
+  function signQ() {
+    const k = r(2, 3), n = r(2, 5), f = r(0, 4);
+    if (f === 3) { const big = r(1000, 2100); return { q: `(−1)${sup(big)} = ?`, a: big % 2 ? -1 : 1, unit: '', e: big % 2 ? 'Lichý exponent → −1.' : 'Sudý exponent → 1.' }; }
+    if (f === 4) { const big = r(1000, 2100); return { q: `−1${sup(big)} = ?`, a: -1, unit: '', e: 'Mocnina patří jen k jedničce: −(1ⁿ) = −1.' }; }
+    const pw = Math.pow(-k, n), plain = Math.pow(k, n);
+    if (f === 0) return { q: `(−${k})${sup(n)} = ?`, a: pw, unit: '', e: `${n % 2 ? 'Lichý' : 'Sudý'} exponent → ${mn(pw)}.` };
+    if (f === 1) return { q: `−${k}${sup(n)} = ?`, a: -plain, unit: '', e: `Mocnina patří jen k ${k}: −(${k}${sup(n)}) = ${mn(-plain)}.` };
+    return { q: `−(−${k})${sup(n)} = ?`, a: -pw, unit: '', e: `(−${k})${sup(n)} = ${mn(pw)}, a minus před závorkou → ${mn(-pw)}.` };
+  }
+  // (12m⁷) : (4m⁴) = 3m³
+  function monoQ() {
+    const v = mvar(), c2 = nz(-9, 9), q0 = nz(-6, 6), c1 = c2 * q0, m = r(3, 9), n = r(1, m - 1), d = m - n;
+    if (Math.abs(c2) === 1) return monoQ();
+    const right = mono(q0, v, d);
+    return { q: `(${mono(c1, v, m)}) : (${mono(c2, v, n)}) = ?`, a: uniq(right, [mono(-q0, v, d), mono(q0, v, m + n), mono(q0, v, d + 1), mono(c1 - c2, v, d), mono(-q0, v, m + n)]), e: `Čísla vydělím: ${mn(c1)} : ${pm(c2)} = ${mn(q0)}; exponenty odečtu: ${m} − ${n} = ${d}.` };
+  }
+  // √50 = 5√2
+  function sqrtPartQ() {
+    const s = [2, 3, 5, 6, 7][r(0, 4)], k = r(2, 9), N = k * k * s;
+    return { q: `Částečně odmocni: √${N} = ?`, a: uniq(`${k}√${s}`, [`${s}√${k}`, `${k + 1}√${s}`, `${k}√${k * s}`, `${k - 1}√${s}`, `${k * s}√${k}`]), e: `${N} = ${k}² · ${s} → √${k}² · √${s} = ${k}√${s}.` };
+  }
+  function cbrtPartQ() {
+    const s = [2, 3, 4, 5][r(0, 3)], k = r(2, 5), N = k * k * k * s;
+    return { q: `Částečně odmocni: ∛${N} = ?`, a: uniq(`${k}∛${s}`, [`${s}∛${k}`, `${k + 1}∛${s}`, `${k * k}∛${s}`, `${k}∛${k * s}`]), e: `${N} = ${k}³ · ${s} → ${k}∛${s}.` };
+  }
+  function rootProdQ() {
+    for (;;) {
+      const s = [2, 3, 5, 6, 7][r(0, 4)], u = r(1, 4), w = r(1, 4), a = s * u * u, b = s * w * w;
+      if (a === b) continue;
+      return { q: `√${a} · √${b} = ?`, a: s * u * w, unit: '', e: `√(${a} · ${b}) = √${a * b} = ${s * u * w}.` };
+    }
+  }
+  // k / √n, usměrnění
+  function ratQ() {
+    const n = [2, 3, 5, 6, 7, 10][r(0, 5)], k = r(1, 12), d = gcd(k, n), num = k / d, den = n / d;
+    const root = c => (c === 1 ? '' : c) + `√${n}`;
+    const right = den === 1 ? root(num) : `${root(num)} / ${den}`;
+    return { q: `Usměrni: ${k} / √${n} = ?`, a: uniq(right, [root(k), `${k} / ${n}`, `${root(1)} / ${k * n}`, `${root(k)} / ${n + 1}`, `${k} / ${n + 1}`]), e: `Rozšířím √${n}: ${root(k)} / ${n}${d > 1 ? ` a zkrátím ${d}` : ''} → ${right}.` };
+  }
+  // 1 / (√n ± 1)
+  function conjQ() {
+    const n = [2, 3, 5, 6, 7, 10, 11][r(0, 6)], plus = Math.random() < 0.5, s = plus ? '+' : '−', o = plus ? '−' : '+', d = n - 1;
+    const right = d === 1 ? `√${n} ${o} 1` : `(√${n} ${o} 1) / ${d}`;
+    return { q: `Usměrni: 1 / (√${n} ${s} 1) = ?`, a: uniq(right, [`(√${n} ${s} 1) / ${d}`, `(√${n} ${o} 1) / ${n + 1}`, `√${n} ${s} 1`, `(√${n} ${o} 1) / ${n}`, `√${n} ${o} 1`]), e: `Rozšířím (√${n} ${o} 1): jmenovatel ${n} − 1 = ${d} (rozdíl čtverců).` };
+  }
+  // ⁿ√(aᵐ) = a^(m/n)
+  function ratExpQ() {
+    const v = mvar();
+    for (;;) {
+      const n = r(2, 6), m = r(1, 7);
+      if (m % n === 0) continue;
+      const right = fexp(v, m, n);
+      return { q: `${ROOT(n)}(${vpow(v, m)}) = ?`, a: uniq(right, [fexp(v, n, m), vpow(v, m * n), fexp(v, m, n + 1), fexp(v, m - n, n), fexp(v, 1, m * n)]), e: `Exponent ${m} do čitatele, odmocnitel ${n} do jmenovatele → ${right}.` };
+    }
+  }
+  // a^(p/q) · a^(s/t)
+  function ratSumQ() {
+    const v = mvar(), Q = [2, 3, 4, 6];
+    const q1 = Q[r(0, 3)], q2 = Q[r(0, 3)], p1 = r(1, q1 - 1), p2 = r(1, q2 - 1);
+    const right = fexp(v, p1 * q2 + p2 * q1, q1 * q2);
+    return { q: `${fexp(v, p1, q1)} · ${fexp(v, p2, q2)} = ?`, a: uniq(right, [fexp(v, p1 * p2, q1 * q2), fexp(v, p1 + p2, q1 + q2), fexp(v, p1 * q2 - p2 * q1, q1 * q2), fexp(v, p1 + p2, q1 * q2), fexp(v, p1 * q2 + p2 * q1, q1 + q2)]), e: `Exponenty sečtu: ${frac(p1, q1)} + ${frac(p2, q2)} = ${frac(p1 * q2 + p2 * q1, q1 * q2)}.` };
   }
 
   // elektronegativity podle tabulky (img/elektronegativita.png); v sešitě je Na 0,94, v tabulce 0,93
