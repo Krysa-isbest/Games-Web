@@ -56,6 +56,16 @@ body{background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:10
 .score{font:400 56px var(--serif);margin:4px 0;color:var(--accent)}
 .end .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .empty{color:var(--soft)}
+.set .st{display:block;margin-top:3px;font-size:12.5px;color:var(--faint)}
+.set .st.ok{color:var(--ok);font-weight:600}
+.arch{flex:none;width:34px;height:34px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:15px;padding:0}
+.arch:hover{border-color:var(--soft)}
+.archive{margin-top:22px}
+.archive summary{cursor:pointer;color:var(--soft);font-weight:600;margin-bottom:12px}
+.archive .set{opacity:.8}
+/* the paper and calculator can be dragged by their title bar (paper also resized from its corner) */
+.ch{cursor:move;user-select:none;touch-action:none}
+@media (min-width:900px){ #draw{resize:both;overflow:hidden;min-width:260px;min-height:320px;max-width:calc(100vw - 32px)} }
 .helpbtn{font:600 13px var(--sans);color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer}
 .helpbtn:hover{border-color:var(--soft)}
 dialog{border:0;border-radius:16px;padding:0;max-width:min(920px,calc(100vw - 24px));width:100%;background:var(--paper);color:var(--ink);box-shadow:0 30px 80px -20px rgba(40,25,10,.5)}
@@ -180,14 +190,28 @@ const cz = n => String(+(+n).toFixed(3)).replace('.', ',');
 
 let S = null; // { set, list: [question], i, right, wrong: [question], cur, done }
 
-function home() {
-  S = null;
-  app.innerHTML = SETS.length
-    ? SETS.map((s, i) => `<button class="card set" data-set="${i}"><div><small>${esc(s.subject)}</small><b>${esc(s.title)}</b></div><span>${s.questions.length} otázek</span></button>`).join('')
-    : '<p class="empty">Zatím tu nejsou žádné otázky.</p>';
+// saved on this PC: which tests are archived, and which were finished (best score)
+const ARCH_KEY = 'school_archive', DONE_KEY = 'school_done';
+const loadObj = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
+const saveObj = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+const isArch = s => { const a = loadObj(ARCH_KEY); return s.id in a ? a[s.id] : !!s.archived; };
+function setCard(s, i, arch) {
+  const d = loadObj(DONE_KEY)[s.id];
+  const st = d ? `<span class="st ok">✓ Hotovo · nejlépe ${d.best} / ${d.n}</span>` : '<span class="st">Ještě nehotovo</span>';
+  return `<div class="card set" data-set="${i}" tabindex="0"><div><small>${esc(s.subject)}</small><b>${esc(s.title)}</b>${st}</div><span>${s.questions.length} otázek</span>` +
+    `<button class="arch" data-arch="${esc(s.id)}" title="${arch ? 'Vrátit z archivu' : 'Přesunout do archivu'}">${arch ? '↩' : '📦'}</button></div>`;
 }
-function start(set, list) {
-  S = { set, list: shuffle(list), i: 0, right: 0, wrong: [] };
+function home() {
+  const wasOpen = !!(document.querySelector('.archive') || {}).open;
+  S = null;
+  if (!SETS.length) { app.innerHTML = '<p class="empty">Zatím tu nejsou žádné otázky.</p>'; return; }
+  const act = [], arc = [];
+  SETS.forEach((s, i) => (isArch(s) ? arc : act).push(setCard(s, i, isArch(s))));
+  app.innerHTML = (act.length ? act.join('') : '<p class="empty">Všechny testy jsou v archivu.</p>') +
+    (arc.length ? `<details class="archive"${wasOpen ? ' open' : ''}><summary>📦 Archiv (${arc.length})</summary>${arc.join('')}</details>` : '');
+}
+function start(set, list, full) {
+  S = { set, list: shuffle(list), i: 0, right: 0, wrong: [], full: !!full };
   ask();
 }
 // turn a question into what is shown: generated numbers, shuffled options
@@ -262,6 +286,11 @@ function answer(k) {
 }
 function end() {
   const n = S.list.length, pct = Math.round(S.right / n * 100);
+  if (S.full) { // a whole test finished: mark it done and keep the best score
+    const d = loadObj(DONE_KEY), prev = d[S.set.id];
+    d[S.set.id] = { best: Math.max(S.right, prev ? prev.best : 0), n, at: Date.now() };
+    saveObj(DONE_KEY, d);
+  }
   app.innerHTML = `<div class="card end"><p class="note">${esc(S.set.title)}</p><div class="score">${S.right} / ${n}</div>
     <p>${pct}&nbsp;% · ${pct >= 90 ? 'Výborně! 🎉' : pct >= 70 ? 'Dobře, ještě kousek.' : 'Chce to ještě procvičit.'}</p>
     <div class="btns">${S.wrong.length ? `<button class="btn" id="redo">Zopakovat chybné (${S.wrong.length})</button>` : ''}
@@ -269,14 +298,23 @@ function end() {
 }
 
 app.addEventListener('click', e => {
+  const ar = e.target.closest('[data-arch]');
+  if (ar) { // move a test to / from the archive
+    const s = SETS.find(x => x.id === ar.dataset.arch), a = loadObj(ARCH_KEY);
+    a[s.id] = !isArch(s);
+    saveObj(ARCH_KEY, a);
+    home();
+    return;
+  }
+  const card = e.target.closest('.set');
+  if (card) { const s = SETS[card.dataset.set]; start(s, s.questions, true); return; }
   const t = e.target.closest('button');
   if (!t) return;
-  if (t.dataset.set) { const s = SETS[t.dataset.set]; start(s, s.questions); }
-  else if (t.dataset.k) answer(+t.dataset.k);
+  if (t.dataset.k) answer(+t.dataset.k);
   else if (t.id === 'check') answer();
   else if (t.id === 'next') { S.i++; ask(); }
   else if (t.id === 'redo') start(S.set, S.wrong);
-  else if (t.id === 'again') start(S.set, S.set.questions);
+  else if (t.id === 'again') start(S.set, S.set.questions, true);
   else if (t.id === 'home') home();
   else if (t.id === 'helpBtn') {
     const h = S.set.help;
@@ -483,6 +521,46 @@ function setDraw(on) {
 }
 document.getElementById('drawTab').onclick = () => setDraw(true);
 document.getElementById('drawClose').onclick = () => { commitText(); setDraw(false); };
+/* ---------------- Moving the panels ----------------
+   Drag by the title bar; the paper can also be resized from its corner. Position and size are remembered. */
+function makeMovable(panel, key, resizable) {
+  const handle = panel.querySelector('.ch');
+  const place = p => {
+    Object.assign(panel.style, { left: p.x + 'px', top: p.y + 'px', right: 'auto', bottom: 'auto' });
+    if (p.w) panel.style.width = p.w + 'px';
+    if (p.h) panel.style.height = p.h + 'px';
+  };
+  const save = () => {
+    const r = panel.getBoundingClientRect();
+    if (!r.width) return;
+    try { localStorage.setItem(key, JSON.stringify({ x: r.left, y: r.top, w: resizable ? r.width : 0, h: resizable ? r.height : 0 })); } catch (e) { }
+  };
+  try { const p = JSON.parse(localStorage.getItem(key)); if (p && innerWidth >= 900) place(p); } catch (e) { }
+  let drag = null;
+  handle.addEventListener('pointerdown', e => {
+    if (innerWidth < 900 || e.target.closest('button')) return;
+    const r = panel.getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height };
+    place({ x: r.left, y: r.top, w: resizable ? r.width : 0, h: resizable ? r.height : 0 });
+    handle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  handle.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const x = Math.min(Math.max(e.clientX - drag.dx, 0), innerWidth - drag.w), y = Math.min(Math.max(e.clientY - drag.dy, 0), innerHeight - 40);
+    Object.assign(panel.style, { left: x + 'px', top: y + 'px' });
+  });
+  ['pointerup', 'pointercancel'].forEach(t => handle.addEventListener(t, () => { if (drag) { drag = null; save(); } }));
+  if (resizable) { // resizing from the corner: only save after the user grabbed the panel edge
+    let touched = false;
+    panel.addEventListener('pointerdown', e => { if (e.target === panel) touched = true; });
+    new ResizeObserver(() => { if (touched) save(); }).observe(panel);
+  }
+}
+makeMovable(document.getElementById('draw'), 'school_draw_pos', true);
+makeMovable(document.getElementById('calc'), 'school_calc_pos', false);
+app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('set')) e.target.click(); });
+
 let drawWasOpen = false;
 try { drawWasOpen = localStorage.getItem('school_draw') === '1'; } catch (e) { }
 setDraw(drawWasOpen);
