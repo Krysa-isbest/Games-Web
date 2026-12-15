@@ -1,0 +1,44 @@
+/* Clips: the "🎬 Clips" panel on the left of the hub, the REC button in the game bar, and the in-game info card */
+#clip-tab{position:fixed;left:0;bottom:110px;z-index:48;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 7px;border:1px solid var(--line);border-left:0;border-radius:0 12px 12px 0;background:var(--paper);color:var(--ink);font:600 12px var(--sans);cursor:pointer;box-shadow:6px 8px 24px -14px rgba(40,25,10,.5)}
+#clip-tab span{writing-mode:vertical-rl;transform:rotate(180deg)}
+#clip-tab .clip-new,#clip-panel .clip-new{background:#c8372d;color:#fff;font:700 9.5px var(--sans);letter-spacing:.05em;border-radius:999px;padding:2px 6px}
+body.clip-open #clip-tab,body.pg-playing #clip-tab{display:none}
+#clip-panel{position:fixed;left:12px;top:70px;z-index:55;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 90px);overflow:auto;display:none;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:14px 16px 16px;box-shadow:0 24px 60px -20px rgba(40,25,10,.5);font:14px/1.5 var(--sans)}
+body.clip-open #clip-panel{display:block}
+body.pg-playing #clip-panel{display:none}
+.clip-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.clip-head b{font:600 19px var(--serif);flex:1}
+.clip-x{background:none;border:1px solid var(--line);border-radius:50%;width:28px;height:28px;cursor:pointer;color:var(--soft)}
+.clip-lang{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.clip-lang button{border:0;background:#fff;padding:3px 9px;font:600 11.5px var(--sans);cursor:pointer;color:var(--soft)}
+.clip-lang button.on{background:var(--ink);color:var(--paper)}
+.clip-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.clip-row select,.clip-row .clip-btn{font:600 13px var(--sans)}
+.clip-btn{background:#fff;border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer;color:var(--ink)}
+.clip-btn:hover{border-color:var(--soft)}
+.clip-btn.pri{background:#c8372d;border-color:#c8372d;color:#fff}
+.clip-btn.wait{background:#fff6d6;border-color:#e0b84a}
+.clip-sw{position:relative;width:40px;height:22px;border-radius:999px;border:0;background:#cfc6b8;cursor:pointer;flex:none;transition:background .15s}
+.clip-sw::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.clip-sw.on{background:#3f8a5f}
+.clip-sw.on::after{left:21px}
+.clip-how{margin:8px 0 0;padding-left:18px;color:var(--soft);font-size:13px}
+.clip-how li{margin-bottom:4px}
+.clip-note{color:var(--faint,#a39a8e);font-size:12px;margin:8px 0 0}
+kbd.clip-k{font:600 12px var(--sans);background:#fff;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 6px;color:var(--ink)}
+.clip-status{font-weight:600}
+.clip-status.on{color:#c8372d}
+
+/* the REC button in the game bar: grey = not recording, red = recording */
+.clip-rec{font:700 12px var(--sans);letter-spacing:.04em;background:#fff;border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer;color:#9a948a}
+.clip-rec.on{color:#fff;background:#c8372d;border-color:#c8372d}
+.clip-rec.on::first-letter{animation:clipBlink 1.2s steps(1) infinite}
+@keyframes clipBlink{50%{color:transparent}}
+
+/* the card that opens over the game */
+#clip-pop{position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:61;width:360px;max-width:calc(100vw - 24px);display:none;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:14px 16px 16px;box-shadow:0 30px 80px -20px rgba(0,0,0,.6);font:14px/1.5 var(--sans)}
+#clip-pop.open{display:block}
+#clip-pop .clip-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#clip-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:62;background:var(--ink);color:var(--paper);font:600 13.5px var(--sans);padding:9px 16px;border-radius:999px;box-shadow:0 12px 30px -12px rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .2s}
+#clip-toast.show{opacity:1}
+body.pg-playing.ui-hidden #clip-pop{display:none!important}
