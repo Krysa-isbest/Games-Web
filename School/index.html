@@ -60,6 +60,8 @@ body{background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:10
 .set .st.ok{color:var(--ok);font-weight:600}
 .arch{flex:none;width:34px;height:34px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:15px;padding:0}
 .arch:hover{border-color:var(--soft)}
+.quick{flex:none;height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--accent);background:#fff;color:var(--accent);font:700 13px var(--sans);cursor:pointer}
+.quick:hover{background:var(--accent);color:#fff}
 .archive{margin-top:22px}
 .archive summary{cursor:pointer;color:var(--soft);font-weight:600;margin-bottom:12px}
 .archive .set{opacity:.8}
@@ -199,6 +201,7 @@ function setCard(s, i, arch) {
   const d = loadObj(DONE_KEY)[s.id];
   const st = d ? `<span class="st ok">✓ Hotovo · nejlépe ${d.best} / ${d.n}</span>` : '<span class="st">Ještě nehotovo</span>';
   return `<div class="card set" data-set="${i}" tabindex="0"><div><small>${esc(s.subject)}</small><b>${esc(s.title)}</b>${st}</div><span>${s.questions.length} otázek</span>` +
+    (s.questions.length > 10 ? `<button class="quick" data-quick="${i}" title="Krátký test: 10 náhodných otázek">10</button>` : '') +
     `<button class="arch" data-arch="${esc(s.id)}" title="${arch ? 'Vrátit z archivu' : 'Přesunout do archivu'}">${arch ? '↩' : '📦'}</button></div>`;
 }
 function home() {
@@ -306,6 +309,8 @@ app.addEventListener('click', e => {
     home();
     return;
   }
+  const quick = e.target.closest('[data-quick]');
+  if (quick) { const s = SETS[quick.dataset.quick]; start(s, shuffle(s.questions).slice(0, 10)); return; } // short run: not counted as finished
   const card = e.target.closest('.set');
   if (card) { const s = SETS[card.dataset.set]; start(s, s.questions, true); return; }
   const t = e.target.closest('button');
