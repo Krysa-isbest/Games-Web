@@ -7,7 +7,7 @@ import { NET, on, send, broadcast, sendFast, act } from './net.js';
 import { spawnShip, PLANK_FIX, FURN_K } from './ship.js';
 import { snapShip } from './wreck.js';
 import { applyMapBreak } from './mapdamage.js';
-import { applyRaftNet, boardRaft, unboardRaft, launchRaft, raftHurt, mgFromGuest } from './lifeboat.js';
+import { applyRaftNet, boardRaft, unboardRaft, launchRaft, raftHurt, mgFromGuest, seatWorld } from './lifeboat.js';
 import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, crateWorld, ITEMS, raySphere, addPlanks, plankStack, usePlank, setPlankCount } from './entities.js';
 import { Bot, LOOKS, lookOf } from './ai.js';
 import { makeBody, poseBody, moveHand } from './bodies.js';
@@ -153,14 +153,18 @@ export class Avatar {
       return;
     }
     this.mesh.visible = this.tag.visible = true;
+    // in a lifeboat: on their seat, sitting (v0.6.31); the driver's and the gunner's hands are on the tiller / gun
+    const raft = this.mode === 'raft' ? G.rafts?.find(r => r.state === 'float' && r.riders.includes(this.id)) : null;
+    const seat = raft ? raft.riders.indexOf(this.id) : -1;
+    if (raft) seatWorld(raft, seat, this.pos);
     const dist = Math.hypot(this.pos.x - v2.x, this.pos.z - v2.z), step = dist < 1.5 ? dist : 0;   // a jump is not a step
     this.spd = damp(this.spd || 0, dt > 0 ? step / dt : 0, 8, dt);
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.y = this.yaw + Math.PI;
-    const state = this.swimming ? 'swim' : this.mode === 'ladder' ? 'climb' : this.crouched ? 'crouch' : 'stand';
-    const carry = this.holdId != null || this.mode === 'wheel' || this.mode === 'cannon';     // both hands on it, rifle slung
+    const state = raft ? 'sit' : this.swimming ? 'swim' : this.mode === 'ladder' ? 'climb' : this.crouched ? 'crouch' : 'stand';
+    const carry = this.holdId != null || this.mode === 'wheel' || this.mode === 'cannon' || seat === 0 || (seat === 3 && !!raft?.mg);     // both hands on it, rifle slung
     poseBody(this.body, { dist: step, spd: this.spd, dt, t: G.t, pitch: this.pitch, state, ready: 1, hold: !carry, carry });
-    this.tag.position.y = this.crouched ? 1.7 : 2.15; this.mic.position.y = this.tag.position.y + 0.3;
+    this.tag.position.y = raft ? 1.6 : this.crouched ? 1.7 : 2.15; this.mic.position.y = this.tag.position.y + 0.3;
     this.mic.visible = this.talk;
     this.updateGlare();
   }
@@ -576,7 +580,7 @@ function playFx(m) {
   else if (m.k === 'raft') { if (isGuest()) applyRaftNet(m); }
   else if (m.k === 'splash') { FX.splash(m.p[0], m.p[1], m.p[2], m.s); sfx.splash(P3(m.p), m.s); }
   else if (m.k === 'scrub') { const s = byId.ship(m.id); s?.unsnap(); s?.clearScars(); }      // a full repair: fresh paint, no patches or soot
-  else if (m.k === 'map') applyMapBreak(m.ids, m.p);       // Part 9b: walls, buildings, trees the host saw break
+  else if (m.k === 'map') applyMapBreak(m.ids, m.p, m.h, m.r);       // Part 9b: walls, buildings, trees the host saw break (h: worn down)
   else if (m.k === 'snap') { const s = byId.ship(m.id); if (s) snapShip(s, m.kb, m.side); }   // Part 9a: it tore in two
 }
 

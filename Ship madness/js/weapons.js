@@ -334,6 +334,9 @@ export function updateProjectiles(dt) {
       }
       done = true;
     } else if (gr > pr.pos.y) {
+      // where it went in: a shell flies ~1 m a frame, so it used to go off inside a wall or a hill (v0.6.30)
+      const a = prev, b = pr.pos;
+      for (let k = 0; k < 6; k++) { tmp3.lerpVectors(a, b, 0.5); if (groundHeight(tmp3.x, tmp3.z, tmp3.y + 0.3) > tmp3.y) b.copy(tmp3); else a.copy(tmp3); }
       if (pr.kind === 'flare') { if (!vis) landFlare(pr.pos, null, pr.owner); }
       else boom(pr.pos, { ...sp, power: 1, surf: 'ground' });
       done = true;

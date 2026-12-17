@@ -422,9 +422,9 @@ export function snapShip(s, kb, side) {
     for (const n of gone) s.removeCell(n, false, 3);
     for (const n of face) if (Math.random() < 0.85) s.removeCell(n, true, 0);      // the torn edge (a few jagged blocks stay)
     breakOff(s, gone, null, { side });
-    // sailors on the lost side go down with it; a lifeboat hanging on a lost stern drops into the sea
+    // sailors on the lost side go down with it; a lifeboat hanging there drops into the sea
     for (const b of G.bots) if (b.ship === s && b.alive && b.lp && (b.lp.z - s.snapped.z) * side > 0) b.hurt?.(999, null, 'drown');
-    if (side < 0 && s.boat?.state === 'docked') launchRaft(s.boat);
+    if (s.boat?.state === 'docked' && ((s.boat.dock?.z ?? -s.hl) - s.snapped.z) * side > -2.5) launchRaft(s.boat);
   }
   for (const n of gone) s.holes.delete(n);           // the lost half's holes don't flood what's left
   // the tear: a deep crack, smoke, spray and a shake

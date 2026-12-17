@@ -376,7 +376,7 @@ function lighthouse(isl, group) {
   const hs = solid(isl, { x: hX, z: hZ, hx: 2.4, hz: 2.1, c: Math.cos(-0.3), s: Math.sin(-0.3), top: sp.h - 0.4 + hF + 4.6 });
   mergeStatic(hg); hg.userData.own = true;
   const hBase = sp.h - 0.4 + hF;
-  BREAK.parts.push({ id: 'house', kind: 'house', g: hg, sol: [hs], x: hX, z: hZ, y: hBase + 1.5, base: hBase, r: 3, hp0: 180, col: '#f2efe6', col2: '#b8322a', yaw: -0.3 });
+  BREAK.parts.push({ id: 'house', kind: 'house', g: hg, sol: [hs], x: hX, z: hZ, y: hBase + 1.5, base: hBase, r: 3, hp0: 110, col: '#f2efe6', col2: '#b8322a', yaw: -0.3 });
   clearZones.push({ x: sp.x, z: sp.z, r: 4 }, { x: hX, z: hZ, r: 4 });
   POIS.push({ kind: 'lighthouse', name: 'Lantern Point lighthouse', icon: '🗼', x: sp.x, z: sp.z });
   anim.flock.push({ x: sp.x, z: sp.z, y: sp.h + 22, r: 16, n: 6 });
@@ -396,7 +396,7 @@ function hut(isl, parent, x, z, yaw) {
   const hs = solid(isl, { x, z, hx: 2.0, hz: 1.8, c: Math.cos(-yaw), s: Math.sin(-yaw), top: fl + 4.4 });
   clearZones.push({ x, z, r: 3.5 });
   mergeStatic(g); g.userData.own = true;
-  BREAK.parts.push({ id: 'hut' + BREAK.parts.filter(p => p.kind === 'hut').length, kind: 'hut', wood: true, g, sol: [hs], x, z, y: fl + 1.5, base: fl - 0.4, r: 2.6, hp0: 80, col: '#9b7a52', col2: '#c8a85a', yaw });
+  BREAK.parts.push({ id: 'hut' + BREAK.parts.filter(p => p.kind === 'hut').length, kind: 'hut', wood: true, g, sol: [hs], x, z, y: fl + 1.5, base: fl - 0.4, r: 2.6, hp0: 50, col: '#9b7a52', col2: '#c8a85a', yaw });
 }
 function jetty(isl, group) {
   const a = isl.bay[0], ca = Math.cos(a), sa = Math.sin(a);
@@ -478,7 +478,7 @@ function fort(isl, group, rnd) {
       const sw = alongX ? sl + 0.02 : T, sd = alongX ? T : sl + 0.02;
       const rubTop = gmax + 0.55 + ((k * 7 + wi) % 3) * 0.15;
       const seg = {
-        id: 'w' + segs.length, kind: 'wall', stone: true, x, z, y: gmax + 1.5, base, r: sl / 2 + 0.6, hp0: 90, col: wi % 2 ? '#a39a8a' : '#938a7a', yaw: -yaw, wall: true,
+        id: 'w' + segs.length, kind: 'wall', stone: true, x, z, y: gmax + 1.5, base, r: sl / 2 + 0.6, hp0: 55, col: wi % 2 ? '#a39a8a' : '#938a7a', yaw: -yaw, wall: true,
         m0: m4.compose(v4.set(x, base + hgt / 2, z), q4, s4.set(sw, hgt, sd)).clone(),
         mr: m4.compose(v4.set(x, (base + rubTop) / 2, z), q4, s4.set(sw * 1.25, rubTop - base, sd * 1.6)).clone(),
         mi: [], i: segs.length,
@@ -515,7 +515,7 @@ function fort(isl, group, rnd) {
   anim.flags.push(fm.geometry); fm.userData.own = true;
   const ts = solid(isl, { x: tx, z: tz, r: 2.8, top: tTop + 0.6 });
   mergeStatic(tw); tw.userData.own = true;
-  BREAK.parts.push({ id: 'tower', kind: 'tower', stone: true, g: tw, sol: [ts], x: tx, z: tz, y: tg + 3, base: tg, r: 3, hp0: 260, col: '#938a7a', col2: '#2b2b2b', yaw: -yaw });
+  BREAK.parts.push({ id: 'tower', kind: 'tower', stone: true, g: tw, sol: [ts], x: tx, z: tz, y: tg + 3, base: tg, r: 3, hp0: 160, col: '#938a7a', col2: '#2b2b2b', yaw: -yaw });
   clearZones.push({ x: sp.x, z: sp.z, r: S * 0.8 });
   POIS.push({ kind: 'fort', name: 'Old fort', icon: '🏰', x: sp.x, z: sp.z });
 }

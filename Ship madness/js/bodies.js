@@ -179,7 +179,8 @@ function reach(upper, lower, t, pole) {
 const POLE_R = new THREE.Vector3(-0.7, -1, -0.4).normalize(), POLE_L = new THREE.Vector3(0.7, -1, -0.2).normalize();
 const GRIP = new THREE.Vector3(0, -0.04, -0.02), FORE = new THREE.Vector3(0, -0.03, 0.25);
 
-// o: { dist (m walked this frame), spd (m/s), dt, t, pitch (rad, up +), state: 'stand' | 'crouch' | 'swim' | 'climb' | 'dead',
+// o: { dist (m walked this frame), spd (m/s), dt, t, pitch (rad, up +), state: 'stand' | 'crouch' | 'swim' | 'climb' | 'sit' | 'dead',
+//      ('sit': on a lifeboat thwart about 0.27 m above the feet, thighs forward, shins down; arms as standing)
 //      deadT, ready (0 = rifle low, 1 = aimed), hold (rifle out), carry (both hands forward), fallDir (+1 back, -1 face down) }
 export function poseBody(B, o) {
   const b = B.b, dt = o.dt, t = o.t + B.seed, st = o.state || 'stand';
@@ -223,7 +224,7 @@ export function poseBody(B, o) {
   // ---- standing / walking / crouching / climbing ----
   // The stride: each foot is planted for half a cycle and slides back under the hip exactly as far as the body
   // goes forward (so it stays put on the deck), then swings forward through the air. A step is longer when faster.
-  const spd = o.spd || 0, moving = spd > 0.15;
+  const sit = st === 'sit', spd = sit ? 0 : o.spd || 0, moving = spd > 0.15;
   B.swing = damp(B.swing, moving ? THREE.MathUtils.clamp(0.3 + 0.2 * spd, 0.3, 1.0) : 0, 8, dt);   // step length (m)
   const S2 = B.swing;
   if (moving) B.phase += (o.dist || 0) / (2 * Math.max(S2, 0.2));                   // cycles; a cycle is two steps
@@ -240,6 +241,12 @@ export function poseBody(B, o) {
     b['legL' + L].rotation.x = 0.8 * lift * (1 - c) + 2.05 * c;
     b['legU' + L].userData.th = th;
   }
+  if (sit) for (const L of ['L', 'R']) {            // sitting: thighs forward, shins down, knees a little apart
+    const s = L === 'L' ? 1 : -1;
+    b['legU' + L].rotation.set(-1.5, 0, s * 0.1);
+    b['legL' + L].rotation.x = 1.35;
+    b['legU' + L].userData.th = 0;
+  }
   if (st === 'climb') {                             // on a ladder: hands over hands, knees up
     const k = t * 4;
     for (const L of ['L', 'R']) {
@@ -251,8 +258,8 @@ export function poseBody(B, o) {
     }
     return;
   }
-  b.root.position.y = -drop * (1 - c) - 0.44 * c;
-  b.spine.rotation.set(0.3 * c - pitch * 0.3, Math.sin(ph) * 0.07 * amp, 0);
+  b.root.position.y = sit ? -0.55 : -drop * (1 - c) - 0.44 * c;
+  b.spine.rotation.set(0.3 * c + (sit ? 0.1 : 0) - pitch * 0.3, Math.sin(ph) * 0.07 * amp, 0);
   b.chest.rotation.x = -pitch * 0.4 + Math.sin(t * 1.7) * 0.012;             // and a breath
   b.head.rotation.x = -pitch * 0.3 - 0.3 * c * 0.5;
   // the rifle: the chest carries 70 % of the aim, the rifle the rest; a shot kicks it back

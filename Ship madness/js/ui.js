@@ -294,8 +294,8 @@ export function updateHUD(dt) {
     // in range or not: the enemy ship in front of the gun against how far this gun can throw; green = on target
     const a = me.gunAim, tg = $('gs-target');
     gs.classList.toggle('hit', !!a?.onTarget);
-    tg.className = !a ? '' : a.onTarget ? 'hit' : a.target == null ? '' : a.inRange ? 'ok' : 'far';
-    tg.textContent = !a ? '' : a.onTarget ? 'ON TARGET' : a.target == null ? `MAX RANGE ${a.max} m`
+    tg.className = !a ? '' : a.onTarget ? 'hit' : a.brk ? 'ok' : a.target == null ? '' : a.inRange ? 'ok' : 'far';
+    tg.textContent = !a ? '' : a.onTarget ? 'ON TARGET' : a.brk ? `🧱 ${a.brk.name.toUpperCase()} · ${a.brk.pct}% LEFT` : a.target == null ? `MAX RANGE ${a.max} m`
       : `TARGET ${a.target} m · ${a.inRange ? 'IN RANGE' : `OUT OF RANGE (max ${a.max} m)`}`;
   }
   const mh = G.game?.hud?.() || '';

@@ -8,12 +8,12 @@ const $ = id => document.getElementById(id);
 let tab = 'general', H = null, listening = null, meterRaf = 0, shownTab = null;
 export function initSettings(h) {
   H = h;
-  // the secret rat: code 1236 switches the supply-crate panel on or off (P in any game, just for you)
+  // the secret rat: code 0123 switches the supply-crate panel on or off (P in any game, just for you)
   const rat = $('settings-rat'), msg = $('settings-rat-msg');
   let msgT = 0;
   if (rat) rat.onclick = () => {
     const code = prompt('?');
-    if (code == null || code.trim() !== '1236') return;
+    if (code == null || code.trim() !== '0123') return;
     S.lootPanel = !S.lootPanel; saveSettings();
     msg.textContent = S.lootPanel ? 'Enabled' : 'Disabled';
     msg.classList.add('on'); clearTimeout(msgT); msgT = setTimeout(() => msg.classList.remove('on'), 2500);

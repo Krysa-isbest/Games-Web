@@ -16,6 +16,7 @@ import { FX } from './fx.js';
 import { sfx } from './sfx.js';
 import { showRepair, showLeaks } from './repairfx.js';
 import { shotPath, maxRange, leadFor, isEnemyShip, leadOn, showLead, hideLead } from './aimhelp.js';
+import { breakableAt } from './mapdamage.js';
 import { rideRaft, leaveRaft, raftInteract, raftHurt, RAFT_KINDS } from './lifeboat.js';
 import { vestCut } from './progression.js';
 
@@ -223,7 +224,7 @@ export class Player {
     if (!this.scoped) { this.swayT = 0; prev.x = prev.y = 0; return; }
     this.swayT = (this.swayT || 0) + dt;
     const t = G.t, moving = down('forward') || down('back') || down('left') || down('right');
-    const amp = 0.0045 * (this.crouch > 0.5 ? 0.5 : 1) * (moving ? 2 : 1) * (1 + Math.min(this.swayT, 8) * 0.08);
+    const amp = 0.0068 * (this.crouch > 0.5 ? 0.5 : 1) * (moving ? 2 : 1) * (1 + Math.min(this.swayT, 8) * 0.08);
     const x = (Math.sin(t * 0.9) * 1.0 + Math.sin(t * 7.3) * 0.12) * amp;
     const y = (Math.sin(t * 1.8) * 0.6 + Math.cos(t * 8.1) * 0.12) * amp;
     this.yaw += x - prev.x; this.pitch += y - prev.y;
@@ -854,8 +855,11 @@ export class Player {
     {
       const wd = v1.set(Math.sin(A.h) * Math.cos(A.e), Math.sin(A.e), Math.cos(A.h) * Math.cos(A.e));
       s.dirToLocal(wd);
-      const ly = Math.atan2(wd.z, wd.x * c.side), lp = Math.asin(clamp(wd.y, -1, 1));
-      c.yaw = clamp(ly, c.ymin ?? -T.yaw, c.ymax ?? T.yaw); c.pitch = clamp(lp, T.pmin, T.pmax);
+      // atan2 gives -π..π, but a turret's swing (mid ± 2.35) crosses ±π: measure the angle from the
+      // middle of the swing, or aiming past π jumps to the far stop and the gun snaps round
+      const lo = c.ymin ?? -T.yaw, hi = c.ymax ?? T.yaw, mid = (lo + hi) / 2, raw = Math.atan2(wd.z, wd.x * c.side);
+      const ly = mid + Math.atan2(Math.sin(raw - mid), Math.cos(raw - mid)), lp = Math.asin(clamp(wd.y, -1, 1));
+      c.yaw = clamp(ly, lo, hi); c.pitch = clamp(lp, T.pmin, T.pmax);
       if (Math.abs(c.yaw - ly) > 1e-4 || Math.abs(c.pitch - lp) > 1e-4) worldAim(s, c, A);   // at a stop: the aim rests there
     }
     const [pos, dir] = s.cannonMuzzle(c);
@@ -863,15 +867,16 @@ export class Player {
     // where it lands: the arc stops on the first hull, rock or wave; green ring = it hits an enemy ship
     const shot = shotPath(s, T, pos, vel), end = shot.end;
     const onTarget = isEnemyShip(s, shot.ship);
+    const brk = !onTarget && shot.land ? breakableAt(end) : null;          // Advanced games: a wall, a hut, a tree...
     this.aim.geometry.setFromPoints(shot.pts); this.aim.computeLineDistances(); this.aim.visible = true;
-    this.aim.material.color.set(onTarget ? '#7dff8a' : '#ffffff');
-    this.aimRing.position.set(end.x, (shot.ship ? end.y : waveHeight(end.x, end.z)) + 0.15, end.z); this.aimRing.visible = !shot.far;
-    this.aimRing.material.color.set(onTarget ? '#5ce36a' : shot.ship ? '#e8e8e8' : '#ff5a3a');
+    this.aim.material.color.set(onTarget ? '#7dff8a' : brk ? '#ffc05a' : '#ffffff');
+    this.aimRing.position.set(end.x, (shot.ship || shot.land ? end.y : waveHeight(end.x, end.z)) + 0.15, end.z); this.aimRing.visible = !shot.far;
+    this.aimRing.material.color.set(onTarget ? '#5ce36a' : brk ? '#ffb347' : shot.ship ? '#e8e8e8' : '#ff5a3a');
     this.aimRing.scale.setScalar(mortar ? 2.2 + pos.distanceTo(end) / 60 : 0.6 + pos.distanceTo(end) / 120);
     this.gunRange = Math.round(Math.hypot(end.x - pos.x, end.z - pos.z));
     // the lead: where the nearest enemy ship in front of the gun will be when the shot gets there
     const L = leadFor(s, T, pos, Math.atan2(dir.x, dir.z));
-    this.gunAim = { onTarget, far: shot.far, max: Math.round(maxRange(T)), target: L ? Math.round(L.dist) : null, inRange: L?.inRange ?? false };
+    this.gunAim = { onTarget, far: shot.far, max: Math.round(maxRange(T)), target: L ? Math.round(L.dist) : null, inRange: L?.inRange ?? false, brk };
     this.gunLead = leadOn() ? L : null;
     if (mortar) { this.mortarAim = this.mortarAim || end.clone(); this.mortarAim.lerp(end, Math.min(1, dt * 8)); this.mortarFrom = pos.clone(); }
     const want = T.heat ? IN.lmb : IN.lmbHit;

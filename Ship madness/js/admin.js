@@ -90,7 +90,7 @@ G.adminRun = (label, who, cratesOnly = false, spec = null) => {
 // out and spectating: crates go to whoever you're watching
 const watched = () => G.me?.out && G.spec?.t?.alive ? G.spec.t : null;
 
-// the full panel (sandbox), or the secret one (settings rat, code 1235): supply crates only, in any game
+// the full panel (sandbox), or the secret one (settings rat, code 0123): supply crates only, in any game
 const fullAdmin = () => G.mode === 'sandbox' && (!isGuest() || G.admin.everyone);
 export function canAdmin() { return fullAdmin() || !!S.lootPanel; }
 export function buildAdmin() {
