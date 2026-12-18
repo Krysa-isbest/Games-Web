@@ -28,7 +28,7 @@ export const ACTIONS = {
   help: { def: 'KeyH', name: 'Help card', group: 'Other' },
   map: { def: 'KeyM', name: 'Big map', group: 'Other' },
 };
-const KEY = 'shipmadness.keys';
+export const KEY = 'shipmadness.keys';
 export const BINDS = Object.fromEntries(Object.entries(ACTIONS).map(([k, a]) => [k, a.def]));
 try { Object.assign(BINDS, JSON.parse(localStorage.getItem(KEY)) || {}); } catch { /* defaults */ }
 for (const k of Object.keys(BINDS)) if (!ACTIONS[k]) delete BINDS[k];     // saved keys of removed actions (the crane, v0.6.17)

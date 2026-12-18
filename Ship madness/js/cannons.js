@@ -12,11 +12,43 @@ export const CANNONS = {
   mortar: { name: 'Mortar', short: 'MORT', desc: 'Lobs heavy bombs in a steep arc over cover. Huge holes.', speed: 68, grav: 30, reload: 5.5, yaw: 0.8, pmin: 0.8, pmax: 1.3, pitch: 1.0, proj: 'mortar', muzzle: 0.9, stats: { dmg: 5, rate: 1, range: 2 } },
   rockets: { name: 'Rocket pod', short: 'RKT', desc: 'A salvo of 4 rockets that fly almost straight. Great at long range.', speed: 85, grav: 1.5, reload: 7, salvo: 4, yaw: 0.85, pmin: -0.1, pmax: 0.45, pitch: 0.04, proj: 'rocket', muzzle: 0.9, stats: { dmg: 4, rate: 1, range: 5 } },
   torpedo: { name: 'Torpedo tube', short: 'TORP', desc: 'Runs under the waves and blows a huge hole below the waterline. Slow.', speed: 24, grav: 9.8, reload: 9, yaw: 0.7, pmin: -0.05, pmax: 0.05, pitch: 0, proj: 'torpedo', muzzle: 1.4, stats: { dmg: 5, rate: 1, range: 4 } },
+  // v0.6.32 (After Part 9, step 4)
+  flak: { name: 'Flak gun', short: 'FLAK', desc: 'Twin quick-firing barrels. The shells burst in the air next to people and just over decks: a wide, weak blast that sweeps crews off. Small holes.', speed: 95, grav: 9.8, reload: 1.1, yaw: 1.0, pmin: -0.1, pmax: 0.9, pitch: 0.1, proj: 'flak', muzzle: 1.95, stats: { dmg: 2, rate: 4, range: 4 } },
+  incendiary: { name: 'Incendiary gun', short: 'FIRE', desc: 'Shells full of burning oil. Small holes, but nearly every hit sets the deck on fire in several places.', speed: 58, grav: 9.8, reload: 3.4, yaw: 0.85, pmin: -0.12, pmax: 0.5, pitch: 0.12, proj: 'incend', muzzle: 2.1, stats: { dmg: 2, rate: 2, range: 3 } },
+  cluster: { name: 'Cluster gun', short: 'CLUS', desc: 'A fat shell that breaks into 6 bomblets just before it lands: small blasts spread over a whole deck.', speed: 58, grav: 9.8, reload: 6, yaw: 0.8, pmin: -0.05, pmax: 0.6, pitch: 0.15, proj: 'cluster', muzzle: 1.1, stats: { dmg: 4, rate: 1, range: 3 } },
+  harpoon: { name: 'Harpoon gun', short: 'HARP', desc: 'A steel harpoon on a cable. It punches deep into a hull, then the winch drags both ships together for 10 s. Time to board!', speed: 70, grav: 7, reload: 8, yaw: 0.9, pmin: -0.12, pmax: 0.4, pitch: 0.06, proj: 'harpoon', muzzle: 1.4, stats: { dmg: 3, rate: 1, range: 2 } },
   // warships only: the main gun in a turret on the centre line (bow, and on the big ones the stern too)
   naval: { name: 'Naval gun', short: 'MAIN', desc: "A warship's main gun in a turret: heavy shells, long range, and it turns almost all the way round.", speed: 82, grav: 9.8, reload: 4.2, yaw: 2.35, pmin: -0.1, pmax: 0.55, pitch: 0.1, proj: 'heavy', muzzle: 2.9, turret: true, stats: { dmg: 5, rate: 2, range: 5 } },
 };
 export const CANNON_IDS = Object.keys(CANNONS).filter(k => !CANNONS[k].turret);     // the ones you can buy for gun pairs
 export const cannonOf = c => CANNONS[c?.type] || CANNONS.deckgun;
+
+// ---------- the enemies' guns (v0.6.32) ----------
+// Free-for-all rivals (the host or an offline game spins it): one spin per rival ship at the start, and every gun
+// pair on that ship gets the result. The plain deck gun half the time, each better gun rarer, the mortar rarest.
+export const FFA_WHEEL = [['deckgun', 50], ['flak', 14], ['autocannon', 11], ['incendiary', 8], ['rockets', 6], ['cluster', 4], ['harpoon', 3], ['torpedo', 3], ['mortar', 1]];
+export function spinWheel(wheel = FFA_WHEEL, r = Math.random()) {
+  let x = r * wheel.reduce((a, [, w]) => a + w, 0);
+  for (const [id, w] of wheel) if ((x -= w) < 0) return id;
+  return wheel[0][0];
+}
+// Campaign raiders: every gun pair is drawn from a tier = the stop (0 = the first battle .. 6 = the Ferryman)
+// plus the difficulty (Easy -1, Hard +1, Ferryman +2)
+export const ENEMY_TIERS = [
+  ['deckgun'],
+  ['deckgun', 'deckgun', 'deckgun', 'flak'],
+  ['deckgun', 'deckgun', 'flak', 'autocannon'],
+  ['deckgun', 'flak', 'autocannon', 'incendiary'],
+  ['deckgun', 'autocannon', 'incendiary', 'rockets', 'harpoon'],
+  ['flak', 'incendiary', 'rockets', 'cluster', 'harpoon', 'torpedo'],
+  ['incendiary', 'rockets', 'cluster', 'harpoon', 'torpedo', 'mortar'],
+];
+export const DIFF_GUNS = { easy: -1, normal: 0, hard: 1, ferryman: 2 };
+export const enemyTier = (depth, diff) => Math.max(0, Math.min(ENEMY_TIERS.length - 1, depth + (DIFF_GUNS[diff] ?? 0)));
+export function enemyGunTypes(depth, diff, pairs, r = Math.random) {
+  const list = ENEMY_TIERS[enemyTier(depth, diff)];
+  return Array.from({ length: Math.max(0, pairs) }, () => list[Math.floor(r() * list.length) % list.length]);
+}
 
 // ---------- the models (v0.6.16) ----------
 const std = (color, rough, metal) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
@@ -191,6 +223,71 @@ function makeMount(type) {
     const load = group('load', pivot);
     sph(load, 0.2, M.brass, 1.36, 0, 0, 1.4, 1, 1);                           // the warhead peeking out
     mark('tip', pivot, 1.43, 0, 0);
+  } else if (type === 'flak') {
+    // twin quick-firing barrels on a high-angle cradle (v0.6.32)
+    deckRing(0.56);
+    cy(base, 0.26, 0.33, 0.3, M.grey, 0, 0.07, 0);
+    cy(base, 0.46, 0.46, 0.05, M.dark, 0, 0.37, 0, 24);
+    for (const z of [-0.36, 0.36]) plate(base, [[-0.26, 0.42], [0.26, 0.42], [0.14, 0.78], [-0.14, 0.78]], 0.05, M.grey, z);
+    for (const z of [-0.39, 0.39]) cz(base, 0.055, 0.03, M.dark, 0, 0.66, z);
+    box(base, 0.2, 0.22, 0.3, M.olive, -0.5, 0.18, 0.4);                        // ready clips
+    for (const z of [0.31, 0.4, 0.49]) box(base, 0.12, 0.05, 0.05, M.brass, -0.5, 0.31, z);
+    box(pivot, 0.7, 0.24, 0.5, M.grey, -0.05, 0, 0);                            // the cradle
+    cz(pivot, 0.045, 0.74, M.dark, 0, 0, 0);
+    for (const z of [-0.15, 0.15]) { cx(pivot, 0.075, 0.075, 0.42, M.dark, 0.25, 0, z, 12); box(pivot, 0.16, 0.16, 0.08, M.brass, -0.05, 0.2, z); }
+    put(pivot, new THREE.TorusGeometry(0.12, 0.012, 6, 20), M.dark, 0.12, 0.36, 0, 0, Math.PI / 2);     // ring sight
+    box(pivot, 0.02, 0.14, 0.02, M.dark, 0.12, 0.2, 0);
+    shield(pivot, [[-0.5, -0.22], [0.5, -0.22], [0.5, 0.18], [0.32, 0.26], [-0.32, 0.26], [-0.5, 0.18]], 0.03, M.grey, 0.5);
+    for (const [n, z] of [['A', -0.15], ['B', 0.15]]) {
+      const sl = group('slide' + n, pivot, 0, 0, z);
+      cx(sl, 0.04, 0.034, 1.4, M.dark, 0.45, 0, 0, 12);
+      cx(sl, 0.05, 0.042, 0.14, M.dark, 1.82, 0, 0, 12);                          // flash hider
+      mark('tip' + n, sl, 1.97, 0, 0);
+      mark('breech' + n, pivot, -0.3, -0.1, z);
+    }
+  } else if (type === 'cluster') {
+    // a short, fat howitzer barrel (v0.6.32)
+    deckRing(0.6);
+    cy(base, 0.3, 0.36, 0.36, M.grey, 0, 0.07, 0);
+    cy(base, 0.44, 0.44, 0.06, M.dark, 0, 0.43, 0, 24);
+    for (const z of [-0.27, 0.27]) plate(base, [[-0.3, 0.48], [0.3, 0.48], [0.16, 0.84], [-0.16, 0.84]], 0.06, M.olive, z);
+    for (const z of [-0.31, 0.31]) cz(base, 0.08, 0.04, M.dark, 0, 0.66, z);
+    box(base, 0.3, 0.14, 0.42, M.olive, -0.58, 0.13, 0.4);                       // a rack of fat shells
+    for (const z of [0.27, 0.4, 0.53]) { cy(base, 0.055, 0.055, 0.22, M.olive, -0.58, 0.2, z, 10); put(base, new THREE.ConeGeometry(0.055, 0.1, 10), M.red, -0.58, 0.47, z); }
+    box(pivot, 0.6, 0.26, 0.36, M.olive, -0.05, 0, 0);
+    cz(pivot, 0.075, 0.62, M.dark, 0, 0, 0);
+    for (const z of [-0.13, 0.13]) cx(pivot, 0.04, 0.04, 0.55, M.dark, -0.35, 0.17, z, 10);         // recoil cylinders
+    const sl = group('slide', pivot);
+    box(sl, 0.28, 0.3, 0.3, M.dark, -0.45, 0, 0);
+    cx(sl, 0.16, 0.15, 1.35, M.olive, -0.3, 0, 0, 18);
+    cx(sl, 0.168, 0.168, 0.06, M.red, 0.45, 0, 0, 18);
+    cx(sl, 0.172, 0.172, 0.12, M.dark, 0.95, 0, 0, 18);
+    cx(sl, 0.12, 0.12, 0.012, M.black, 1.07, 0, 0, 14);                          // the bore
+    mark('tip', sl, 1.08, 0, 0);
+    mark('breech', sl, -0.62, 0, 0);
+  } else if (type === 'harpoon') {
+    // a launcher tube with a harpoon in it and a cable winch on the base (v0.6.32)
+    deckRing(0.54);
+    cy(base, 0.22, 0.3, 0.42, M.grey, 0, 0.07, 0);
+    cy(base, 0.36, 0.36, 0.05, M.dark, 0, 0.49, 0, 22);
+    for (const z of [-0.22, 0.22]) plate(base, [[-0.2, 0.52], [0.2, 0.52], [0.1, 0.78], [-0.1, 0.78]], 0.05, M.grey, z);
+    for (const z of [-0.26, 0.26]) cz(base, 0.055, 0.04, M.dark, 0, 0.66, z);
+    for (const z of [-0.24, 0.24]) box(base, 0.08, 0.34, 0.06, M.grey, -0.62, 0.24, z);
+    cz(base, 0.2, 0.42, M.dark, -0.62, 0.36, 0, 18);                            // the winch drum...
+    cz(base, 0.17, 0.4, M.black, -0.62, 0.36, 0, 18);                           // ...wound with cable
+    wheel(base, 0.1, M.dark, -0.62, 0.36, 0.32, Math.PI / 2);
+    box(pivot, 0.5, 0.18, 0.2, M.grey, 0, 0, 0);
+    cz(pivot, 0.05, 0.48, M.dark, 0, 0, 0);
+    cx(pivot, 0.075, 0.075, 1.3, M.dark, -0.4, 0.02, 0, 12);                    // the tube
+    cx(pivot, 0.09, 0.09, 0.06, M.grey, 0.84, 0.02, 0, 12);
+    for (const z of [-0.1, 0.1]) box(pivot, 0.03, 0.18, 0.03, M.black, -0.45, -0.1, z);
+    box(pivot, 0.25, 0.12, 0.06, M.dark, -0.55, 0.05, 0.12);
+    box(pivot, 0.03, 0.1, 0.03, M.dark, 0.6, 0.12, 0);
+    const sp = group('spear', pivot);
+    cx(sp, 0.035, 0.035, 0.38, M.dark, 0.88, 0.02, 0, 8);
+    cone(sp, 0.075, 0.24, M.grey, 1.38, 0.02, 0);
+    for (const s of [-1, 1]) box(sp, 0.2, 0.02, 0.03, M.grey, 1.22, 0.02, s * 0.07, 0, s * 0.5, 0);   // barbs
+    mark('tip', pivot, 1.4, 0.02, 0);
   } else if (type === 'naval') {
     // a turret: the armoured house turns with the gun (yaw), only the barrel lifts (pitch)
     cy(base, 1.1, 1.18, 0.3, M.grey, 0, 0, 0, 30);
@@ -251,6 +348,14 @@ function makeMount(type) {
     cx(sl, 0.05, 0.05, 0.012, M.black, 2.045, 0, 0, 12);
     mark('tip', sl, 2.06, 0, 0);
     mark('breech', sl, -0.55, 0, 0);
+    if (type === 'incendiary') {
+      // the incendiary gun: the deck gun with red bands and a fuel tank for its oil shells (v0.6.32)
+      for (const x of [0.9, 1.4]) cx(sl, 0.086, 0.084, 0.07, M.red, x, 0, 0, 16);
+      cy(base, 0.17, 0.17, 0.46, M.red, -0.5, 0.07, 0.42, 16);
+      sph(base, 0.17, M.red, -0.5, 0.53, 0.42, 1, 0.45, 1);
+      cy(base, 0.04, 0.04, 0.08, M.brass, -0.5, 0.58, 0.42, 8);
+      box(base, 0.03, 0.03, 0.4, M.dark, -0.36, 0.48, 0.22);                    // the feed pipe
+    }
   }
   // merge every part's pieces: painted ones together, bare metal together
   for (const [par, list] of parts) {
@@ -282,7 +387,10 @@ export function buildMount(type, side) {
 const KICK = {
   deckgun: [0.26, 0.035, 0.55, 0.025, 0.42], autocannon: [0.07, 0.02, 0.1, 0.006, 0.03], mortar: [0.1, 0.03, 0.35, 0.02, null],
   rockets: [0, 0.03, 0.3, 0.022, null], torpedo: [0, 0.05, 0.4, 0.012, null], naval: [0.38, 0.05, 1.0, 0.008, null],
+  flak: [0.1, 0.02, 0.16, 0.008, 0.05], incendiary: [0.26, 0.035, 0.55, 0.025, 0.42], cluster: [0.22, 0.04, 0.6, 0.03, 0.45], harpoon: [0, 0.03, 0.3, 0.02, null],
 };
+// twin-barrelled guns: the shots go left, right, left... (slideA / slideB, tipA / tipB, breechA / breechB)
+export const TWIN = new Set(['ac', 'flak']);
 export function recoilCurve(e, out, back) {
   if (!(e >= 0)) return 0;
   if (e < out) return e / out;
@@ -311,6 +419,7 @@ export function poseMount(c, t) {
     }
   }
   if (P.load) P.load.position.x = -0.34 * Math.min(1, Math.max(0, (c.cd - 0.3) / 0.9));
+  if (P.spear) P.spear.visible = !(e >= 0 && e < 30) || (c.cd || 0) <= cannonOf(c).reload * 0.4;     // a new harpoon goes in late in the reload
   if (K[4] != null && c.ejT !== c.shotT && e >= K[4] && e < 2) { c.ejT = c.shotT; return 'eject'; }
   return null;
 }
@@ -323,4 +432,8 @@ export const CANNON_ICON = {
   rockets: '<svg viewBox="0 0 32 32"><rect x="5" y="11" width="22" height="11" rx="2"/><circle cx="22" cy="14" r="1.8" fill="#1a1408"/><circle cx="22" cy="19" r="1.8" fill="#1a1408"/><circle cx="17" cy="14" r="1.8" fill="#1a1408"/><circle cx="17" cy="19" r="1.8" fill="#1a1408"/><rect x="11" y="22" width="6" height="5"/></svg>',
   torpedo: '<svg viewBox="0 0 32 32"><rect x="3" y="13" width="22" height="7" rx="3.5"/><path d="M25 13 L30 16.5 L25 20z"/><rect x="4" y="11" width="3" height="11"/></svg>',
   naval: '<svg viewBox="0 0 32 32"><path d="M3 25 L7 15 H19 L22 19 V25z"/><rect x="18" y="15.5" width="12" height="3" rx="1.2"/><rect x="2" y="25" width="22" height="3"/></svg>',
+  flak: '<svg viewBox="0 0 32 32"><g transform="rotate(-28 12 18)"><rect x="12" y="14.5" width="18" height="2.4" rx="1"/><rect x="12" y="19" width="18" height="2.4" rx="1"/></g><rect x="5" y="16" width="11" height="9" rx="2"/><rect x="7" y="25" width="7" height="3"/></svg>',
+  incendiary: '<svg viewBox="0 0 32 32"><rect x="4" y="16" width="12" height="8" rx="2"/><rect x="14" y="17.5" width="12" height="4" rx="1.5"/><rect x="6" y="24" width="8" height="3"/><path d="M26 4 C29.5 8 30 11 27.5 14 C27 12 26 11.5 25 12.8 C23.5 10.5 23.6 7.5 26 4z"/></svg>',
+  cluster: '<svg viewBox="0 0 32 32"><rect x="4" y="15" width="11" height="9" rx="2"/><rect x="13" y="14.5" width="10" height="7.5" rx="2"/><circle cx="26.5" cy="11" r="1.9"/><circle cx="29" cy="17" r="1.9"/><circle cx="26.5" cy="23" r="1.9"/><rect x="6" y="24" width="7" height="3"/></svg>',
+  harpoon: '<svg viewBox="0 0 32 32"><rect x="3" y="15.5" width="17" height="3" rx="1"/><path d="M18 12 L30 17 L18 22 L21 17z"/><rect x="3" y="21" width="8" height="6" rx="3"/></svg>',
 };

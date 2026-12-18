@@ -30,6 +30,7 @@ export const UNLOCKS = [
   [14, 'repel', 450],
   // deck gun types
   [1, 'deckgun', 0], [4, 'autocannon', 450], [6, 'mortar', 600], [9, 'rockets', 800], [11, 'torpedo', 1000],
+  [3, 'flak', 350], [5, 'incendiary', 500], [8, 'cluster', 700], [10, 'harpoon', 850],       // v0.6.32
   // warships
   [10, 'patrol', 2400], [13, 'corvette', 3800], [16, 'frigate', 5600], [19, 'destroyer', 8000],
 ];

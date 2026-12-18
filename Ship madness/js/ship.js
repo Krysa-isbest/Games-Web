@@ -2015,7 +2015,7 @@ export class Ship {
 
   // a spent case out of the breech after a shot: the deck gun's flies out the back, the autocannon's drop below
   ejectCase(c) {
-    const ac = c.type === 'autocannon';
+    const ac = c.type === 'autocannon' || c.type === 'flak';      // the twins (v0.6.32: flak too)
     const b = c.parts?.[ac ? (c.shots & 1 ? 'breechB' : 'breechA') : 'breech'];
     if (!b || !G.camera || this.sinking) return;
     const p = b.getWorldPosition(new THREE.Vector3());
@@ -2042,13 +2042,17 @@ export class Ship {
 // touch (scaled by impact speed and mass), bows are tougher than sides. Islands: you run aground.
 const hitCool = new Map();
 const mass = s => s.hl * s.hw * s.def.hold;
+// v0.6.33: a ship that snapped in two (wreck.js) only has the half that's left: `keeps` = this local z is on it
+const keeps = (s, lz) => !s.snapped || (lz - s.snapped.z) * s.snapped.side <= 0;
 function outline(s) {
   const pts = [], n = Math.max(6, Math.round(s.hl / 1.5));
   for (let i = 0; i <= n; i++) {
     const zN = -0.97 + 1.94 * i / n, z = zN * s.hl, w = s.halfAt(0.6, zN) * 0.97;
+    if (!keeps(s, z)) continue;
     pts.push([w, z], [-w, z]);
     if (i === n) pts.push([0, s.hl * 0.99]);
   }
+  if (s.snapped) { const z = s.snapped.z, w = s.halfAt(0.6, clamp(z / s.hl, -1, 1)) * 0.97; pts.push([w, z], [-w, z], [0, z]); }     // the broken end
   return pts;
 }
 const toWorld2 = (s, lx, lz) => [s.x + Math.cos(s.yaw) * lx + Math.sin(s.yaw) * lz, s.z - Math.sin(s.yaw) * lx + Math.cos(s.yaw) * lz];
@@ -2098,10 +2102,13 @@ export function shipCollisions(dt) {
         if (Math.abs(qz) >= Q.hl) continue;
         const w = Q.halfAt(0.6, qz / Q.hl);
         if (Math.abs(qx) >= w) continue;
-        const depth = Math.min(w - Math.abs(qx), Q.hl - Math.abs(qz));
+        // how far in from the nearest end (a snapped ship's broken end counts as an end)
+        let zl = Q.hl - Math.abs(qz), zs = Math.sign(qz) || 1;
+        if (Q.snapped) { const e = (Q.snapped.z - qz) * Q.snapped.side; if (e <= 0) continue; if (e < zl) { zl = e; zs = Q.snapped.side; } }
+        const depth = Math.min(w - Math.abs(qx), zl);
         if (!best || depth > best.depth) {
-          const side = w - Math.abs(qx) < Q.hl - Math.abs(qz);
-          const lnx = side ? Math.sign(qx) : 0, lnz = side ? 0 : Math.sign(qz);
+          const side = w - Math.abs(qx) < zl;
+          const lnx = side ? Math.sign(qx) || 1 : 0, lnz = side ? 0 : zs;     // (dead centre: push either way rather than not at all)
           const n = [Math.cos(Q.yaw) * lnx + Math.sin(Q.yaw) * lnz, -Math.sin(Q.yaw) * lnx + Math.cos(Q.yaw) * lnz];  // from Q towards P's point
           best = { depth, wx, wz, P, Q, n };
         }

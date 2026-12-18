@@ -80,7 +80,7 @@ function tone({ f0 = 440, f1 = 0, dur = 0.2, type = 'sine', gain = 0.3, pos = nu
 // [crack freq, body freq, body length, thump freq, loudness]
 const GUN = {
   pistol: [4200, 2600, 0.16, 110, 0.55], revolver: [3600, 1700, 0.3, 80, 0.85], smg: [4800, 3000, 0.11, 130, 0.45],
-  ak: [3800, 2100, 0.2, 95, 0.7], lmg: [3400, 1800, 0.22, 85, 0.75], shotgun: [3000, 1300, 0.38, 70, 0.95], sniper: [3000, 1500, 0.55, 60, 1],
+  ak: [3800, 2100, 0.2, 95, 0.7], lmg: [3400, 1800, 0.22, 85, 0.75], mg: [3100, 1500, 0.26, 72, 0.85], shotgun: [3000, 1300, 0.38, 70, 0.95], sniper: [3000, 1500, 0.55, 60, 1],
 };
 export const sfx = {
   shot(kind, pos, suppressed = false) {
@@ -98,9 +98,16 @@ export const sfx = {
     if (kind === 'rocket') { noise({ dur: 0.9, freq: 2400, sweep: 0.4, gain: 0.7, pos, attack: 0.03, wet: 0.4 }); return; }
     if (kind === 'torpedo') { noise({ dur: 0.5, freq: 600, sweep: 0.5, gain: 0.6, pos, attack: 0.04 }); tone({ f0: 90, f1: 50, dur: 0.4, gain: 0.4, pos }); return; }
     if (kind === 'mortar') { noise({ dur: 0.06, freq: 1800, type: 'highpass', gain: 0.7, pos }); tone({ f0: 60, f1: 22, dur: 0.8, gain: 1, pos }); noise({ dur: 0.9, freq: 500, sweep: 0.1, gain: 0.8, pos, wet: 0.6 }); return; }
+    if (kind === 'flak') { noise({ dur: 0.04, freq: 2800, type: 'highpass', gain: 0.7, pos }); noise({ dur: 0.5, freq: 1600, sweep: 0.15, gain: 0.75, pos, wet: 0.5 }); tone({ f0: 110, f1: 45, dur: 0.3, gain: 0.6, pos }); return; }
+    if (kind === 'harpoon') { noise({ dur: 0.22, freq: 700, sweep: 0.4, gain: 0.7, pos }); tone({ f0: 180, f1: 60, dur: 0.25, gain: 0.6, pos }); tone({ f0: 900, f1: 380, dur: 0.6, type: 'triangle', gain: 0.07, pos, delay: 0.05 }); return; }
     noise({ dur: 0.05, freq: 2500, type: 'highpass', gain: 0.8, pos }); noise({ dur: 1.3, freq: 900, sweep: 0.08, gain: 1, pos, wet: 0.7 }); tone({ f0: 80, f1: 26, dur: 0.9, gain: 0.9, pos });
   },
   c4(pos) { this.boom(pos, 1.2); },
+  // a harpoon biting into a hull, then the winch starts hauling (v0.6.32)
+  hook(pos) {
+    tone({ f0: 420, f1: 300, dur: 0.25, type: 'square', gain: 0.1, pos }); noise({ dur: 0.18, freq: 2500, q: 3, type: 'bandpass', gain: 0.5, pos });
+    tone({ f0: 110, f1: 150, dur: 1.4, type: 'sawtooth', gain: 0.05, pos, delay: 0.25 });
+  },
   knock(pos) { noise({ dur: 0.06, freq: 1300, q: 4, type: 'bandpass', gain: 0.55, pos }); tone({ f0: 320, f1: 200, dur: 0.05, gain: 0.15, pos }); },
   anchor(pos) { for (let i = 0; i < 14; i++) noise({ dur: 0.05, freq: 2200 + Math.random() * 800, q: 6, type: 'bandpass', gain: 0.25, pos, delay: i * 0.15 }); },
   ratchet(pos) { noise({ dur: 0.03, freq: 3200, q: 5, type: 'bandpass', gain: 0.3, pos }); },
@@ -195,18 +202,20 @@ function playSample(name, pos) {
   return true;
 }
 // which argument of each effect is its position in the world
-const POS_ARG = { shot: 1, cannon: 0, boom: 0, wood: 0, splash: 0, hammer: 0, bite: 0, crash: 0, crackle: 0, bounce: 0, c4: 0, knock: 0, anchor: 0, ratchet: 0, whiz: 0, incoming: 0, clink: 0, breech: 0, rocket: 0 };
+const POS_ARG = { shot: 1, cannon: 0, boom: 0, wood: 0, splash: 0, hammer: 0, bite: 0, crash: 0, crackle: 0, bounce: 0, c4: 0, knock: 0, anchor: 0, ratchet: 0, whiz: 0, incoming: 0, clink: 0, breech: 0, rocket: 0, hook: 0 };
 // gun types that can have their own files (audio/list.json: cannon_autocannon, cannon_mortar...); else "cannon"
-const CANNON_SLOT = { ac: 'cannon_autocannon', mortar: 'cannon_mortar', rocket: 'cannon_rockets', torpedo: 'cannon_torpedo' };
+const CANNON_SLOT = { ac: 'cannon_autocannon', mortar: 'cannon_mortar', rocket: 'cannon_rockets', torpedo: 'cannon_torpedo', flak: 'cannon_flak', incend: 'cannon_incendiary', cluster: 'cannon_cluster', harpoon: 'cannon_harpoon' };
+// these fall back to your "cannon" file when they have none of their own (the others use their built-in sound)
+const CANNON_FALLBACK = new Set(['mortar', 'incend', 'cluster']);
 const synths = { ...sfx };
 for (const k of Object.keys(sfx)) {
   const synth = synths[k];
   sfx[k] = (...a) => {
     const pos = POS_ARG[k] != null ? a[POS_ARG[k]] : null;
-    if (k === 'shot' && (playSample('shot_' + a[0] + (a[2] ? '_quiet' : ''), pos) || playSample('shot_' + a[0], pos) || playSample('shot', pos))) return;
+    if (k === 'shot' && (playSample('shot_' + a[0] + (a[2] ? '_quiet' : ''), pos) || playSample('shot_' + a[0], pos) || (a[0] === 'mg' && playSample('shot_lmg', pos)) || playSample('shot', pos))) return;
     if (k === 'boom' && a[1] >= 4 && playSample('nuke', pos)) return;
     if (k === 'nukeBoom' && playSample('nuke', null)) return;           // your own nuke sound replaces the bang
-    if (k === 'cannon') { if (CANNON_SLOT[a[1]] ? playSample(CANNON_SLOT[a[1]], pos) || (a[1] === 'mortar' && playSample('cannon', pos)) : playSample('cannon', pos)) return; return synth.call(synths, ...a); }
+    if (k === 'cannon') { if (CANNON_SLOT[a[1]] ? playSample(CANNON_SLOT[a[1]], pos) || (CANNON_FALLBACK.has(a[1]) && playSample('cannon', pos)) : playSample('cannon', pos)) return; return synth.call(synths, ...a); }
     if (k === 'c4' && (playSample('c4', pos) || playSample('boom', pos))) return;
     if (k !== 'shot' && k !== 'c4' && playSample(k, pos)) return;
     synth.call(synths, ...a);

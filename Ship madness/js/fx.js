@@ -380,6 +380,8 @@ const TRAILS = {
   rocketSmoke: { w: 0.22, grow: 1.5, life: 2.6, a: 0.55, fade: 1.2, rise: 0.45, c: [0.92, 0.91, 0.88], minD: 1.0, max: 110 },
   flareGlow: { glow: true, w: 0.14, grow: 0.2, life: 0.35, a: 0.9, fade: 1, rise: 0, c: [1, 0.22, 0.15], minD: 0.3, max: 30 },
   flareSmoke: { w: 0.15, grow: 0.8, life: 1.8, a: 0.3, fade: 1.2, rise: 0.4, c: [0.95, 0.7, 0.7], minD: 0.6, max: 60 },
+  incendGlow: { glow: true, w: 0.2, grow: 0.3, life: 0.3, a: 1, fade: 1, rise: 0, c: [1, 0.42, 0.1], minD: 0.4, max: 26 },
+  incendSmoke: { w: 0.16, grow: 1, life: 1.6, a: 0.42, fade: 1.3, rise: 0.4, c: [0.3, 0.28, 0.26], minD: 1.0, max: 60 },
   bombSmoke: { w: 0.18, grow: 0.8, life: 1.2, a: 0.3, fade: 1.3, rise: 0.2, c: [0.6, 0.6, 0.58], minD: 1.0, max: 50 },
   streak: { w: 0.14, grow: 0.8, life: 1.4, a: 0.5, fade: 1.3, rise: 0.4, c: [0.22, 0.21, 0.2], minD: 0.35, max: 60 },
 };
@@ -521,7 +523,7 @@ export const FX = {
   // ---- a gun going off at (x, y, z) pointing along (dx, dy, dz); kind = the projectile ('ball', 'ac', 'heavy',
   // 'mortar', 'rocket', 'torpedo'); vx, vz = the ship's speed (the smoke is left behind as it sails on)
   muzzle(x, y, z, dx, dy, dz, kind = 'ball', vx = 0, vz = 0) {
-    const S = { ac: 0.42, ball: 1, heavy: 1.55, mortar: 1.05, rocket: 0.55, torpedo: 0.6 }[kind] ?? 1;
+    const S = { ac: 0.42, ball: 1, heavy: 1.55, mortar: 1.05, rocket: 0.55, torpedo: 0.6, flak: 0.6, incend: 1, cluster: 1.15, harpoon: 0.45 }[kind] ?? 1;
     const fx = G.fxScale ?? 1;
     // two directions across the barrel (for the ring of smoke and the side jets)
     let ux = dz, uy = 0, uz = -dx;

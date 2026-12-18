@@ -169,11 +169,13 @@ function fireBroadside(s, target, dist) {
     aimAndFire(s, c, target, dist, err, s.ghost ? 0.7 : 1, { isBot: true, ship: s });
   }
 }
+// how far away each gun type opens fire (the rest: 190 m)
+const AI_RANGE = { torpedo: 170, mortar: 150, ac: 120, flak: 140, cluster: 170, harpoon: 100 };
 // lead the target, turn and lift the gun, and fire when it bears. err = how sloppy (1 = normal)
 function aimAndFire(s, c, target, dist, err, reloadMul, owner) {
   if (c.cd > 0 || c.over) return false;
   const T = cannonOf(c);
-  const range = T.proj === 'torpedo' ? 170 : T.proj === 'mortar' ? 150 : T.proj === 'ac' ? 120 : 190;
+  const range = AI_RANGE[T.proj] ?? 190;
   if (dist > range) return false;
   const lead = s.velocity(v3).clone(), tv = target.velocity(v2);
   const flight = dist / (T.proj === 'torpedo' ? 22 : T.speed * 0.9);

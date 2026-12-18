@@ -1,11 +1,12 @@
 {
   "sfx": {
     "shot": [],
-    "shot_pistol": [], "shot_revolver": [], "shot_smg": [], "shot_ak": [], "shot_lmg": [], "shot_shotgun": [], "shot_sniper": [],
+    "shot_pistol": [], "shot_revolver": [], "shot_smg": [], "shot_ak": [], "shot_lmg": [], "shot_shotgun": [], "shot_sniper": [], "shot_mg": [],
     "shot_pistol_quiet": [], "shot_smg_quiet": [], "shot_ak_quiet": [],
     "empty": [], "reload": [], "pump": [],
     "cannon": ["Cannon 1.mp3", "Cannon 2.mp3", "Cannon 3.mp3", "Cannon 4.mp3"],
     "cannon_autocannon": [], "cannon_mortar": [], "cannon_rockets": [], "cannon_torpedo": [],
+    "cannon_flak": [], "cannon_incendiary": [], "cannon_cluster": [], "cannon_harpoon": [],
     "whiz": [], "incoming": [], "clink": [], "breech": [], "rocket": [],
     "c4": ["C4 explosion.mp3"],
     "boom": [], "nuke": [], "jet": [], "siren": [],

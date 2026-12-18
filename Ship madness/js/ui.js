@@ -12,6 +12,7 @@ import { openSettings, closeSettings, initSettings } from './settings.js';
 import { kn } from './keys.js';
 import { talking } from './voice.js';
 import { openOnline } from './lobby.js';
+import { initSaves, render as renderSaves } from './saves.js';
 
 const $ = id => document.getElementById(id);
 const SCREENS = ['menu', 'sandbox', 'ffa', 'camp', 'online', 'garage', 'settings', 'pause', 'results'];
@@ -21,7 +22,7 @@ let back = 'menu', current = null, H = null;
 export function show(id) {
   if (current === 'settings' && id !== 'settings') closeSettings();
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
-  if (id === 'menu') refreshProfile();
+  if (id === 'menu') { refreshProfile(); if (!$('tab-saves').classList.contains('hidden')) renderSaves(); }
   if (id === 'settings') openSettings();
   if (id === 'online') openOnline();
   if (!SUB.has(id)) back = id || back;
@@ -80,9 +81,11 @@ export function initUI(h) {
   }));
   document.querySelectorAll('.nav-btn[data-tab]').forEach(b => b.onclick = () => {
     document.querySelectorAll('.nav-btn').forEach(x => x.classList.toggle('on', x === b));
-    for (const t of ['play', 'news']) $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
+    for (const t of ['play', 'news', 'saves']) $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
+    if (b.dataset.tab === 'saves') renderSaves();
     sfx.click();
   });
+  initSaves({ refresh: refreshProfile, toast });
   // segmented option groups
   document.querySelectorAll('.screen .seg[data-value]').forEach(seg => {
     const sync = () => seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === seg.dataset.value));

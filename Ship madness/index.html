@@ -73,8 +73,10 @@
     <button class="nav-btn on" data-tab="play"><i>▶</i>PLAY</button>
     <button class="nav-btn" data-go="garage"><i>🛠</i>GARAGE</button>
     <button class="nav-btn" data-go="settings"><i>⚙</i>SETTINGS</button>
+    <button class="nav-btn" data-tab="saves"><i>💾</i>SAVES</button>
     <button class="nav-btn" data-tab="news"><i>📰</i>WHAT'S NEW</button>
   </nav>
+  <section id="tab-saves" class="menu-main hidden"></section>
   <section id="tab-play" class="menu-main">
     <h2 class="section-title">Choose a mode</h2>
     <div class="mode-cards">
@@ -99,6 +101,37 @@
   <section id="tab-news" class="menu-main hidden">
     <h2 class="section-title">What's new</h2>
     <div class="news card-glass">
+      <h3>v0.6.34 · Saves</h3>
+      <ul>
+        <li>A new SAVES tab in the main menu shows your save: your name, plus your levels and FT in each mode.</li>
+        <li>Export your save to a .json file, or copy it as text. Load it again later from a file or pasted text, even on another computer. You choose what to take: your progress, your settings, your key binds.</li>
+        <li>Backups: keep up to 12 copies of your save in the browser, then load, export, rename or delete them.</li>
+        <li>Reset just one part (Free-for-all, Campaign, the Sandbox loadout, or your name and colours), all your progress, or wipe everything.</li>
+        <li>Every load, import and reset first keeps your old save as a "Before the last change" backup, so you can undo it.</li>
+        <li>Anything that deletes needs a second click. Broken or edited save files are repaired when they're read, so they can't break the game.</li>
+      </ul>
+      <h3>v0.6.33 · Fixes for lifeboats, snapped ships and Free-for-all</h3>
+      <ul>
+        <li>Online: driving a lifeboat as a guest now responds at once. Before, it lagged behind your keys by your ping.</li>
+        <li>The lifeboat's machine gun has its own sound now, instead of the plain gunshot.</li>
+        <li>Online: the host now checks the lifeboat controls and machine gun ammo a guest sends, so the gun can't be refilled for free.</li>
+        <li>A ship that has snapped in two no longer bumps other ships or lifeboats with the half that broke off.</li>
+        <li>Two ships lined up exactly on top of each other no longer pass straight through each other.</li>
+        <li>Free-for-all: the results screen shows your real place (it used to say #2 for almost everyone). If you're still afloat when the time runs out, it says so.</li>
+        <li>Campaign: in a storm stop, a late raider could turn up in your next game if you left within 40 seconds. Fixed.</li>
+        <li>Sound files: new slots for the lifeboat machine gun and the four v0.6.32 guns (see audio/README.txt).</li>
+      </ul>
+      <h3>v0.6.32 · Four new deck guns, and enemies with better guns</h3>
+      <ul>
+        <li>Flak gun (level 3): twin quick-firing barrels. The shells burst in the air when they pass close to someone or just over a deck. The blast is wide but weak: it sweeps crews off the deck and only makes small holes.</li>
+        <li>Incendiary gun (level 5): shells full of burning oil. They make small holes, but almost every hit sets the deck on fire in several places. Bring buckets.</li>
+        <li>Cluster gun (level 8): a fat shell that breaks into 6 bomblets just before it lands. You get a spread of small blasts across a whole deck.</li>
+        <li>Harpoon gun (level 10): fires a steel harpoon on a cable. It punches deep into a hull, then a winch drags the two ships side by side for 10 seconds. Time to board. Pull too hard and the cable snaps.</li>
+        <li>Each new gun has its own model, recoil, muzzle flash, shell trail and sound. In the Garage, click a gun mount on your ship to fit one.</li>
+        <li>Campaign raiders now carry better guns the further you sail. Easy holds them back a stop. Hard and Ferryman bring them sooner. By the Ferryman's stop there are no plain deck guns left.</li>
+        <li>Free-for-all: at the start, every AI rival's ship spins a chance wheel for its guns. Half of them get the plain deck gun, and each better gun is rarer, down to the mortar, the rarest of all.</li>
+        <li>In Sandbox, spawned enemy ships get a random gun on each pair from the same wheel.</li>
+      </ul>
       <h3>v0.6.31 · The lifeboat, rebuilt</h3>
       <ul>
         <li>The lifeboat now hangs in davits over the side of the ship, not off the stern. It hangs on the side away from the nearest enemy. If the enemy comes round to that side and stays there, the crew hoist it and swing it across.</li>

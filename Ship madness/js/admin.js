@@ -5,6 +5,7 @@ import { G, S, rand, isGuest } from './state.js';
 import { spawnShip, SHIP_TYPES } from './ship.js';
 import { populateShip, spawnCrate, spawnShark, clearSharks, addPlanks, LOOT } from './entities.js';
 import { makeAI } from './ai.js';
+import { spinWheel } from './cannons.js';
 import { WEAPONS, PRIMARIES, SECONDARIES, armNuke, callAirstrike, hitscan, gunState } from './weapons.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
@@ -31,7 +32,9 @@ function aimPoint(who) {
 }
 export function spawnEnemy(key, ghost = false, who = G.me) {
   const a = ahead(who, rand(110, 160), rand(-40, 40));
-  const s = spawnShip(key, { team: 'enemy', x: a.x, z: a.z, yaw: a.yaw + Math.PI + rand(-0.5, 0.5), guns: SHIP_TYPES[key].maxGuns, ghost, hpMult: ghost ? 2 : 1, name: (ghost ? 'Ghost ' : 'Raider ') + SHIP_TYPES[key].name.toLowerCase() });
+  // v0.6.32: each gun pair gets a spin of the FFA chance wheel (cannons.js)
+  const guns = SHIP_TYPES[key].maxGuns, gunTypes = Array.from({ length: guns }, () => spinWheel());
+  const s = spawnShip(key, { team: 'enemy', x: a.x, z: a.z, yaw: a.yaw + Math.PI + rand(-0.5, 0.5), guns, gunTypes, ghost, hpMult: ghost ? 2 : 1, name: (ghost ? 'Ghost ' : 'Raider ') + SHIP_TYPES[key].name.toLowerCase() });
   populateShip(s); G.hookShip?.(s); makeAI(s);
   G.announce?.(`☠️ An enemy ${SHIP_TYPES[key].name.toLowerCase()} appeared!`, 'bad');
 }

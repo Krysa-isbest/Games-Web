@@ -8,7 +8,7 @@ import { nukeZone, updateZone, nukeBlast, updateNukeFx, clearNukeFx } from './nu
 import { sfx } from './sfx.js';
 import { IN } from './input.js';
 import { hit } from './keys.js';
-import { CANNONS, cannonOf } from './cannons.js';
+import { CANNONS, cannonOf, TWIN } from './cannons.js';
 import { buildGun, VM, vmMat, makeArm, setArm, poseRig, SHOULDER_R, SHOULDER_L } from './viewmodels.js';
 
 // att = attachment slots the gun accepts
@@ -109,12 +109,13 @@ export function bulletImpact(hit, dmg, vox, by) {
 
 // ---------- explosions ----------
 // on guests (or with visualOnly) an explosion is only fire and smoke: the host does the damage
-export function explode(pos, { r = 2, power = 6, dmg = 100, owner = null, sound = true, fire = 0.3, fromProj = false, visualOnly = false, surf } = {}) {
+// reach = how far it hurts people (default 2.6 × r; flak reaches much further than it breaks blocks)
+export function explode(pos, { r = 2, power = 6, dmg = 100, owner = null, sound = true, fire = 0.3, fromProj = false, visualOnly = false, surf, reach } = {}) {
   if (!visualOnly && !isGuest()) {
     for (const s of G.ships) if (!s.gone && Math.hypot(s.x - pos.x, s.z - pos.z) < s.hl + r + 2) s.damageSphere(pos, r, power, owner, pos.y > waveHeight(pos.x, pos.z) + 0.3 ? fire : 0);
     for (const t of targets()) {
       const c = t.center(tmp);
-      const d = c.distanceTo(pos), R = r * 2.6;
+      const d = c.distanceTo(pos), R = reach ?? r * 2.6;
       if (d >= R) continue;
       if (t.isShark) t.stun(8, pos);
       else if (!(t.isPlayer && owner?.isPlayer && owner !== t && !G.ff)) t.hurt(dmg * (1 - d / R), owner, 'boom', pos);
@@ -147,16 +148,42 @@ export const PSPEC = {
   torpedo: { grav: 9.8, r: 2.1, power: 13, dmg: 150, hit: 0, fire: 0, run: 24 },
   bomb: { grav: 4, r: 2.6, power: 10, dmg: 150, fire: 0.6 },
   flare: { grav: 9.8 }, grenade: { grav: 9.8 },
+  // v0.6.32: prox = bursts this close to a person (or just over a deck); burn = extra fires lit on a hull hit;
+  // split = bomblets the cluster shell breaks into before it lands
+  flak: { grav: 9.8, r: 0.9, power: 3, dmg: 60, hit: 40, fire: 0.05, reach: 7, prox: 3.2, deck: 2.2 },
+  incend: { grav: 9.8, r: 1.0, power: 5, dmg: 45, hit: 60, fire: 0.95, burn: 2, near: 3 },
+  cluster: { grav: 9.8, r: 1.1, power: 6, dmg: 60, hit: 70, fire: 0.2, near: 4, split: 6 },
+  bomblet: { grav: 9.8, r: 0.85, power: 5.5, dmg: 50, hit: 40, fire: 0.15, near: 3 },
+  harpoon: { grav: 7, r: 0.7, power: 9, dmg: 30, hit: 120, fire: 0 },
 };
+// harpoon cables (v0.6.32): how long they hold, the winch speed, how hard they pull, when they snap
+const HOOK = { time: 10, reel: 3, pull: 0.7, maxK: 7, snap: 30 };
 const acMat = new THREE.MeshBasicMaterial({ color: '#ffd27a' });
 // the ribbons each kind of shot draws behind it (see TRAILS in fx.js)
 const SHELL_TRAILS = {
   ball: ['tracer', 'shellSmoke'], heavy: ['tracerBig', 'shellSmokeBig'], ac: ['tracerAc'], mortar: ['fuse', 'mortarSmoke'],
   rocket: ['rocketFlame', 'rocketSmoke'], flare: ['flareGlow', 'flareSmoke'], bomb: ['bombSmoke'],
+  flak: ['tracerAc'], incend: ['incendGlow', 'incendSmoke'], cluster: ['tracer', 'shellSmoke'], bomblet: ['fuse'],
 };
-const endTrails = pr => { for (const t of pr.tr || []) FX.trailEnd(t); pr.tr = null; };
+// (a harpoon's cable goes with it: v0.6.32)
+const endTrails = pr => { for (const t of pr.tr || []) FX.trailEnd(t); pr.tr = null; if (pr.rope) { G.scene.remove(pr.rope); pr.rope = null; } };
 const rocketMat = new THREE.MeshStandardMaterial({ color: '#d8d4c8', metalness: 0.4, roughness: 0.5 });
 const torpMat = new THREE.MeshStandardMaterial({ color: '#3a4046', metalness: 0.6, roughness: 0.4 });
+const incMat = new THREE.MeshBasicMaterial({ color: '#ff7a1a' });
+const ropeGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
+const ropeMat = new THREE.MeshStandardMaterial({ color: '#2b2722', roughness: 0.9 });
+const harpGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6);
+const UP = new THREE.Vector3(0, 1, 0), ropeV = new THREE.Vector3();
+function ropeMesh() { const m = new THREE.Mesh(ropeGeo, ropeMat); m.castShadow = true; G.scene.add(m); return m; }
+// stretch a cable between two points
+function setRope(m, a, b) {
+  const d = ropeV.copy(b).sub(a), len = d.length();
+  m.visible = len > 0.05;
+  if (!m.visible) return;
+  m.position.copy(a).addScaledVector(d, 0.5);
+  m.scale.set(1, len, 1);
+  m.quaternion.setFromUnitVectors(UP, d.divideScalar(len));
+}
 
 export function fireCannon(ship, c, owner, reloadMul = 1) {
   const T = cannonOf(c);
@@ -179,7 +206,7 @@ export function fireCannon(ship, c, owner, reloadMul = 1) {
     const d = dir.clone();
     if (n > 1) { d.x += rand(-0.02, 0.02); d.y += rand(-0.012, 0.02); d.z += rand(-0.02, 0.02); d.normalize(); }
     if (T.proj === 'ac') { d.x += rand(-0.006, 0.006); d.y += rand(-0.006, 0.006); d.normalize(); }
-    const fire = () => addProjectile(T.proj, pos.clone().addScaledVector(d, i * 0.1), d.clone().multiplyScalar(T.speed).add(base), guest ? null : owner, { from: ship, by, visual: guest });
+    const fire = () => addProjectile(T.proj, pos.clone().addScaledVector(d, i * 0.1), d.clone().multiplyScalar(T.speed).add(base), guest ? null : owner, { from: ship, by, visual: guest, gun: c });
     if (i === 0) fire(); else setTimeout(fire, i * 110);
   }
   cannonFx(ship, c, pos, dir, T.proj);
@@ -200,20 +227,20 @@ function mountPoint(c, name, fallback) {
 export function cannonFx(ship, c, pos, dir, proj) {
   if (c) {
     c.shots = (c.shots || 0) + 1; c.shotT = G.t;
-    if (proj === 'ac') c[c.shots & 1 ? 'shotTB' : 'shotTA'] = G.t;
+    if (TWIN.has(proj)) c[c.shots & 1 ? 'shotTB' : 'shotTA'] = G.t;
   }
   const vel = ship?.velocity ? ship.velocity(new THREE.Vector3()) : null;
   const odd = (c?.shots || 0) & 1;
   const n = proj === 'rocket' && c ? cannonOf(c).salvo || 1 : 1;
   for (let i = 0; i < n; i++) {
     const go = () => {
-      const p = mountPoint(c, proj === 'ac' ? (odd ? 'tipB' : 'tipA') : proj === 'rocket' ? 'tip' + i : 'tip', pos);
+      const p = mountPoint(c, TWIN.has(proj) ? (odd ? 'tipB' : 'tipA') : proj === 'rocket' ? 'tip' + i : 'tip', pos);
       FX.muzzle(p.x, p.y, p.z, dir.x, dir.y, dir.z, proj, vel?.x || 0, vel?.z || 0);
       if (proj === 'rocket') { const r = mountPoint(c, 'rear' + i, null); if (r) FX.backblast(r.x, r.y, r.z, -dir.x, -dir.y, -dir.z); if (i) sfx.rocket(p); }
     };
     if (i === 0) go(); else setTimeout(go, i * 110);
   }
-  const big = proj === 'ac' ? 0.35 : proj === 'torpedo' ? 0.5 : proj === 'heavy' ? 1.3 : 1;
+  const big = { ac: 0.35, flak: 0.45, torpedo: 0.5, harpoon: 0.4, heavy: 1.3, cluster: 1.1 }[proj] ?? 1;
   if (G.me && G.camera && G.camera.position.distanceTo(pos) < 6) G.shake = Math.max(G.shake || 0, 0.5 * big);
 }
 export function addProjectile(kind, pos, vel, owner, extra = {}) {
@@ -226,18 +253,29 @@ export function addProjectile(kind, pos, vel, owner, extra = {}) {
   else if (kind === 'mortar') mat = bombMat;
   else if (kind === 'rocket') { geo = new THREE.CylinderGeometry(0.07, 0.07, 0.9, 8); mat = rocketMat; }
   else if (kind === 'torpedo') { geo = new THREE.CapsuleGeometry(0.22, 1.6, 4, 10); mat = torpMat; }
+  else if (kind === 'flak') mat = shellMat;
+  else if (kind === 'incend') mat = incMat;
+  else if (kind === 'cluster' || kind === 'bomblet') mat = bombMat;
+  else if (kind === 'harpoon') { geo = harpGeo; mat = torpMat; }
   const mesh = new THREE.Mesh(geo, mat);
   if (kind === 'flare') mesh.scale.setScalar(0.5);
-  if (kind === 'ball') mesh.scale.set(0.6, 0.6, 1.4);
+  if (kind === 'ball' || kind === 'incend') mesh.scale.set(0.6, 0.6, 1.4);
+  if (kind === 'flak') mesh.scale.set(0.4, 0.4, 1);
+  if (kind === 'cluster') mesh.scale.set(0.9, 0.9, 1.5);
+  if (kind === 'bomblet') mesh.scale.setScalar(0.55);
   if (kind === 'heavy') mesh.scale.set(0.85, 0.85, 2);
   if (kind === 'ac') mesh.scale.set(0.25, 0.25, 1.2);
   if (kind === 'mortar') mesh.scale.setScalar(1.25);
   mesh.position.copy(pos); mesh.castShadow = true;
   G.scene.add(mesh);
   const tr = (SHELL_TRAILS[kind] || []).map(k => FX.trail(k, pos.x, pos.y, pos.z)).filter(Boolean);
-  PROJ.push({ kind, spec: PSPEC[kind] || PSPEC.ball, pos: pos.clone(), vel: vel.clone(), owner, mesh, tr, life: kind === 'grenade' ? 2.6 : kind === 'torpedo' ? 16 : 12, ...extra });
-  // f = the ship that fired it: guests need it too, or their copy of the shell can hit their copy of that ship
-  if (isHost()) G.netFx?.({ k: 'proj', kind, p: [pos.x, pos.y, pos.z], v: [vel.x, vel.y, vel.z], by: extra.by ?? undefined, f: extra.from?.id });
+  const pr = { kind, spec: PSPEC[kind] || PSPEC.ball, pos: pos.clone(), vel: vel.clone(), owner, mesh, tr, life: kind === 'grenade' ? 2.6 : kind === 'torpedo' ? 16 : 12, age: 0, ...extra };
+  if (kind === 'harpoon' && pr.gun) pr.rope = ropeMesh();          // the cable runs out behind it
+  PROJ.push(pr);
+  // f = the ship that fired it: guests need it too, or their copy of the shell can hit their copy of that ship;
+  // i = which of its guns (a harpoon's cable starts there)
+  const gi = extra.gun && extra.from?.cannons ? extra.from.cannons.indexOf(extra.gun) : -1;
+  if (isHost()) G.netFx?.({ k: 'proj', kind, p: [pos.x, pos.y, pos.z], v: [vel.x, vel.y, vel.z], by: extra.by ?? undefined, f: extra.from?.id, i: gi >= 0 ? gi : undefined });
 }
 // the flight path of a shot (for the dashed aiming line); `grav` per gun type
 export function arcPoints(pos, vel, grav = 9.8, n = 70) {
@@ -297,13 +335,21 @@ export function updateProjectiles(dt) {
       const d = t.hitTest(prev, dir, hit ? hit.dist : len);
       if (d) hit = { dist: d.dist, point: prev.clone().addScaledVector(dir, d.dist), target: t };
     }
+    pr.age += dt;
+    // flak: bursts in the air next to a person or just over a deck (v0.6.32)
+    if (sp.prox && !hit && (pr.clear || !pr.from)) { const b = flakFuse(pr, prev, dir, len); if (b) hit = { point: b, burst: true }; }
     // tracers and smoke trails follow the shot (v0.6.16: ribbons instead of puffs)
     if (pr.tr) { const tp = hit ? hit.point : pr.pos; for (const t of pr.tr) FX.trailTo(t, tp.x, tp.y, tp.z); }
+    if (pr.rope) { const a = mountPoint(pr.gun, 'tip', null); if (a && !pr.gun.lost) setRope(pr.rope, a, hit ? hit.point : pr.pos); else pr.rope.visible = false; }
     shellSounds(pr, prev, dir, len);
     if (pr.kind === 'flare') FX.fire(pr.pos.x, pr.pos.y, pr.pos.z, 0.5);
     if (pr.kind === 'rocket' && Math.random() < 0.35) FX.fire(pr.pos.x - dir.x * 0.5, pr.pos.y - dir.y * 0.5, pr.pos.z - dir.z * 0.5, 0.3);
     const sea = waveHeight(pr.pos.x, pr.pos.z);
     const gr = groundHeight(pr.pos.x, pr.pos.z, pr.pos.y + 0.3);
+    // the cluster shell breaks open about half a second before it would land (v0.6.32)
+    if (sp.split && !hit && pr.vel.y < 0 && pr.age > 0.3 && (pr.pos.y - Math.max(sea, gr)) / -pr.vel.y < 0.55) {
+      splitCluster(pr, vis); endTrails(pr); G.scene.remove(pr.mesh); PROJ.splice(i, 1); continue;
+    }
     let done = false;
     if (pr.kind === 'grenade') {
       if (hit) { pr.pos.copy(hit.point).addScaledVector(hit.normal, 0.08); const n = hit.normal; const vn = pr.vel.dot(n); pr.vel.addScaledVector(n, -1.6 * vn).multiplyScalar(0.45); if (Math.abs(vn) > 1.5) sfx.bounce(pr.pos); }
@@ -316,7 +362,13 @@ export function updateProjectiles(dt) {
       const p = hit.point;
       if (pr.kind === 'flare') { if (!vis) landFlare(p, hit.ship, pr.owner); }
       else if (pr.kind === 'torpedo') boom(p, { ...sp, r: 1.2, power: 6 });         // dropped onto a deck: a dud-ish blast
-      else { if (hit.target && !vis) hit.target.hurt(sp.hit, pr.owner, 'cannon'); boom(p, hit.ship ? { ...sp, surf: 'hull' } : sp); }
+      else if (pr.kind === 'harpoon') harpoonHit(pr, hit, dir, vis, boom);
+      else {
+        if (hit.target && !vis) hit.target.hurt(sp.hit, pr.owner, 'cannon');
+        boom(p, hit.ship ? { ...sp, surf: 'hull' } : sp);
+        if (pr.kind === 'flak') flakPuff(p);
+        if (sp.burn) burnAt(hit, sp, vis);
+      }
       done = true;
     } else if (pr.pos.y < sea && !insideAnyHull(pr.pos)) {
       if (pr.kind === 'torpedo') {         // splash in, then run
@@ -328,7 +380,7 @@ export function updateProjectiles(dt) {
       if (pr.kind === 'bomb') boom(pr.pos, sp);
       else if (pr.kind === 'flare') { if (!vis) landFlare(pr.pos, null, pr.owner); }
       else {
-        const s = sp.small ? 0.7 : pr.kind === 'mortar' ? 3.2 : pr.kind === 'heavy' ? 3 : 2.4;
+        const s = sp.small ? 0.7 : SPLASH[pr.kind] ?? 2.4;
         FX.shellSplash(pr.pos.x, sea, pr.pos.z, s); sfx.splash(pr.pos, Math.min(s, 2.4) * 0.8);
         if (!vis && sp.near) nearMissDamage(pr, sp.near);
       }
@@ -338,17 +390,119 @@ export function updateProjectiles(dt) {
       const a = prev, b = pr.pos;
       for (let k = 0; k < 6; k++) { tmp3.lerpVectors(a, b, 0.5); if (groundHeight(tmp3.x, tmp3.z, tmp3.y + 0.3) > tmp3.y) b.copy(tmp3); else a.copy(tmp3); }
       if (pr.kind === 'flare') { if (!vis) landFlare(pr.pos, null, pr.owner); }
-      else boom(pr.pos, { ...sp, power: 1, surf: 'ground' });
+      else if (pr.kind === 'harpoon') { FX.dust(pr.pos.x, pr.pos.y, pr.pos.z, new THREE.Color('#9a8a6a')); sfx.hook(pr.pos); }     // stuck in the rock
+      else { boom(pr.pos, { ...sp, power: 1, surf: 'ground' }); if (sp.burn) burnAt({ point: pr.pos }, sp, vis); }
       done = true;
     }
     if (done || pr.life <= 0) { endTrails(pr); G.scene.remove(pr.mesh); PROJ.splice(i, 1); continue; }
     pr.mesh.position.copy(pr.pos);
-    if (pr.kind !== 'grenade' && pr.kind !== 'flare') { pr.mesh.lookAt(tmp.copy(pr.pos).add(pr.vel)); if (pr.kind === 'bomb' || pr.kind === 'rocket' || pr.kind === 'torpedo') pr.mesh.rotateX(Math.PI / 2); }
+    if (pr.kind !== 'grenade' && pr.kind !== 'flare') { pr.mesh.lookAt(tmp.copy(pr.pos).add(pr.vel)); if (pr.kind === 'bomb' || pr.kind === 'rocket' || pr.kind === 'torpedo' || pr.kind === 'harpoon') pr.mesh.rotateX(Math.PI / 2); }
   }
 }
+const SPLASH = { mortar: 3.2, heavy: 3, flak: 1.2, incend: 2, cluster: 2.4, bomblet: 1.1, harpoon: 1 };
+
+// ---------- the v0.6.32 guns: flak, incendiary, cluster, harpoon ----------
+const fz = new THREE.Vector3(), fz2 = new THREE.Vector3();
+// flak's proximity fuse: where it passes close to a person (not the gun's own crew), or just over a deck
+function flakFuse(pr, prev, dir, len) {
+  const sp = pr.spec;
+  for (const t of targets()) {
+    if (t.isShark) continue;
+    const c = t.center(fz);
+    if (pr.from && !pr.from.gone && pr.from.inBox(pr.from.toLocal(fz2.copy(c)), 3)) continue;     // our own crew
+    const k = clamp(fz2.copy(c).sub(prev).dot(dir), 0, len);
+    const q = fz2.copy(prev).addScaledVector(dir, k);
+    if (q.distanceTo(c) < sp.prox) return q.clone();
+  }
+  for (const s of G.ships) {
+    if (s.gone || s.sinking || s === pr.from || Math.hypot(s.x - pr.pos.x, s.z - pr.pos.z) > s.hl + 4) continue;
+    if (s.inBox(s.toLocal(fz2.copy(pr.pos)), sp.deck)) return pr.pos.clone();
+  }
+  return null;
+}
+// the black puff a flak shell leaves
+function flakPuff(p) { for (let k = 0; k < 5; k++) FX.smoke(p.x + rand(-0.6, 0.6), p.y + rand(-0.4, 0.4), p.z + rand(-0.6, 0.6), 1.1, true); }
+// burning oil splashed around a hit; on a hull it lights more fires
+function burnAt(hit, sp, vis) {
+  const p = hit.point;
+  for (let k = 0; k < 6; k++) FX.fire(p.x + rand(-1, 1), p.y + rand(0, 0.8), p.z + rand(-1, 1), 0.9);
+  if (vis || !hit.ship) return;
+  // the oil runs in over the deck from where it hit (towards the centre line, along the ship)
+  const s = hit.ship, lp = s.toLocal(tmp3.copy(p));
+  for (let k = 0; k < (sp.burn || 0); k++) s.ignite(fz.set(lp.x * rand(0.15, 0.8), 0, lp.z + rand(-2, 2)), true);
+}
+// the cluster shell pops open into bomblets (guests only see the pop: the host's bomblets come over the net)
+function splitCluster(pr, vis) {
+  const p = pr.pos, n = pr.spec.split;
+  FX.explosion(p.x, p.y, p.z, 0.5); sfx.boom(p, 0.25);
+  if (vis) return;
+  for (let k = 0; k < n; k++) {
+    const a = k / n * Math.PI * 2 + rand(-0.3, 0.3), s = rand(2.5, 5);
+    const v = pr.vel.clone().multiplyScalar(0.9); v.x += Math.cos(a) * s; v.z += Math.sin(a) * s; v.y += rand(-2, 1);
+    addProjectile('bomblet', p.clone(), v, pr.owner, { from: pr.from, clear: true });
+  }
+}
+// a harpoon punches deep into a hull and its cable holds on: the winch drags the two ships together
+function harpoonHit(pr, hit, dir, vis, boom) {
+  const p = hit.point, s = hit.ship;
+  if (hit.target && !vis) hit.target.hurt(pr.spec.hit, pr.owner, 'cannon');
+  boom(p, { ...pr.spec, sound: false, surf: s ? 'hull' : undefined });
+  sfx.hook(p);
+  if (!s || vis) return;
+  s.damageSphere(tmp3.copy(p).addScaledVector(dir, 1.3), 0.9, pr.spec.power * 0.8, pr.owner);
+  if (pr.from && !pr.from.gone && pr.gun && !pr.gun.lost && s !== pr.from && !s.sinking) addHook(pr.from, pr.gun, s, s.toLocal(p.clone()));
+}
+const HOOKS = [];
+let hookN = 0;
+const gunTip = h => mountPoint(h.c, 'tip', null) || h.a.cannonMuzzle(h.c)[0];
+function addHook(a, c, b, lp, t = HOOK.time, id = ++hookN) {
+  for (let k = HOOKS.length - 1; k >= 0; k--) if (HOOKS[k].c === c) dropHook(k, false);     // one cable per gun
+  const h = { id, a, c, b, lp: lp.clone(), t, mesh: ropeMesh() };
+  const pa = gunTip(h), pb = b.toWorld(tmp3.copy(lp));
+  h.len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
+  h.min = 2.5;            // the gun stands at one hull's side, the hook is in the other's: they end up side by side
+  HOOKS.push(h);
+  if (isHost()) G.netFx?.({ k: 'hook', id, a: a.id, i: a.cannons.indexOf(c), b: b.id, lp: [lp.x, lp.y, lp.z], t });
+  return h;
+}
+function dropHook(k, tell = true) {
+  const h = HOOKS[k];
+  G.scene.remove(h.mesh); HOOKS.splice(k, 1);
+  if (tell && isHost()) G.netFx?.({ k: 'unhook', id: h.id });
+}
+function updateHooks(dt) {
+  for (let k = HOOKS.length - 1; k >= 0; k--) {
+    const h = HOOKS[k];
+    h.t -= dt;
+    if (h.t <= 0 || h.a.gone || h.b.gone || h.a.sinking || h.b.sinking || h.c.lost) { dropHook(k); continue; }
+    const pa = gunTip(h), pb = h.b.toWorld(tmp3.copy(h.lp));
+    const dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz) || 1;
+    if (d > h.len + HOOK.snap) { sfx.hook(pa); dropHook(k); continue; }          // pulled too far: it snaps
+    if (!isGuest()) {
+      h.len = Math.max(h.min, Math.min(h.len, d) - HOOK.reel * dt);
+      if (d > h.len) {
+        // the lighter ship moves more (mass ~ length²)
+        const ux = dx / d, uz = dz / d, acc = (d - h.len) * HOOK.pull * dt;
+        const ma = h.a.hl * h.a.hl, mb = h.b.hl * h.b.hl, sa = 2 * mb / (ma + mb), sb = 2 * ma / (ma + mb);
+        if (-(h.b.kx * ux + h.b.kz * uz) < HOOK.maxK) { h.b.kx -= ux * acc * sb; h.b.kz -= uz * acc * sb; }
+        if (h.a.kx * ux + h.a.kz * uz < HOOK.maxK) { h.a.kx += ux * acc * sa; h.a.kz += uz * acc * sa; }
+      }
+    }
+    setRope(h.mesh, pa, pb);
+  }
+}
+// online: the host tells guests about cables (they only draw them; the ships move on the host)
+export function hookNet(m, shipById) {
+  if (!isGuest()) return;
+  const a = shipById(m.a), b = shipById(m.b), c = a?.cannons?.[m.i];
+  if (a && b && c) addHook(a, c, b, new THREE.Vector3(...m.lp), m.t, m.id);
+}
+export function unhookNet(id) { const k = HOOKS.findIndex(h => h.id === id); if (k >= 0) dropHook(k, false); }
+export const hookCount = () => HOOKS.length;
+export const projCount = kind => kind ? PROJ.filter(p => p.kind === kind).length : PROJ.length;
 // v0.6.17: a shell that flies close past you whizzes; a mortar bomb about to land near you whistles.
 // Not for shots fired right next to you (your own gun) - they get the bang instead.
-const WHIZ = { ac: 0, ball: 1, heavy: 1.5, mortar: 1, rocket: 0.7 };
+const WHIZ = { ac: 0, ball: 1, heavy: 1.5, mortar: 1, rocket: 0.7, flak: 0.5, incend: 1, cluster: 1, harpoon: 0.3 };
 const camTmp = new THREE.Vector3();
 function shellSounds(pr, prev, dir, len) {
   const big = WHIZ[pr.kind];
@@ -376,7 +530,11 @@ function nearMissDamage(pr, power = 5) {
     if (s.inBox(lp, 0.8)) s.damageSphere(pr.pos, 1.0, power, pr.owner);
   }
 }
-export function clearProjectiles() { for (const p of PROJ) G.scene.remove(p.mesh); PROJ.length = 0; FX.clearTrails(); }
+export function clearProjectiles() {
+  for (const p of PROJ) { G.scene.remove(p.mesh); if (p.rope) G.scene.remove(p.rope); }
+  PROJ.length = 0; FX.clearTrails();
+  while (HOOKS.length) dropHook(HOOKS.length - 1, false);
+}
 
 // ---------- airstrike ----------
 const STRIKES = [];
@@ -496,7 +654,7 @@ export function detonateC4(owner) {
 }
 function updateC4() { for (const c of G.c4s) c.led.visible = Math.sin(G.t * 10) > 0; }
 
-export function updateWeaponsWorld(dt) { updateProjectiles(dt); if (!isGuest()) updateStrikes(dt); updateNuke(dt); updateC4(); }
+export function updateWeaponsWorld(dt) { updateProjectiles(dt); updateHooks(dt); if (!isGuest()) updateStrikes(dt); updateNuke(dt); updateC4(); }
 export function resetWeaponsWorld() {
   clearProjectiles(); STRIKES.length = 0;
   for (const c of G.c4s) c.mesh.parent?.remove(c.mesh);

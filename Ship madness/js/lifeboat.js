@@ -15,6 +15,7 @@ import { sfx } from './sfx.js';
 import { IN } from './input.js';
 import { hitscan, bulletImpact } from './weapons.js';
 import { enemiesOf } from './ai.js';
+import { NET } from './net.js';
 
 // drift: the speed she settles to with nobody at the motor; coast: how fast she loses way then (m/s²)
 export const RAFT = { hp: 60, top: 9, back: 3, acc: 4.5, turn: 1.3, drift: 0.9, coast: 0.35 };
@@ -198,16 +199,18 @@ function fireMg(p, r) {
   if (hitN) { sfx.hit?.(hitN === 2); G.hitMarker = 0.18; G.hitHead = hitN === 2; }
   FX.flash(muzzle.x, muzzle.y, muzzle.z, 2);
   if (Math.random() < 0.5) FX.casing(muzzle.x - dir.x, muzzle.y - 0.1, muzzle.z - dir.z, rand(-0.5, 0.5) + Math.cos(r.yaw) * 1.5, rand(0.5, 1.2), rand(-0.5, 0.5) - Math.sin(r.yaw) * 1.5, null, 0.14);
-  sfx.shot('lmg', null);
+  sfx.shot('mg', null);              // v0.6.33: its own sound ("shot_mg" in audio/list.json, else "shot")
   p.pitch = clamp(p.pitch + rand(0.002, 0.006), MG.pmin, MG.pmax); p.yaw += rand(-0.004, 0.004);
   const r2 = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100];
-  G.netFx?.({ k: 'shot', w: 'lmg', a: r2(muzzle), b: r2(end), mg: r.id });
+  G.netFx?.({ k: 'shot', w: 'mg', a: r2(muzzle), b: r2(end), mg: r.id });
 }
 // host: a guest gunner's aim and ammo
 export function mgFromGuest(r, pid, gy, gp, mag, res) {
   if (!r.mg || r.riders[MG_SEAT] !== pid) return;
   r.mg.ty = clamp(+gy || 0, -MG.yaw, MG.yaw); r.mg.tp = clamp(+gp || 0, MG.pmin, MG.pmax);
-  r.mg.mag = clamp(Math.round(+mag || 0), 0, MG.mag); r.mg.res = clamp(Math.round(+res || 0), 0, MG.total);
+  // v0.6.33: the rounds left can only go down (a reload moves them from the box into the belt)
+  const m = clamp(Math.round(+mag || 0), 0, MG.mag), s = clamp(Math.round(+res || 0), 0, MG.total);
+  if (m + s <= r.mg.mag + r.mg.res) { r.mg.mag = m; r.mg.res = s; }
 }
 // every frame for every boat with a gun: swing it to where it points (smoothly for other people's guns), recoil
 function poseMg(r, dt) {
@@ -376,7 +379,7 @@ function makeRaft(id, ship) {
 }
 function sendRaft(r) {
   if (isGuest()) return;
-  const m = { k: 'raft', id: r.id, s: r.state, p: [Math.round(r.x * 100) / 100, Math.round(r.z * 100) / 100, Math.round(r.yaw * 1000) / 1000], hp: Math.round(r.hp), r: r.riders, sd: r.side };
+  const m = { k: 'raft', id: r.id, s: r.state, p: [Math.round(r.x * 100) / 100, Math.round(r.z * 100) / 100, Math.round(r.yaw * 1000) / 1000], v: Math.round(r.speed * 100) / 100, hp: Math.round(r.hp), r: r.riders, sd: r.side };
   if (r.mg) { m.mg = 1; m.g = [Math.round(r.mg.ty * 1000) / 1000, Math.round(r.mg.tp * 1000) / 1000]; m.a = [r.mg.mag, r.mg.res]; }
   G.netFx?.(m);
 }
@@ -447,9 +450,13 @@ export function updateLifeboats(dt) {
       continue;
     }
     if (isGuest()) {
-      const k = 1 - Math.exp(-dt * 8);
-      r.x += (r.nx - r.x) * k; r.z += (r.nz - r.z) * k;
-      r.yaw += Math.atan2(Math.sin(r.nyaw - r.yaw), Math.cos(r.nyaw - r.yaw)) * k;
+      if (G.me?.raft === r && G.me.raftSeat === 0) predictRaft(r, dt);
+      else {
+        const k = 1 - Math.exp(-dt * 8);
+        r.x += (r.nx - r.x) * k; r.z += (r.nz - r.z) * k;
+        r.yaw += Math.atan2(Math.sin(r.nyaw - r.yaw), Math.cos(r.nyaw - r.yaw)) * k;
+        r.speed = r.nv || 0;                       // (for the bow wave and the lifted bow)
+      }
     } else hostStep(r, dt);
     r.y = damp(r.y, waveHeight(r.x, r.z) - 0.05, 6, dt);
     r.mesh.position.set(r.x, r.y, r.z);
@@ -464,6 +471,29 @@ export function updateLifeboats(dt) {
 function hostStep(r, dt) {
   r.riders = r.riders.map(id => id && G.players.some(p => p.id === id && p.alive) ? id : null);
   const inp = r.riders[0] && r.inp && G.t - r.inp.t < 1.5 ? r.inp : null;
+  driveStep(r, inp, dt);
+  // ships: only once people are aboard (a ram hurts the boat, never the ship)
+  const fx = Math.sin(r.yaw), fz = Math.cos(r.yaw);
+  r.bumpT -= dt;
+  if (r.riders.some(Boolean)) for (const s of G.ships) {
+    if (s.sunk || s.gone) continue;
+    const lp = s.toLocal(v1.set(r.x, 0.3, r.z));
+    if (!s.inBox(lp, 1.6)) continue;
+    if (s.snapped && (lp.z - s.snapped.z) * s.snapped.side > 0) continue;       // where a snapped ship's lost half was
+    const hw = s.halfAt(clamp(lp.y / s.deckTop, 0, 1), clamp(lp.z / s.hl, -1, 1)) + 1.1;
+    if (Math.abs(lp.x) >= hw) continue;
+    lp.x = Math.sign(lp.x || 1) * hw;
+    const w = s.toWorld(lp); r.x = w.x; r.z = w.z;
+    const sv = s.velocity(v2), rel = Math.hypot(sv.x - fx * r.speed, sv.z - fz * r.speed);
+    if (rel > 2.5 && r.bumpT <= 0) { r.bumpT = 0.6; raftHurt(r, rel * 4); }
+    r.speed *= 0.5;
+  }
+  r.netT -= dt;
+  if (r.netT <= 0) { r.netT = 0.12; sendRaft(r); }
+}
+// the motor, the rudder, the drift and the shore (the host for every boat; a guest driver for his own, ahead of
+// the host's word: see predictRaft)
+function driveStep(r, inp, dt) {
   if (inp) {
     const thr = clamp(inp.thr, -1, 1), rud = clamp(inp.rud, -1, 1);
     const want = thr > 0 ? RAFT.top * thr : RAFT.back * thr;
@@ -481,22 +511,18 @@ function hostStep(r, dt) {
   const fx = Math.sin(r.yaw), fz = Math.cos(r.yaw);
   r.x += fx * r.speed * dt; r.z += fz * r.speed * dt;
   if (groundHeight(r.x, r.z) > -0.4) { r.x -= fx * r.speed * dt * 1.5; r.z -= fz * r.speed * dt * 1.5; r.speed *= -0.3; }
-  // ships: only once people are aboard (a ram hurts the boat, never the ship)
-  r.bumpT -= dt;
-  if (r.riders.some(Boolean)) for (const s of G.ships) {
-    if (s.sunk || s.gone) continue;
-    const lp = s.toLocal(v1.set(r.x, 0.3, r.z));
-    if (!s.inBox(lp, 1.6)) continue;
-    const hw = s.halfAt(clamp(lp.y / s.deckTop, 0, 1), clamp(lp.z / s.hl, -1, 1)) + 1.1;
-    if (Math.abs(lp.x) >= hw) continue;
-    lp.x = Math.sign(lp.x || 1) * hw;
-    const w = s.toWorld(lp); r.x = w.x; r.z = w.z;
-    const sv = s.velocity(v2), rel = Math.hypot(sv.x - fx * r.speed, sv.z - fz * r.speed);
-    if (rel > 2.5 && r.bumpT <= 0) { r.bumpT = 0.6; raftHurt(r, rel * 4); }
-    r.speed *= 0.5;
-  }
-  r.netT -= dt;
-  if (r.netT <= 0) { r.netT = 0.12; sendRaft(r); }
+}
+// v0.6.33: a guest at the motor moves his own boat at once (it used to wait a round trip for the host) and is
+// pulled gently towards where the host has it now: its last word moved on by its speed for the time it took
+// to get here. Far off (a ram, a shore the guest didn't see) = jump there.
+function predictRaft(r, dt) {
+  driveStep(r, r.inp && G.t - r.inp.t < 1.5 ? r.inp : null, dt);
+  const lead = clamp(((NET.ping.get('p0') || 80) / 2 + 60) / 1000, 0, 0.5) + (G.t - (r.netAt ?? G.t));
+  const tx = r.nx + Math.sin(r.nyaw) * (r.nv || 0) * lead, tz = r.nz + Math.cos(r.nyaw) * (r.nv || 0) * lead;
+  if (Math.hypot(tx - r.x, tz - r.z) > 6) { r.x = tx; r.z = tz; r.yaw = r.nyaw; r.speed = r.nv || 0; return; }
+  const k = 1 - Math.exp(-dt * 2);
+  r.x += (tx - r.x) * k; r.z += (tz - r.z) * k;
+  r.yaw += Math.atan2(Math.sin(r.nyaw - r.yaw), Math.cos(r.nyaw - r.yaw)) * k * 0.5;
 }
 
 // guests: the host's word on a boat
@@ -508,7 +534,8 @@ export function applyRaftNet(m) {
   if (m.sd && r.ship && r.state === 'docked' && m.sd !== r.side) { if (r.synced) startSwap(r, m.sd); else r.side = r.shownSide = m.sd; }
   r.synced = true;
   if (m.s === 'float' && r.state === 'docked') launchRaft(r);
-  if (m.p) { [r.nx, r.nz, r.nyaw] = m.p; }
+  if (m.p) { [r.nx, r.nz, r.nyaw] = m.p; r.netAt = G.t; }
+  if (m.v != null) r.nv = m.v;
   if (m.mg && !r.mg) addMg(r);
   if (r.mg && m.g && !(G.me?.raft === r && G.me.onMg)) { [r.mg.ty, r.mg.tp] = m.g; if (m.a) [r.mg.mag, r.mg.res] = m.a; }
   if (m.hp < r.hp && r.state === 'float') chips(r, r.hp - m.hp > 25 ? 4 : 2);       // a hit the host saw
@@ -561,8 +588,8 @@ export function rideRaft(p, dt) {
   p.swimming = false; p.underwater = false; p.inSea = false; p.oxygen = 1;
   if (p.raftSeat === 0) {
     const thr = (down('forward') ? 1 : 0) - (down('back') ? 1 : 0), rud = (down('left') ? 1 : 0) - (down('right') ? 1 : 0);
-    if (!isGuest()) r.inp = { thr, rud, t: G.t };
-    else {
+    r.inp = { thr, rud, t: G.t };                 // (a guest's own copy drives his prediction)
+    if (isGuest()) {
       r.sendT = (r.sendT || 0) - dt;
       if (r.sendT <= 0 || thr !== r.lastThr || rud !== r.lastRud) { r.sendT = 0.15; r.lastThr = thr; r.lastRud = rud; act('raftDrive', r.id, thr, rud); }
     }

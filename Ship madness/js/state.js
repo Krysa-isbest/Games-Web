@@ -1,5 +1,5 @@
 // Shared game state, settings, profile and small helpers.
-export const VERSION = 'Prototype v0.6.31';
+export const VERSION = 'Prototype v0.6.34';
 
 export const G = {
   scene: null, camera: null, renderer: null, sun: null,
@@ -23,13 +23,14 @@ export const nextId = () => ++uidN;
 export function bumpId(id) { if (typeof id === 'number' && id > uidN) uidN = id; }
 
 // ---------- settings ----------
-const SKEY = 'shipmadness.settings';
-export const S = Object.assign({
+export const SKEY = 'shipmadness.settings';
+export const defaultSettings = () => ({
   sens: 1, invertY: false, fov: 75, showFps: false, aimHelp: 'lead',
   vol: 0.7, sfxVol: 1, ambVol: 1, musicVol: 0.5, menuVol: 0.6,
   preset: 'high', scale: 1, shadows: 'high', ocean: 'high', particles: 'normal', view: 'far', aa: true, bodies: 'full',
   voice: true, voiceMode: 'ptt', mic: '', micVol: 1, voiceVol: 1, noise: true,
-}, safeLoad(SKEY));
+});
+export const S = Object.assign(defaultSettings(), safeLoad(SKEY));
 if (typeof S.shadows === 'boolean') S.shadows = S.shadows ? 'high' : 'off';
 export const PRESETS = {
   low: { scale: 0.7, shadows: 'off', ocean: 'low', particles: 'low', view: 'near', aa: false, bodies: 'simple' },
@@ -41,7 +42,7 @@ export function saveSettings() { localStorage.setItem(SKEY, JSON.stringify(S)); 
 
 // ---------- profile ----------
 // Every mode has its own level, Ferryman Tokens (FT), unlocks and kit. Sandbox owns everything.
-const PKEY = 'shipmadness.profile3';
+export const PKEY = 'shipmadness.profile3';
 export const newKit = () => ({
   ship: 'tug',
   ships: { tug: { guns: 0, armor: 0, pump: 0, engine: 0 } },   // modern ships come without guns: buy them
@@ -49,12 +50,14 @@ export const newKit = () => ({
   att: {},                  // weapon id -> { optic, muzzle, mag, grip }
 });
 export const newProg = () => ({ xp: 0, ft: 250, owned: ['pistol', 'smg', 'grenade', 'tug', 'carpenter'], kit: newKit() });
-export const P = Object.assign({
+export const newSandboxKit = () => ({ ...newKit(), ship: 'ferry', ships: { ferry: { guns: 2, armor: 0, pump: 0, engine: 0 } }, loadout: { primary: 'ak', secondary: 'pistol', gadget: 'c4', skill: 'carpenter' } });
+export const defaultProfile = () => ({
   name: 'Sailor',
   hull: '#1f3d5c', trim: '#f2f2ee', sail: '#d8392b', shirt: '#2f6fb3',
   prog: { ffa: newProg(), camp: newProg() },
-  sandbox: { ...newKit(), ship: 'ferry', ships: { ferry: { guns: 2, armor: 0, pump: 0, engine: 0 } }, loadout: { primary: 'ak', secondary: 'pistol', gadget: 'c4', skill: 'carpenter' } },
-}, safeLoad(PKEY));
+  sandbox: newSandboxKit(),
+});
+export const P = Object.assign(defaultProfile(), safeLoad(PKEY));
 export function saveProfile() { localStorage.setItem(PKEY, JSON.stringify(P)); }
 
 function safeLoad(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }

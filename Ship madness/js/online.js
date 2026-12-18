@@ -11,7 +11,7 @@ import { applyRaftNet, boardRaft, unboardRaft, launchRaft, raftHurt, mgFromGuest
 import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, crateWorld, ITEMS, raySphere, addPlanks, plankStack, usePlank, setPlankCount } from './entities.js';
 import { Bot, LOOKS, lookOf } from './ai.js';
 import { makeBody, poseBody, moveHand } from './bodies.js';
-import { addProjectile, fireCannon, cannonFx, explode, placeC4, detonateC4, armNuke, nukeVisual, nukeBoomVisual, NUKE_R } from './weapons.js';
+import { addProjectile, fireCannon, cannonFx, explode, placeC4, detonateC4, armNuke, nukeVisual, nukeBoomVisual, NUKE_R, hookNet, unhookNet } from './weapons.js';
 import { cannonOf } from './cannons.js';
 import { FX } from './fx.js';
 import { sfx } from './sfx.js';
@@ -413,7 +413,7 @@ export function installActions() {
   const raft = id => G.rafts.find(r => r.id === id);
   A.raftBoard = (pid, id) => { const r = raft(id); return r ? boardRaft({ id: pid }, r) : -1; };
   A.raftLeave = (pid, id) => { const r = raft(id); if (r) unboardRaft(pid, r); return true; };
-  A.raftDrive = (pid, id, thr, rud) => { const r = raft(id); if (r && r.riders[0] === pid) r.inp = { thr: +thr || 0, rud: +rud || 0, t: G.t }; return true; };
+  A.raftDrive = (pid, id, thr, rud) => { const r = raft(id); if (r && r.riders[0] === pid) r.inp = { thr: Math.max(-1, Math.min(1, +thr || 0)), rud: Math.max(-1, Math.min(1, +rud || 0)), t: G.t }; return true; };
   A.raftLaunch = (pid, id) => { const r = raft(id); if (r) launchRaft(r); return true; };
   A.raftAim = (pid, id, gy, gp, mag, res) => { const r = raft(id); if (r) mgFromGuest(r, pid, gy, gp, mag, res); return true; };
   A.raftHit = (pid, id, n) => { const r = raft(id); if (r) raftHurt(r, Math.min(Math.max(+n || 0, 0), 200)); return true; };
@@ -573,7 +573,9 @@ function playFx(m) {
     if (c && isGuest()) c.cd = Math.max(c.cd || 0, cannonOf(c).reload);
     cannonFx(s, c, p, d, m.t || 'ball'); sfx.cannon(p, m.t || 'ball');
   }
-  else if (m.k === 'proj') { if (isGuest()) addProjectile(m.kind, P3(m.p), P3(m.v), null, { visual: true, from: m.f != null ? byId.ship(m.f) : null }); }
+  else if (m.k === 'proj') { if (isGuest()) { const f = m.f != null ? byId.ship(m.f) : null; addProjectile(m.kind, P3(m.p), P3(m.v), null, { visual: true, from: f, gun: m.i != null ? f?.cannons?.[m.i] : undefined }); } }
+  else if (m.k === 'hook') hookNet(m, byId.ship);           // v0.6.32: a harpoon cable between two ships
+  else if (m.k === 'unhook') { if (isGuest()) unhookNet(m.id); }
   else if (m.k === 'boom') { if (isGuest()) explode(P3(m.p), { r: m.r, visualOnly: true, sound: m.s || true }); }
   else if (m.k === 'nuke') nukeVisual(m.x, m.z, m.time);
   else if (m.k === 'nukeBoom') nukeBoomVisual(m.x, m.z);

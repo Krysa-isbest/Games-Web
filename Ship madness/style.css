@@ -615,3 +615,50 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 24px; border-radius: 
 .g2-mount.g2-crewb { border-color: #6ad46a !important; }
 .g2-mount.g2-crewb .lbl { text-transform: none; }
 .g2-mount.turret { border-style: dashed !important; }
+
+/* ---- v0.6.34: the Saves tab (saves.js) ---- */
+.nav-btn:nth-child(5) { animation-delay: 0.24s; }
+#tab-saves { top: 120px; overflow-y: auto; padding-right: 8px; }
+.sv-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; max-width: 1180px; align-items: start; }
+.sv-col { display: flex; flex-direction: column; gap: 14px; }
+.sv-card h3 { margin: 0 0 10px; font-family: var(--stencil); font-weight: 400; letter-spacing: 2px; color: var(--paint); font-size: 19px; display: flex; align-items: baseline; gap: 10px; }
+.sv-card h3 small { font-family: var(--label); letter-spacing: 1px; color: #aeb8c0; font-size: 13px; }
+.sv-who { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+.sv-who b { font-family: var(--label); font-size: 20px; letter-spacing: 1px; }
+.sv-who small { color: #aeb8c0; font-size: 13px; }
+.sv-who.small { font-size: 14px; flex-wrap: wrap; gap: 6px 10px; }
+.sv-who.small b { font-size: 16px; }
+.sv-dot { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 2px solid var(--paint); display: grid; place-items: center; font: 400 15px var(--stencil); color: #fff; text-shadow: 0 1px 2px #000; }
+.sv-who.small .sv-dot { width: 22px; height: 22px; font-size: 11px; }
+.sv-line { margin: 8px 0; font-family: var(--label); font-size: 15px; letter-spacing: 0.5px; color: #dfe4e8; }
+.sv-line b { color: var(--paint); }
+.sv-who.small .sv-line { margin: 0; font-size: 13px; }
+.sv-note { margin: 8px 0; font-size: 13.5px; color: #c3ccd3; line-height: 1.35; }
+.sv-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.sv-resets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sv-card button {
+  font-family: var(--label); font-weight: 700; letter-spacing: 1px; text-transform: uppercase; font-size: 14px; padding: 8px 12px; color: #eef1f3;
+  background: linear-gradient(180deg, #56636e, #36414b); border: 2px solid var(--weld); border-radius: 3px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 3px 0 #0b0f12; transition: transform 0.08s, filter 0.12s;
+}
+.sv-card button:hover { filter: brightness(1.15); transform: translateY(-1px); }
+.sv-card button:active { transform: translateY(2px); }
+.sv-card button.sv-danger { background: linear-gradient(180deg, #6a3a2e, #47241b); color: #ffd9cc; }
+.sv-card button.arm { background: linear-gradient(180deg, #d0482a, #8e2a16) !important; color: #fff; box-shadow: 0 0 14px rgba(255, 90, 60, 0.5), 0 3px 0 #0b0f12; }
+.sv-card button.sv-wipe { width: 100%; }
+.sv-input, .sv-rename { flex: 1; min-width: 140px; font: 600 15px var(--body); padding: 7px 10px; background: #0d1215; color: #f2efe6; border: 2px solid var(--weld); border-radius: 3px; box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.7); }
+.sv-rename { background: transparent; border-color: transparent; box-shadow: none; font: 700 17px var(--label); letter-spacing: 0.5px; padding: 2px 6px; }
+.sv-rename:hover, .sv-rename:focus { background: #0d1215; border-color: var(--weld); outline: none; }
+.sv-text { width: 100%; height: 90px; margin-top: 8px; font: 12px monospace; resize: vertical; }
+.sv-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; max-height: 58vh; overflow-y: auto; padding-right: 4px; }
+.sv-item { background: rgba(0, 0, 0, 0.25); border: 1px solid var(--weld); border-left: 4px solid #56636e; border-radius: 3px; padding: 9px 12px; }
+.sv-item.auto { border-left-color: var(--paint); }
+.sv-item-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.sv-item-top small { color: #aeb8c0; font-size: 12.5px; white-space: nowrap; }
+.sv-undo { font-family: var(--label); font-size: 16px; color: var(--paint); flex: 1; }
+.sv-item .sv-row button { padding: 5px 10px; font-size: 13px; }
+.sv-pending { border-color: var(--paint) !important; box-shadow: 0 0 22px rgba(242, 193, 46, 0.25) !important; }
+.sv-tick { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 15px; cursor: pointer; }
+.sv-tick input { width: 18px; height: 18px; accent-color: var(--paint); }
+.sv-tick.off { opacity: 0.5; cursor: default; }
+@media (max-width: 1100px) { .sv-grid { grid-template-columns: 1fr; } }

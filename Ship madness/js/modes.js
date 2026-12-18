@@ -14,6 +14,7 @@ import { FX } from './fx.js';
 import { sfx } from './sfx.js';
 import { IN } from './input.js';
 import { clearLifeboats } from './lifeboat.js';
+import { spinWheel, enemyGunTypes } from './cannons.js';
 
 const v1 = new THREE.Vector3();
 const fmtT = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -150,7 +151,9 @@ export class FFA {
       const types = lvl >= 16 ? ['ferry', 'cargo', 'corvette'] : lvl >= 12 ? ['trawler', 'ferry', 'cargo'] : lvl >= 5 ? ['tug', 'yacht', 'trawler'] : ['tug', 'tug', 'yacht'];
       for (let i = 0; i < nAI; i++) {
         const p = at(hs.length + i), key = pick(types);
-        const s = spawnShip(key, { team: 'rival' + (i + 1), x: p.x, z: p.z, yaw: p.yaw, guns: Math.min(SHIP_TYPES[key].maxGuns, 1 + (lvl >= 4) + (lvl >= 9)), name: `${names[i]}'s ${SHIP_TYPES[key].name.toLowerCase()}` });
+        // v0.6.32: the chance wheel picks this rival's guns (cannons.js FFA_WHEEL)
+        const guns = Math.min(SHIP_TYPES[key].maxGuns, 1 + (lvl >= 4) + (lvl >= 9)), gun = spinWheel();
+        const s = spawnShip(key, { team: 'rival' + (i + 1), x: p.x, z: p.z, yaw: p.yaw, guns, gunTypes: Array(guns).fill(gun), name: `${names[i]}'s ${SHIP_TYPES[key].name.toLowerCase()}` });
         populateShip(s); G.hookShip(s);
         const [cap] = makeAI(s, { crew: 0, captain: true, name: names[i] });
         this.rivals.push({ name: names[i], bot: cap, ship: s, alive: true });
@@ -169,7 +172,7 @@ export class FFA {
   }
   alive() { return this.rivals.filter(r => r.alive).length; }
   update(dt) {
-    if (this.over) { this.endT -= dt; if (this.endT <= 0 && !this.finished) { this.finished = true; ffaFinish(this.won, this.rivals, this.t); } return; }
+    if (this.over) { this.endT -= dt; if (this.endT <= 0 && !this.finished) { this.finished = true; ffaFinish(this.won, this.rivals.find(r => r.id === G.net.id)?.place || 0, this.t); } return; }
     this.t += dt;
     const z = this.zone;
     if (this.t > 120) z.r = Math.max(60, 380 - (this.t - 120) / 150 * 320);
@@ -200,7 +203,7 @@ export class FFA {
   onBotDeath(b) {
     const r = this.rivals.find(x => x.bot === b);
     if (!r || !r.alive) return;
-    r.alive = false;
+    r.alive = false; r.place = this.alive() + 1;
     if (r.ship.team !== 'neutral' && r.ship.ai) { r.ship.team = 'neutral'; r.ship.ai = null; r.ship.driver = null; }
     G.announce(`☠️ ${r.name} is out! ${this.alive()} left.`, 'warn');
   }
@@ -215,7 +218,7 @@ export class FFA {
   }
   knockOut(r, p, told = false) {
     if (!r.alive) return;
-    r.alive = false;
+    r.alive = false; r.place = this.alive() + 1;
     if (p === G.me) p.out = true;
     else if (p && !told && isHost()) send(p.id, { t: 'ffaOut' });
     G.announce(`☠️ ${r.name} is out! ${this.alive()} left.`, 'warn');
@@ -228,7 +231,9 @@ export class FFA {
     this.won = winner?.id === G.net.id;
     const text = winner ? `🏆 ${winner.name} is the last captain standing!` : '⏱️ Time is up!';
     G.announce(text, 'good');
-    if (isHost()) broadcast({ t: 'ffaEnd', winner: winner?.id ?? null, time: this.t });
+    const places = {};
+    for (const r of this.rivals) if (r.human) places[r.id] = r.place || 0;
+    if (isHost()) broadcast({ t: 'ffaEnd', winner: winner?.id ?? null, time: this.t, places });
     if (this.won) sfx.levelup();
   }
   spectate(cam) { spectateCam(cam, this.rivals.find(x => x.alive)?.ship); }
@@ -284,13 +289,14 @@ function ffaSpectate(cam, s) {
   cam.lookAt(s.x, 3, s.z);
 }
 // every client works out its own reward from its own kills
-function ffaFinish(won, rivals, t) {
+// place: where you were knocked out (0 = still afloat when the time ran out)
+function ffaFinish(won, place, t) {
   const me = G.me;
-  const rank = won ? 1 : (rivals ? rivals.filter(r => r.alive).length + 1 : 2);
+  const rank = won ? 1 : place;
   const ft = 20 + me.kills * 25 + me.sunk * 60 + (won ? 150 : 0);
   const xp = 30 + me.kills * 40 + me.sunk * 80 + (won ? 150 : 0);
   const res = award('ffa', xp, ft);
-  G.showResults?.({ title: won ? '🏆 Victory!' : `Place #${rank}`, mode: 'ffa', lines: [`Kills: ${me.kills}`, `Ships sunk: ${me.sunk}`, `Time: ${fmtT(t)}`], ft, xp, ...res });
+  G.showResults?.({ title: won ? '🏆 Victory!' : rank ? `Place #${rank}` : '⏱️ Still afloat when time ran out', mode: 'ffa', lines: [`Kills: ${me.kills}`, `Ships sunk: ${me.sunk}`, `Time: ${fmtT(t)}`], ft, xp, ...res });
 }
 
 // ================= CAMPAIGN =================
@@ -456,7 +462,9 @@ export class Campaign {
     const enemy = (key, extra = {}) => {
       const { at, ...o } = extra;
       const p = at || ring(rand(130, 170));
-      const e = spawnShip(key, { team: 'enemy', x: p.x, z: p.z, yaw: Math.atan2(s.x - p.x, s.z - p.z), guns: Math.min(SHIP_TYPES[key].maxGuns, 1 + Math.floor(depth / 2) + (crewBonus > 1 ? 1 : 0)), armor: Math.floor(depth / 4), name: o.name || 'Raider ' + SHIP_TYPES[key].name.toLowerCase(), ...o });
+      // v0.6.32: better guns further along the route and on harder difficulties (cannons.js ENEMY_TIERS)
+      const guns = o.guns ?? Math.min(SHIP_TYPES[key].maxGuns, 1 + Math.floor(depth / 2) + (crewBonus > 1 ? 1 : 0));
+      const e = spawnShip(key, { team: 'enemy', x: p.x, z: p.z, yaw: Math.atan2(s.x - p.x, s.z - p.z), guns, gunTypes: enemyGunTypes(depth, this.o.diff, guns), armor: Math.floor(depth / 4), name: o.name || 'Raider ' + SHIP_TYPES[key].name.toLowerCase(), ...o });
       populateShip(e); G.hookShip(e); makeAI(e, { crew: SHIP_TYPES[key].crew + (o.ghost ? 2 : 0) + crewBonus, hp: o.ghost ? 80 : 60 });
       this.enc.enemies.push(e);
       return e;
@@ -519,7 +527,8 @@ export class Campaign {
       G.announce(`⚓ A wreck! Swim out and grab ${this.enc.goal} crates. Watch the sharks.`, 'warn');
     } else if (node.type === 'storm') {
       this.enc.goal = 100;
-      if (depth >= 2) setTimeout(() => this.enc && !this.enc.done && enemy('tug'), 40000);
+      const enc = this.enc;
+      if (depth >= 2) setTimeout(() => { if (G.game === this && !this.over && this.enc === enc && !enc.done) enemy('tug'); }, 40000);
       G.announce('⛈️ Storm! Survive 100 seconds. Lightning starts fires: bring buckets.', 'warn');
     } else if (node.type === 'boss') {
       enemy('cruise', { ghost: true, hpMult: 2 * this.d.hp, guns: 5, name: "The Ferryman's liner" });
@@ -812,7 +821,7 @@ export class GuestGame {
     if (p.out) act('ffaOut');
   }
   spectate(cam) { spectateCam(cam, G.ships.find(s => !s.sunk && s.team !== 'neutral')); }
-  ffaEnd(m) { this.ended = true; const won = m.winner === G.net.id; if (won) sfx.levelup(); setTimeout(() => ffaFinish(won, null, m.time), 3000); }
+  ffaEnd(m) { this.ended = true; const won = m.winner === G.net.id; if (won) sfx.levelup(); setTimeout(() => ffaFinish(won, m.places?.[G.net.id] || 0, m.time), 3000); }
   vote(i) { act('vote', i); }
   end() { if (this.wall) G.scene.remove(this.wall); }
 }
