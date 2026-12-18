@@ -551,6 +551,31 @@ export function boardRaft(p, r) {
   r.riders[i] = p.id; sendRaft(r);
   return i;
 }
+// host: move a rider to a free seat (v0.6.35: alone in the boat you can go from the motor to the gun and back)
+export function moveRaftSeat(pid, r, seat) {
+  const i = r.riders.indexOf(pid);
+  if (r.state !== 'float' || i < 0 || !(seat >= 0 && seat < SEATS.length) || r.riders[seat] != null) return -1;
+  r.riders[i] = null; r.riders[seat] = pid; sendRaft(r);
+  return seat;
+}
+// the local player: [seat key] = the next free seat, motor first, then the gun, then the others
+export async function changeSeat(p) {
+  const r = p.raft;
+  if (!r || p.seatBusy) return;
+  const to = [0, MG_SEAT, 1, 2].find(k => k !== p.raftSeat && r.riders[k] == null);
+  if (to == null) return G.toast?.('Every other seat is taken.');
+  p.seatBusy = true;
+  try {
+    const got = isGuest() ? await act('raftSeat', r.id, to) : moveRaftSeat(p.id, r, to);
+    if (got == null || got < 0 || p.raft !== r) return G.toast?.('That seat was just taken.');
+    p.raftSeat = got;
+    p.onMg = got === MG_SEAT && !!r.mg;
+    p.yaw = r.yaw + Math.PI; p.pitch = p.onMg ? 0 : -0.1; p.raftYaw0 = r.yaw;
+    G.toast?.(got === 0 ? `At the motor: ${kn('forward')}/${kn('back')} motor · ${kn('left')}/${kn('right')} steer`
+      : p.onMg ? 'On the machine gun: hold LMB to fire'
+      : 'On a thwart: you can shoot from here');
+  } finally { p.seatBusy = false; }
+}
 export function unboardRaft(pid, r) { const i = r.riders.indexOf(pid); if (i >= 0) { r.riders[i] = null; sendRaft(r); } }
 
 export async function enterRaft(p, r) {
@@ -581,6 +606,7 @@ export function rideRaft(p, dt) {
   const r = p.raft;
   if (!r || r.state !== 'float' || (!isGuest() && !r.riders.includes(p.id))) return leaveRaft(p, true);
   if (hit('use')) return leaveRaft(p);
+  if (hit('seat')) changeSeat(p);
   p.yaw += r.yaw - p.raftYaw0; p.raftYaw0 = r.yaw;          // you turn with the boat
   seatWorld(r, p.raftSeat, v1);                  // sitting on the thwart (feet on the floor boards)
   p.frame = null; p.pos.copy(v1); p.vel.set(0, 0, 0);
@@ -595,8 +621,9 @@ export function rideRaft(p, dt) {
     }
   }
   p.onMg = p.raftSeat === MG_SEAT && !!r.mg;
-  if (p.onMg) { p.prompt = `🛟 ${Math.max(0, Math.round(r.hp))}/${RAFT.hp} · ${rideMg(p, r, dt)} · [${kn('use')}] jump out`; return; }
-  p.prompt = `🛟 Lifeboat ${Math.max(0, Math.round(r.hp))}/${RAFT.hp} · ${p.raftSeat === 0 ? `${kn('forward')}/${kn('back')} motor · ${kn('left')}/${kn('right')} steer` : 'shoot from here'} · [${kn('use')}] jump out`;
+  const seatTip = r.riders.some((id, k) => id == null && k !== p.raftSeat) ? ` · [${kn('seat')}] ${r.mg && p.raftSeat !== MG_SEAT && r.riders[MG_SEAT] == null && r.riders[0] != null ? 'to the gun' : 'change seat'}` : '';
+  if (p.onMg) { p.prompt = `🛟 ${Math.max(0, Math.round(r.hp))}/${RAFT.hp} · ${rideMg(p, r, dt)}${seatTip} · [${kn('use')}] jump out`; return; }
+  p.prompt = `🛟 Lifeboat ${Math.max(0, Math.round(r.hp))}/${RAFT.hp} · ${p.raftSeat === 0 ? `${kn('forward')}/${kn('back')} motor · ${kn('left')}/${kn('right')} steer` : 'shoot from here'}${seatTip} · [${kn('use')}] jump out`;
 }
 // what the player can do with boats nearby
 export function raftInteract(p) {

@@ -7,7 +7,7 @@ import { NET, on, send, broadcast, sendFast, act } from './net.js';
 import { spawnShip, PLANK_FIX, FURN_K } from './ship.js';
 import { snapShip } from './wreck.js';
 import { applyMapBreak } from './mapdamage.js';
-import { applyRaftNet, boardRaft, unboardRaft, launchRaft, raftHurt, mgFromGuest, seatWorld } from './lifeboat.js';
+import { applyRaftNet, boardRaft, unboardRaft, moveRaftSeat, launchRaft, raftHurt, mgFromGuest, seatWorld } from './lifeboat.js';
 import { makeItem, destroyItem, placeMesh, holdItem, setBucket, spawnCrate, removeCrate, placeCrate, spawnShark, updateStorage, crateWorld, ITEMS, raySphere, addPlanks, plankStack, usePlank, setPlankCount } from './entities.js';
 import { Bot, LOOKS, lookOf } from './ai.js';
 import { makeBody, poseBody, moveHand } from './bodies.js';
@@ -413,6 +413,7 @@ export function installActions() {
   const raft = id => G.rafts.find(r => r.id === id);
   A.raftBoard = (pid, id) => { const r = raft(id); return r ? boardRaft({ id: pid }, r) : -1; };
   A.raftLeave = (pid, id) => { const r = raft(id); if (r) unboardRaft(pid, r); return true; };
+  A.raftSeat = (pid, id, seat) => { const r = raft(id); return r ? moveRaftSeat(pid, r, Math.round(+seat)) : -1; };
   A.raftDrive = (pid, id, thr, rud) => { const r = raft(id); if (r && r.riders[0] === pid) r.inp = { thr: Math.max(-1, Math.min(1, +thr || 0)), rud: Math.max(-1, Math.min(1, +rud || 0)), t: G.t }; return true; };
   A.raftLaunch = (pid, id) => { const r = raft(id); if (r) launchRaft(r); return true; };
   A.raftAim = (pid, id, gy, gp, mag, res) => { const r = raft(id); if (r) mgFromGuest(r, pid, gy, gp, mag, res); return true; };

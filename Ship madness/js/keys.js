@@ -22,6 +22,7 @@ export const ACTIONS = {
   slot7: { def: 'Digit7', name: 'Wrench (fix the engine)', group: 'Tools' },
   anchor: { def: 'KeyR', name: 'Helm: drop / raise the anchor', group: 'Ship' },
   view: { def: 'KeyX', name: 'Helm: chase camera on / off', group: 'Ship' },
+  seat: { def: 'KeyQ', name: 'Lifeboat: change seat (motor / machine gun)', group: 'Ship' },
   chat: { def: 'Enter', name: 'Text chat (online)', group: 'Other' },
   ptt: { def: 'KeyV', name: 'Push to talk (voice chat)', group: 'Other' },
   admin: { def: 'KeyP', name: 'Admin panel (sandbox)', group: 'Other' },
