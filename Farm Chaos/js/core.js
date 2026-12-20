@@ -98,6 +98,7 @@ const GOODS = {
   meteorite: { name: 'Meteorite chunk',  value: 150 },
   stardust:  { name: 'Stardust',         value: 220 },
   pumpkinbit:{ name: 'Giant pumpkin chunk', value: 25 },
+  metal:     { name: 'Scrap metal',      value: 45 },   // from broken reactor buildings
 };
 
 function itemValue(key) {
@@ -156,6 +157,32 @@ const UPGRADES = [
   { id: 'gh7',      cat: 'Greenhouses', name: 'Greenhouse — Field 8', cost: 6500, desc: 'Same for field 8.', plot: 7 },
 ];
 
+// the reactor's own upgrades (bought at the shop computer, saved with the plant). Ids shared with the
+// farm list do the same thing on both maps (G.has works the same); the rest are reactor.js / events.js
+const RX_UPGRADES = [
+  { id: 'backpack', cat: 'Tools',    name: 'Big Backpack',      cost: 800,   desc: 'Carry 120 items instead of 40 (scrap metal, meteorites).' },
+  { id: 'boots',    cat: 'Tools',    name: 'Running Boots',     cost: 700,   desc: 'Everyone runs 30% faster.' },
+  { id: 'wrench',   cat: 'Tools',    name: 'Wrench Pro',        cost: 1500,  desc: 'Pipes, pumps, the turbine and jammed rods get fixed 40% faster.' },
+  { id: 'tape',     cat: 'Tools',    name: 'Duct Tape Crate',   cost: 900,   desc: 'A second of work tapes a BURST pipe down to a leak.' },
+  { id: 'bigext',   cat: 'Tools',    name: 'Big Extinguisher',  cost: 1200,  desc: 'Fires go out in half the time.' },
+  { id: 'forklift', cat: 'Tools',    name: 'Forklift',          cost: 0,     desc: 'Coming in a later update!', soon: true },
+  { id: 'plant2',   cat: 'Plant',    name: 'Plant Upgrade II',  cost: 6000,  desc: 'A motor keeps coolant pump 1 charged. Crank it only when it jams.' },
+  { id: 'plant3',   cat: 'Plant',    name: 'Plant Upgrade III', cost: 14000, desc: 'A motor for pump 2 and a backup generator: the pumps run at half while the fuse is tripped, and the fuse trips half as often.', needs: 'plant2' },
+  { id: 'gauges',   cat: 'Plant',    name: 'Smart Gauges',      cost: 2500,  desc: 'Every warning comes 5 s earlier, and the HUD shows where heat and pressure are heading (▲▼).' },
+  { id: 'pipes2',   cat: 'Plant',    name: 'Reinforced Pipes',  cost: 4000,  desc: 'Half the pipe bursts are only leaks.' },
+  { id: 'turbine2', cat: 'Plant',    name: 'Spare Turbine',     cost: 9000,  desc: '+20% power, and you still sell half while the main turbine is broken.' },
+  { id: 'hardhat',  cat: 'Defenses', name: 'Hard Hats',         cost: 2000,  desc: 'Falling debris, hail and flying things hurt half as much.' },
+  { id: 'hazmat',   cat: 'Defenses', name: 'Hazmat Suits',      cost: 3000,  desc: 'Immune to radiation and acid rain.' },
+  { id: 'rod',      cat: 'Defenses', name: 'Lightning Rods',    cost: 2500,  desc: '80% of the lightning that would hit the yard hits the rods instead.' },
+  { id: 'seismic',  cat: 'Defenses', name: 'Shock Absorbers',   cost: 5000,  desc: 'Quakes shake half as many control rods loose and break half as much.' },
+  { id: 'sprinkler',cat: 'Defenses', name: 'Fire Sprinklers',   cost: 4500,  desc: 'Fires spread and grow half as fast.' },
+  { id: 'rattraps', cat: 'Defenses', name: 'Rat Traps',         cost: 1800,  desc: 'Traps by the doors catch most cable rats before they get in.' },
+  { id: 'bunker',   cat: 'Defenses', name: 'Bunker',            cost: 5000,  desc: 'A hatch by the staff house. Safe from everything except a meltdown and the apocalypse.' },
+  { id: 'laser',    cat: 'Defenses', name: 'Anti-Alien Laser',  cost: 7000,  desc: 'Shoots UFOs: 75% of stolen fuel rods fall back down.' },
+];
+// the upgrade list of the map being played
+const upgradeList = () => G.map === 'reactor' ? RX_UPGRADES : UPGRADES;
+
 // animals you can buy in the shop; fat = how many crops a pig eats before it can be sold
 const ANIMAL_SHOP = {
   cow:     { name: 'Cow',     icon: '🐄', cost: 450, desc: 'Milk once a day.' },
@@ -169,6 +196,13 @@ const CAN_MAX = () => G.has('bigcan') ? 30 : 10;
 const BUCKET_MAX = () => G.has('steelbucket') ? 8 : 4;
 
 const PLAYER_COLORS = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6, 0xe67e22, 0x1abc9c, 0xff6fb5];
+
+// maps the host can pick on the host screen. events = the random chaos events run there
+// events: random chaos events on (each event lists the maps it can happen on, events.js)
+const MAPS = {
+  farm:    { name: 'Chaos Farm',    icon: '🌾', noun: 'farm',  desc: 'Grow crops, raise animals and pay off the farm.', events: true },
+  reactor: { name: 'Chaos Reactor', icon: '☢️', noun: 'plant', desc: 'Run a falling-apart nuclear power plant.', note: 'Farm is better first', events: true },
+};
 
 // ---------------- settings ----------------
 const DEFAULT_KEYS = {
@@ -190,7 +224,7 @@ const S = {
     sprintMode: 'hold', crouchMode: 'hold', vol: 0.8, sfxVol: 1, warnVol: 1, ambVol: 0.7,
     shake: 1, reduceFlash: false, camTilt: true, showFps: false,
     keys: Object.assign({}, DEFAULT_KEYS),
-    host: { freq: 1, apoc: 'rare', calmDay1: true },
+    host: { freq: 1, apoc: 'rare', calmDay1: true, map: 'farm', tutorial: true },
   },
   load() {
     try {
@@ -222,7 +256,7 @@ addEventListener('keydown', e => {
   if (K.rebinding) {
     e.preventDefault();
     if (e.code !== 'Escape') { S.d.keys[K.rebinding] = e.code; S.save(); }
-    K.rebinding = null; if (window.UI) UI.renderKeybinds();
+    K.rebinding = null; if (typeof UI !== 'undefined') UI.renderKeybinds(); // (UI is a const, never on window)
     return;
   }
   if (K.typing) return;
@@ -243,6 +277,7 @@ document.addEventListener('pointerlockchange', () => { K.locked = !!document.poi
 // G holds everything that is shared/synced. The host is the authority for it.
 const G = {
   mode: 'menu',          // menu | solo | host | client
+  map: 'farm',           // farm | reactor (see MAPS; switch it with W.setMap)
   isHost: true,
   myId: 'local',
   time: 0,               // game seconds since farm start (day = floor(time / DAY) + 1)

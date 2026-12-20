@@ -55,7 +55,7 @@ const AU = {
   },
   play(name, pos, vol = 1) {
     if (!this.ctx) return;
-    const isWarn = name === 'siren' || name === 'warn' || name === 'nukeSiren' || name === 'radio';
+    const isWarn = name === 'siren' || name === 'warn' || name === 'nukeSiren' || name === 'radio' || name === 'beep';
     const sp = this.spatial(isWarn ? null : pos, vol);
     sp.out.connect(isWarn ? this.warn : this.sfx);
     const D = sp.in;
@@ -109,6 +109,16 @@ const AU = {
       case 'cricket': { const f = 4300 + Math.random() * 600, n = 2 + (Math.random() * 3 | 0); for (let i = 0; i < n; i++) this.osc('sine', f, f * 0.97, 0.03, 0.025, D, i * 0.06); break; }
       case 'chirp': { const f = 2500 + Math.random() * 1500; for (let i = 0; i < 2 + (Math.random() * 3 | 0); i++) this.osc('sine', f, f * 1.4, 0.07, 0.05, D, i * 0.11); break; }
       case 'chime':[523, 659, 784, 1047].forEach((f, i) => this.osc('triangle', f, f, 0.5, 0.15, D, i * 0.12)); break;
+      // reactor plant
+      case 'beep': this.osc('square', 1400, 1400, 0.09, 0.12, D); this.osc('square', 1400, 1400, 0.09, 0.12, D, 0.14); break;
+      case 'geiger': this.burst(0.012, 0.5, 'highpass', 2500, 0.7, D); break;
+      case 'clunk': this.osc('square', 160, 70, 0.12, 0.25, D); this.burst(0.1, 0.5, 'lowpass', 900, 1, D, true); break;
+      case 'hiss': this.burst(1.2, 0.5, 'highpass', 2500, 0.6, D, false, 0, 5000); break;
+      // the reactor's ending (ending.js)
+      case 'ring': for (let i = 0; i < 2; i++) { this.osc('sine', 440, 440, 0.9, 0.12, D, i * 1.5); this.osc('sine', 480, 480, 0.9, 0.12, D, i * 1.5); } break;
+      case 'press': this.osc('square', 140, 60, 0.25, 0.3, D); this.osc('sine', 200, 1600, 1.4, 0.2, D, 0.15); this.burst(1.2, 0.4, 'bandpass', 600, 1, D, false, 0.15, 3000); break;
+      case 'birdsong': { const f = 2600 + Math.random() * 1400, n = 3 + (Math.random() * 4 | 0); for (let i = 0; i < n; i++) { const a = f * (0.85 + Math.random() * 0.4); this.osc('sine', a, a * (Math.random() < 0.5 ? 1.5 : 0.7), 0.09, 0.06, D, i * 0.13); } break; }
+      case 'victory': [[523, 0, 0.18], [659, 0.18, 0.18], [784, 0.36, 0.18], [1047, 0.54, 0.5], [784, 1.1, 0.16], [1047, 1.28, 1.0]].forEach(([f, t, d]) => { this.osc('triangle', f, f, d, 0.16, D, t); this.osc('square', f / 2, f / 2, d, 0.035, D, t); }); break;
     }
   },
   // looping beds: wind, rain, fire, buzz, hum, rumble. vol is set every frame by whoever needs it
@@ -123,6 +133,13 @@ const AU = {
         const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = name === 'buzz' ? 23 : 3; lg.gain.value = name === 'buzz' ? 25 : 30;
         lfo.connect(lg); lg.connect(o.frequency); const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400;
         o.connect(f); f.connect(g); o.start(); lfo.start();
+      } else if (name === 'turbine') {
+        // a high spinning whine over a low drone
+        const o = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g2 = c.createGain();
+        o.type = 'sawtooth'; o.frequency.value = 820; o2.type = 'sine'; o2.frequency.value = 55; g2.gain.value = 0.6;
+        const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.4; lg.gain.value = 18; lfo.connect(lg); lg.connect(o.frequency);
+        f.type = 'lowpass'; f.frequency.value = 1500; f.Q.value = 4;
+        o.connect(f); f.connect(g); o2.connect(g2); g2.connect(g); o.start(); o2.start(); lfo.start();
       } else if (name === 'crickets') {
         const o = c.createOscillator(); o.type = 'square'; o.frequency.value = 4200;
         const am = c.createGain(); am.gain.value = 0; const lfo = c.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 14;
@@ -136,6 +153,7 @@ const AU = {
         else if (name === 'rumble') { f.type = 'lowpass'; f.frequency.value = 160; }
         else if (name === 'water') { f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.4; }
         else if (name === 'birds') { f.type = 'highpass'; f.frequency.value = 9000; }
+        else if (name === 'steam') { f.type = 'highpass'; f.frequency.value = 2500; }
         s.connect(f); f.connect(g); s.start();
       }
     }

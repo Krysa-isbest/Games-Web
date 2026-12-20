@@ -6,60 +6,89 @@ const PICKUP_GEO = {};
 const Game = {
   pickups: [], pickupId: 1, avatars: {}, dirty: new Set(), tickT: 0, stateT: 0, growT: 0, fireT: 0, saveT: 0,
   sleepers: new Set(), sleepCD: -1, lastDay: 1, pickReq: {}, fireN: 0,
+  lobby: {}, // host, before the game starts: friends who joined and wait for Continue / New game (id -> {name, color})
 
   init() {
     PICKUP_GEO.egg = M.egg(); PICKUP_GEO.frog = M.frog(); PICKUP_GEO.fish = M.fish(); PICKUP_GEO.meteorite = M.meteorite();
     PICKUP_GEO.stardust = M.stardust(); PICKUP_GEO.bag = M.bag(); PICKUP_GEO.truffle = M.truffle(); PICKUP_GEO.pumpkinbit = M.pumpkinBit(); PICKUP_GEO.goldegg = M.goldEgg();
-    PICKUP_GEO.giantegg = M.giantEgg(); PICKUP_GEO.mushroom = M.mushroom(); PICKUP_GEO.clover = M.clover(); PICKUP_GEO.scrap = M.scrap();
+    PICKUP_GEO.giantegg = M.giantEgg(); PICKUP_GEO.mushroom = M.mushroom(); PICKUP_GEO.clover = M.clover(); PICKUP_GEO.scrap = M.scrap(); PICKUP_GEO.metal = PICKUP_GEO.scrap;
     NET.onMsg = (from, m) => G.isHost ? this.handle(from, m) : this.clientMsg(m);
     NET.onJoin = id => { };
     NET.onLeave = id => {
+      if (G.isHost && !G.started) { delete this.lobby[id]; this.lobbyUpdate(); return; }
       if (G.isHost) {
-        const p = G.players[id]; if (p) this.log(`👋 ${p.name} left the farm`);
+        const p = G.players[id]; if (p) this.log(`👋 ${p.name} left the ${MAPS[G.map].noun}`);
+        if (G.map === 'reactor') RX.dropCarry(id);
         delete G.players[id]; this.sleepers.delete(id); this.removeAvatar(id);
+        if (G.tut) this.tutCheck(); // maybe everyone left in the training room is ready now
       } else { UI.alert('The host left the game.', () => location.reload()); }
     };
+    // (the reactor is only saved on quit while no meltdown is counting down, see save)
     addEventListener('beforeunload', () => { if (G.isHost && G.started && !G.final) this.save(); });
   },
 
   // ---------------- setup ----------------
-  resetFarm() {
-    Object.assign(G, { time: DAY * 0.02, money: 250, debt: DEBT_START, upgrades: {}, bin: 0, binItems: 0, priceMult: 1, destroyedToday: 0, insured: false, final: null, endless: false });
-    G.seeds = CROPS.map((c, i) => i === 0 ? 20 : i === 2 ? 6 : 0);
-    G.plots = PLOTS.map((p, i) => i === 0);
+  // a fresh game on the current map (G.map)
+  resetGame() {
+    const farm = G.map === 'farm';
+    Object.assign(G, { time: DAY * 0.02, money: 250, debt: DEBT_START, upgrades: {}, bin: 0, binItems: 0, priceMult: 1, destroyedToday: 0, insured: false, final: null, endless: false, mil: null });
+    // the farm starts with seeds and one field; other maps have no fields at all
+    G.seeds = CROPS.map((c, i) => !farm ? 0 : i === 0 ? 20 : i === 2 ? 6 : 0);
+    G.plots = PLOTS.map((p, i) => farm && i === 0);
     G.stats = { earned: 0, harvested: 0, destroyed: 0, deaths: 0, abducted: 0, events: 0, pieces: 0, days: 1 };
     const T = W.tiles; T.s.fill(0); T.c.fill(-1); T.g.fill(0); T.st.fill(0); T.m.fill(0); T.f.fill(0); T.w.fill(0);
-    AN.reset(); P.can = 0; P.bucket = 0;
+    if (farm) AN.reset(); else AN.clear();
+    if (G.map === 'reactor') RX.reset();
+    P.can = 0; P.bucket = 0;
     // a few tilled tiles to get started
-    for (let i = 0; i < 16; i++) T.s[18 + (i % 4) + Math.floor(i / 4) * 8] = 1;
+    if (farm) for (let i = 0; i < 16; i++) T.s[18 + (i % 4) + Math.floor(i / 4) * 8] = 1;
     W.repairAll(); W.cropsDirty = true; W.refreshPlots();
     EV.endAll(); EV.nextAt = 0;
     for (const p of this.pickups) W.scene.remove(p.mesh); this.pickups = [];
     P.pack = {}; P.packN = 0;
   },
-  hasSave() { try { return !!localStorage.getItem('farmchaos_save'); } catch (e) { return false; } },
-  saveInfo() { try { const s = JSON.parse(localStorage.getItem('farmchaos_save')); return s ? `Day ${Math.floor(s.time / DAY) + 1} · ${U.money(s.money)} · debt ${U.money(s.debt)}` : ''; } catch (e) { return ''; } },
-  saveData() {
-    const T = W.tiles;
-    return { v: 2, time: G.time, money: G.money, debt: G.debt, seeds: G.seeds, upgrades: G.upgrades, plots: G.plots, bin: G.bin, binItems: G.binItems, stats: G.stats, insured: G.insured, endless: G.endless,
-      tiles: { s: Array.from(T.s), c: Array.from(T.c), g: Array.from(T.g, v => Math.round(v)), m: Array.from(T.m), w: Array.from(T.w) }, broken: W.brokenList(), pack: P.pack,
-      animals: AN.saveList(), water: [P.can, P.bucket] };
+  // menu background: show a map behind the host screen
+  previewMap(id) {
+    W.setMap(id);
+    if (id === 'farm') { if (!AN.list.length) AN.reset(); } else AN.clear();
   },
-  save() { if (!G.isHost || !G.started) return; try { localStorage.setItem('farmchaos_save', JSON.stringify(this.saveData())); } catch (e) { } },
-  load(s) {
-    if (!s) { try { s = JSON.parse(localStorage.getItem('farmchaos_save')); } catch (e) { return false; } }
-    if (!s) return false;
-    this.resetFarm();
-    Object.assign(G, { time: s.time, money: s.money, debt: s.debt, seeds: s.seeds, upgrades: s.upgrades || {}, plots: s.plots, bin: s.bin || 0, binItems: s.binItems || 0, stats: Object.assign(G.stats, s.stats), insured: !!s.insured, endless: !!s.endless });
+  // every map has its own save slot (the farm keeps the old key, so old saves still load)
+  saveKey(map = G.map) { return map === 'farm' ? 'farmchaos_save' : 'farmchaos_' + map + '_save'; },
+  readSave(map) { try { return JSON.parse(localStorage.getItem(this.saveKey(map))); } catch (e) { return null; } },
+  hasSave(map) { return !!this.readSave(map); },
+  saveInfo(map) { const s = this.readSave(map); return s ? `Day ${Math.floor(s.time / DAY) + 1} · ${U.money(s.money)} · debt ${U.money(s.debt)}` : ''; },
+  saveData() {
+    const base = { v: G.map === 'farm' ? 2 : 1, map: G.map, time: G.time, money: G.money, debt: G.debt, upgrades: G.upgrades, bin: G.bin, binItems: G.binItems, stats: G.stats, insured: G.insured, endless: G.endless,
+      broken: W.brokenList(), pack: P.pack };
+    if (G.map === 'reactor') { base.rx = RX.saveState(); base.mil = G.mil; } // (ending.js: the military and the donations)
+    if (G.map !== 'farm') return base;
     const T = W.tiles;
-    s.tiles.s.forEach((v, i) => T.s[i] = v); s.tiles.c.forEach((v, i) => T.c[i] = v); s.tiles.g.forEach((v, i) => T.g[i] = v); s.tiles.m.forEach((v, i) => T.m[i] = v);
-    if (s.tiles.w) s.tiles.w.forEach((v, i) => T.w[i] = v);
-    for (let i = 0; i < TILES_TOTAL; i++) T.st[i] = T.c[i] >= 0 ? this.stageOf(i) : 0;
-    W.refreshPlots(); // shows bought greenhouses first, so their broken pieces load too
+    return Object.assign(base, { seeds: G.seeds, plots: G.plots,
+      tiles: { s: Array.from(T.s), c: Array.from(T.c), g: Array.from(T.g, v => Math.round(v)), m: Array.from(T.m), w: Array.from(T.w) },
+      animals: AN.saveList(), water: [P.can, P.bucket] });
+  },
+  // the reactor never saves during a meltdown countdown or after it went nuclear,
+  // so "Load the last save" always brings back a plant that can still be saved
+  save() { if (!G.isHost || !G.started || (G.map === 'reactor' && !RX.canSave())) return; try { localStorage.setItem(this.saveKey(), JSON.stringify(this.saveData())); } catch (e) { } },
+  // load a save for the current map (a save without a map is an old farm save)
+  load(s) {
+    if (!s) s = this.readSave(G.map);
+    if (!s || (s.map || 'farm') !== G.map) return false;
+    this.resetGame();
+    Object.assign(G, { time: s.time, money: s.money, debt: s.debt, upgrades: s.upgrades || {}, bin: s.bin || 0, binItems: s.binItems || 0, stats: Object.assign(G.stats, s.stats), insured: !!s.insured, endless: !!s.endless });
+    if (G.map === 'farm') {
+      Object.assign(G, { seeds: s.seeds, plots: s.plots });
+      const T = W.tiles;
+      s.tiles.s.forEach((v, i) => T.s[i] = v); s.tiles.c.forEach((v, i) => T.c[i] = v); s.tiles.g.forEach((v, i) => T.g[i] = v); s.tiles.m.forEach((v, i) => T.m[i] = v);
+      if (s.tiles.w) s.tiles.w.forEach((v, i) => T.w[i] = v);
+      for (let i = 0; i < TILES_TOTAL; i++) T.st[i] = T.c[i] >= 0 ? this.stageOf(i) : 0;
+      W.refreshPlots(); // shows bought greenhouses first, so their broken pieces load too
+      if (s.animals) AN.loadList(s.animals);
+      if (s.water) [P.can, P.bucket] = s.water;
+    }
+    if (G.map === 'reactor') { RX.load(s.rx); G.mil = END.loadMil(s.mil); END.driveT = END.walkT = -1; END.refresh(); }
     for (const [bi, pi] of s.broken || []) this.setBrokenSilent(bi, pi);
     P.pack = s.pack || {}; P.packN = Object.values(P.pack).reduce((a, b) => a + b, 0);
-    if (s.animals) AN.loadList(s.animals);
-    if (s.water) [P.can, P.bucket] = s.water;
     W.cropsDirty = true;
     this.lastDay = G.day();
     return true;
@@ -72,26 +101,80 @@ const Game = {
   },
   exportSave() {
     const blob = new Blob([JSON.stringify(this.saveData())], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `chaos-farm-day${G.day()}.json`; a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `chaos-${G.map}-day${G.day()}.json`; a.click();
   },
 
-  start(mode, loadSave) {
+  // solo / host: start the game on a map. Friends waiting in the lobby join right away.
+  start(mode, loadSave, map) {
     G.mode = mode; G.isHost = mode !== 'client'; G.myId = mode === 'client' ? 'me' : 'host';
+    W.setMap(map || S.d.host.map || 'farm');
     AU.init(); AU.applyVolumes();
     if (G.isHost) {
-      if (!(loadSave && this.load())) this.resetFarm();
+      const loaded = !!(loadSave && this.load());
+      if (!loaded) this.resetGame();
       G.players = { host: { id: 'host', name: S.d.name, color: PLAYER_COLORS[S.d.color], x: 0, y: 0, z: 0 } };
       this.lastDay = G.day();
       G.started = true;
-      this.log(G.day() === 1 && G.time < DAY * 0.05 ? '🌱 Welcome to Chaos Farm! Day 1 is calm — learn the ropes. Tomorrow, chaos begins.' : `🌅 Welcome back. Day ${G.day()}.`);
+      const fresh = G.day() === 1 && G.time < DAY * 0.05;
+      // a new plant starts in the training room (tutorial.js) when the host left the tutorial on
+      G.tut = fresh && !loaded && G.map === 'reactor' && S.d.host.tutorial ? { ready: {} } : null;
+      if (G.tut) TUT.begin();
+      else TUT.stop();
+      this.log(!fresh ? `🌅 Welcome back. Day ${G.day()}.`
+        : G.map === 'farm' ? '🌱 Welcome to Chaos Farm! Day 1 is calm — learn the ropes. Tomorrow, chaos begins.'
+        : G.tut ? '🎓 Welcome to Chaos Reactor! Everyone starts in the <b>training room</b>. The plant waits until the whole crew is done.'
+        : '☢️ Welcome to Chaos Reactor! Keep the <b>heat under 70</b> (panel on the left).');
+      if (fresh && G.map === 'reactor' && !G.tut) this.reactorTips();
+      for (const id in this.lobby) this.admit(id, this.lobby[id].name, this.lobby[id].color);
+      this.lobby = {};
     }
     P.respawn(); P.invuln = 0;
     UI.enterGame();
   },
+  reactorTips() {
+    this.log('❄️ Crank the 2 coolant pumps in the reactor hall (hold E) and push the control rods IN to cool it down. Rods OUT = more power.');
+    this.log('💨 Open the steam valve when the pressure is high. 🔋 Swap spent fuel rods: fresh ones are in the fuel store, spent ones go down the waste hatch.');
+    this.log('💰 Power is sold every morning. Order fuel, sell scrap, buy upgrades and pay the debt at the shop computer in the staff house.');
+  },
+  // ---- the reactor tutorial (tutorial.js runs the room; the host only counts who is ready) ----
+  // host: how many are ready; when everyone is, the shift starts
+  tutCheck() {
+    if (!G.tut || !G.isHost) return;
+    const ids = Object.keys(G.players), n = ids.filter(id => G.tut.ready[id]).length;
+    this.broadcastLocal({ k: 'tutn', n, need: ids.length });
+    if (n >= ids.length) this.tutEnd();
+  },
+  // host: everyone out of the training room and into the plant (also the host's "Skip waiting")
+  tutEnd() {
+    if (!G.tut) return;
+    G.tut = null;
+    this.broadcastLocal({ k: 'tutend' });
+    this.log('☢️ <b>Training done. Your first shift starts now!</b> Keep the heat under 70 (panel on the left).');
+    this.reactorTips();
+  },
   startClient() {
     G.mode = 'client'; G.isHost = false; G.myId = 'me';
     AU.init(); AU.applyVolumes();
+    UI.lobbyWait(null);
     NET.send({ k: 'hello', name: S.d.name, color: PLAYER_COLORS[S.d.color] });
+  },
+  // host: let a player into the running game
+  admit(id, name, color) {
+    if (Object.keys(G.players).length >= MAX_PLAYERS) { NET.sendTo(id, { k: 'full' }); return; }
+    G.players[id] = { id, name, color, x: W.spawn.x, y: 0, z: W.spawn.z };
+    NET.sendTo(id, { k: 'welcome', id, snap: this.snapshot() });
+    this.log(`🧑‍🌾 ${name} joined the ${MAPS[G.map].noun}!`);
+    AU.play('chime');
+    if (G.tut) this.tutCheck(); // one more to wait for in the training room
+  },
+  // host, before the start: what the waiting friends see (map, settings, who is here)
+  lobbyInfo() {
+    return { map: S.d.host.map, host: S.d.host, players: [{ name: S.d.name, color: PLAYER_COLORS[S.d.color] }].concat(Object.values(this.lobby)) };
+  },
+  lobbyUpdate() {
+    if (G.started || !G.isHost) return;
+    NET.broadcast({ k: 'lobby', info: this.lobbyInfo() });
+    if (UI.modal === 'setup') UI.renderLobby();
   },
 
   // ---------------- messaging ----------------
@@ -107,11 +190,14 @@ const Game = {
     const pl = G.players[from];
     switch (m.k) {
       case 'hello': {
-        if (Object.keys(G.players).length >= MAX_PLAYERS) { NET.sendTo(from, { k: 'full' }); return; }
-        G.players[from] = { id: from, name: String(m.name || 'Farmer').slice(0, 16), color: m.color || 0xffffff, x: SPAWN.x, y: 0, z: SPAWN.z };
-        NET.sendTo(from, { k: 'welcome', id: from, snap: this.snapshot() });
-        this.log(`🧑‍🌾 ${G.players[from].name} joined the farm!`);
-        AU.play('chime');
+        const name = String(m.name || 'Farmer').slice(0, 16), color = +m.color || 0xffffff;
+        // before the start, friends wait in the lobby; after it, they join the running game
+        if (!G.started) {
+          if (Object.keys(this.lobby).length + 1 >= MAX_PLAYERS) { NET.sendTo(from, { k: 'full' }); return; }
+          this.lobby[from] = { name, color }; this.lobbyUpdate();
+          return;
+        }
+        this.admit(from, name, color);
         return;
       }
       case 'me': if (pl) Object.assign(pl, m.p); return;
@@ -124,8 +210,25 @@ const Game = {
         this.log(`📦 ${this.pname(from)} shipped ${n} item${n > 1 ? 's' : ''} (${U.money(v)})${G.priceMult !== 1 ? ` at ×${G.priceMult} prices` : ''} — paid in the morning`);
         return;
       }
-      case 'pay': { const a = Math.min(Math.floor(m.amount), G.money, G.debt); if (a <= 0) return; G.money -= a; G.debt -= a; this.log(`🏦 ${this.pname(from)} paid ${U.money(a)} of the debt. ${G.debt > 0 ? U.money(G.debt) + ' left.' : 'DEBT PAID OFF!'}`); if (G.debt <= 0 && !G.final && !G.endless) this.beginFinal(); return; }
-      case 'ins': G.insured = !!m.on; this.log(`📄 Crop insurance ${G.insured ? 'ON — premium charged each morning' : 'cancelled'}`); return;
+      case 'pay': {
+        const a = Math.min(Math.floor(m.amount), G.money, G.debt); if (a <= 0) return;
+        G.money -= a; G.debt -= a; this.log(`🏦 ${this.pname(from)} paid ${U.money(a)} of the debt. ${G.debt > 0 ? U.money(G.debt) + ' left.' : 'DEBT PAID OFF!'}`);
+        if (G.debt <= 0 && !G.final && !G.endless) {
+          if (G.map === 'farm') this.beginFinal();
+          else this.log('📞 <b>The plant is yours!</b> Now call the military from the phone in the control room.');
+        }
+        this.sendState(); return;
+      }
+      case 'ins': G.insured = !!m.on; this.log(`📄 ${G.map === 'farm' ? 'Crop' : 'Plant'} insurance ${G.insured ? 'ON — premium charged each morning' : 'cancelled'}`); this.sendState(); return;
+      case 'sell': {
+        // the reactor's shop computer buys what is in your backpack right away (the farm ships instead)
+        if (G.map === 'farm') return;
+        let v = 0, n = 0; for (const k in m.items) { const c = Math.max(0, m.items[k] | 0); v += itemValue(k) * c; n += c; }
+        if (!n) return;
+        v = Math.round(v * G.priceMult); G.money += v; G.stats.earned += v;
+        this.log(`💰 ${this.pname(from)} sold ${n} item${n > 1 ? 's' : ''} for ${U.money(v)}`);
+        this.ok(from); this.sendState(); return;
+      }
       case 'pick': {
         const i = this.pickups.findIndex(p => p.id === m.id); if (i < 0) return;
         const p = this.pickups[i]; this.pickups.splice(i, 1); W.scene.remove(p.mesh);
@@ -147,7 +250,16 @@ const Game = {
         return;
       }
       case 'kick': {
-        if (m.kind === 'gnome') { const g = AN.gnomes.find(q => q.id === m.id); if (g) { g.vx = m.dx * 16; g.vy = 9; g.vz = m.dz * 16; g.state = 'flung'; g.y += 0.1; } }
+        if (m.kind === 'gnome') {
+          const g = AN.gnomes.find(q => q.id === m.id); if (!g) return;
+          // a mutant rat dies on the third kick and leaves scrap metal
+          if (g.kind === 'mrat' && (g.hp = (g.hp || 3) - 1) <= 0) {
+            AN.removeGnome(g); this.spawnPickup('metal', g.x, g.z);
+            this.broadcastLocal({ k: 'rxfx', a: 'spark', x: g.x, z: g.z, c: 0x7aff3a }); this.log(`🧟 ${this.pname(from)} kicked a mutant rat to death. It left some scrap metal.`);
+            return;
+          }
+          const f = g.kind === 'mrat' ? 0.6 : 1; g.vx = m.dx * 16 * f; g.vy = 9 * f; g.vz = m.dz * 16 * f; g.state = 'flung'; g.y += 0.1;
+        }
         else { const a = AN.byId(m.id); if (a) { AN.fling(a, m.dx * 9, 6, m.dz * 9); if (a.state === 'flung') a.state = 'flung'; } }
         return;
       }
@@ -182,7 +294,12 @@ const Game = {
       case 'douse': { if (!WATER_EVENTS.includes(m.type)) return; const e = EV.get(m.type); if (e) EV.defs[m.type].douse(e, m.bi, m.pi, from); return; }
       case 'kickbig': { const e = EV.get(m.type); if (e && EV.defs[m.type].kick) EV.defs[m.type].kick(e, from); return; }
       case 'drop': { if (Object.keys(m.items || {}).length) this.spawnPickup('bag', m.x, m.z, m.items, m.y); return; }
-      case 'died': G.stats.deaths++; this.log(`☠️ ${this.pname(from)} — ${m.cause}`); return;
+      case 'died': G.stats.deaths++; this.log(`☠️ ${this.pname(from)} — ${m.cause}`); if (G.map === 'reactor') RX.dropCarry(from); return;
+      case 'rx': RX.hostAct(from, m); return;
+      case 'mil': END.hostAct(from, m); return;                 // call the military, donate (ending.js)
+      case 'cut': if (m.a === 'press') END.hostPress(from); return; // the big button (only the host's own press counts)
+      case 'tut': if (G.tut && pl) { G.tut.ready[from] = 1; this.log(`🎓 ${this.pname(from)} finished the training`); this.tutCheck(); } return;
+      case 'tutskip': if (G.tut && from === G.myId) { this.log('⏩ The host started the shift without waiting'); this.tutEnd(); } return;
       case 'sleep': if (m.on) this.sleepers.add(from); else this.sleepers.delete(from); return;
       case 'board': if (G.final && G.final.phase === 'evac') { G.final.boarded[from] = true; this.log(`🚁 ${this.pname(from)} is on the helicopter!`); } return;
       case 'chat': { const t = String(m.text || '').slice(0, 140); if (t) this.broadcastLocal({ k: 'chat', name: this.pname(from), c: pl ? pl.color : 0xffffff, text: t }); return; }
@@ -224,9 +341,9 @@ const Game = {
       G.money -= p.cost; G.plots[m.id] = true; W.refreshPlots(); this.ok(from);
       this.log(`🌾 ${who} bought Field ${m.id + 1} (${U.money(p.cost)})`);
     } else if (m.what === 'upgrade') {
-      const u = UPGRADES.find(q => q.id === m.id); if (!u || u.soon || G.upgrades[u.id]) return;
+      const list = upgradeList(), u = list.find(q => q.id === m.id); if (!u || u.soon || G.upgrades[u.id]) return;
       if (u.plot !== undefined && !G.plots[u.plot]) return fail('Buy that field first');
-      if (u.needs && !G.upgrades[u.needs]) return fail('Buy ' + UPGRADES.find(q => q.id === u.needs).name + ' first');
+      if (u.needs && !G.upgrades[u.needs]) return fail('Buy ' + list.find(q => q.id === u.needs).name + ' first');
       if (G.money < u.cost) return fail('Not enough money');
       G.money -= u.cost; G.upgrades[u.id] = true; W.refreshUpgradeProps(); this.ok(from);
       this.log(`🔧 ${who} bought ${u.name} (${U.money(u.cost)})`);
@@ -237,14 +354,24 @@ const Game = {
       G.money -= s.cost; AN.add(m.id, zone, { drop: true }); this.ok(from);
       this.log(`${s.icon} ${who} bought a ${s.name.toLowerCase()} (${U.money(s.cost)})`);
     } else if (m.what === 'repair') {
-      const n = W.brokenCount(), cost = n * 15; if (!n) return;
+      const n = W.brokenCount(), cost = n * this.pieceCost(); if (!n) return;
       if (G.money < cost) return fail('Not enough money');
       G.money -= cost; W.repairAll(); this.broadcast({ k: 'rep' }); this.ok(from);
-      this.log(`🔨 ${who} repaired the farm (${n} pieces, ${U.money(cost)})`);
+      this.log(`🔨 ${who} repaired the ${MAPS[G.map].noun} (${n} pieces, ${U.money(cost)})`);
+    } else if (m.what === 'rod') {
+      // fresh fuel rods go straight onto the rack in the fuel store
+      const s = RX.s; if (G.map !== 'reactor' || !s) return;
+      const room = RX.RACK_MAX - s.st, n = Math.max(1, Math.min(room, m.n | 0)), cost = RX.ROD_COST * n;
+      if (room <= 0) return fail(`The rack is full (${RX.RACK_MAX} rods)`);
+      if (G.money >= cost) { G.money -= cost; s.st += n; this.ok(from); this.log(`🚚 ${who} ordered ${n} fuel rod${n > 1 ? 's' : ''} (${U.money(cost)}). They're on the rack.`); }
+      else if (RX.noFuel()) { G.debt += RX.ROD_CREDIT; s.st += 1; this.ok(from); this.log(`🚚 ${who} ordered an emergency fuel rod on credit (+${U.money(RX.ROD_CREDIT)} debt)`); }
+      else return fail('Not enough money');
     }
     this.sendState();
   },
   ok(from) { if (from === G.myId) AU.play('buy'); else NET.sendTo(from, { k: 'ok' }); },
+  // what the builders charge per broken building piece
+  pieceCost() { return G.map === 'reactor' ? RX.PIECE_COST : 15; },
 
   // ---------------- tiles ----------------
   mark(i) { this.dirty.add(i); W.cropsDirty = true; },
@@ -337,10 +464,11 @@ const Game = {
         if (T.f[i] > 4) { if (T.c[i] >= 0) this.destroyTile(i, 'burned'); T.f[i] = 0; this.mark(i); }
       }
     }
-    // day change / sleeping
+    if (G.map === 'reactor') { RX.hostUpdate(dt); END.hostUpdate(); }
+    // day change / sleeping (not while the reactor is in an orange or red alarm)
     const ids = Object.keys(G.players), need = Math.max(1, Math.ceil(ids.length / 2));
     for (const id of this.sleepers) if (!G.players[id]) this.sleepers.delete(id);
-    if (this.sleepers.size >= need && !G.final) {
+    if (this.sleepers.size >= need && !G.final && (G.map !== 'reactor' || RX.canSleep())) {
       if (this.sleepCD < 0) this.sleepCD = G.mode === 'solo' || ids.length === 1 ? 2.5 : 10;
       this.sleepCD -= dt;
       if (this.sleepCD <= 0) { this.sleepCD = -1; this.sleepUntilMorning(); }
@@ -349,8 +477,8 @@ const Game = {
     // Farm Upgrade III: the pipes water the fields again in the afternoon
     if (G.has('farm3') && G.hour() >= 14 && G.hour() < 20 && this.noonDay !== G.day()) { this.noonDay = G.day(); this.irrigate('💧 Afternoon irrigation: the fields are watered again'); }
     if (G.final) this.finalUpdate(dt);
-    // autosave
-    this.saveT += dt; if (this.saveT > 90) { this.saveT = 0; this.save(); }
+    // autosave (the reactor saves only in the morning and on quit, so a meltdown costs you the day)
+    this.saveT += dt; if (this.saveT > 90) { this.saveT = 0; if (G.map === 'farm') this.save(); }
   },
 
   // crop growth. The host is the authority for stages; clients run the same math only so the
@@ -382,6 +510,7 @@ const Game = {
   },
 
   morning(slept) {
+    if (G.map !== 'farm') return this.morningOther(slept);
     const lines = []; let dry = false;
     EV.endAll(); this.broadcast({ k: 'evx' }); W.waterLevel = -10; G.priceMult = 1;
     const day = G.day(); G.stats.days = day;
@@ -423,16 +552,39 @@ const Game = {
       lines.push(`📄 Insurance: premium −${U.money(prem)}, paid out +${U.money(pay)} for destroyed crops`);
     }
     G.destroyedToday = 0;
-    const broken = W.brokenCount();
-    if (broken) {
-      const cost = broken * 15;
-      if (G.money >= cost) { G.money -= cost; W.repairAll(); this.broadcast({ k: 'rep' }); lines.push(`🔨 The builders repaired ${broken} broken pieces (−${U.money(cost)})`); }
-      else lines.push(`🔨 Not enough money to repair ${broken} broken pieces (${U.money(cost)})`);
-    }
+    this.morningRepairs(lines);
     if (day === 2 && !G.endless) lines.push('⚠️ <b>From today, chaos events start.</b> Watch the warnings at the top of the screen!');
     const unlocked = CROPS.filter(c => c.day === day).map(c => c.name);
     if (unlocked.length && !G.endless) lines.push(`🌱 New seeds in the shop: ${unlocked.join(', ')}`);
     if (G.money < 0) lines.push('😬 You are in the red. Ship something!');
+    this.sendMorning(lines, slept, dry);
+  },
+  // builders fix broken pieces every morning, if there is money
+  morningRepairs(lines) {
+    const broken = W.brokenCount();
+    if (!broken) return;
+    const cost = broken * this.pieceCost();
+    if (G.money >= cost) { G.money -= cost; W.repairAll(); this.broadcast({ k: 'rep' }); lines.push(`🔨 The builders repaired ${broken} broken pieces (−${U.money(cost)})`); }
+    else lines.push(`🔨 Not enough money to repair ${broken} broken pieces (${U.money(cost)})`);
+  },
+  // the morning on a map other than the farm (no crops, animals or shipping)
+  morningOther(slept) {
+    EV.endAll(); this.broadcast({ k: 'evx' }); W.waterLevel = -10; G.priceMult = 1;
+    const day = G.day(); G.stats.days = day;
+    const lines = [`<h3>Day ${day}</h3>`];
+    lines.push(...RX.morningLines(day, slept)); // power is paid first, so it can pay for the repairs
+    lines.push(...END.morningLines(day));
+    if (G.insured) {
+      const prem = RX.insPremium(day), pay = Math.round(G.destroyedToday * 0.6);
+      G.money += pay - prem;
+      lines.push(`📄 Plant insurance: premium −${U.money(prem)}${pay ? `, paid out +${U.money(pay)} for building damage` : ''}`);
+    }
+    G.destroyedToday = 0;
+    this.morningRepairs(lines);
+    if (G.money < 0) lines.push('😬 You are in the red. Sell power and scrap!');
+    this.sendMorning(lines, slept, false);
+  },
+  sendMorning(lines, slept, dry) {
     const msg = { k: 'morning', lines, slept, dry };
     this.clientMsg(msg, true); this.broadcast(msg);
     this.sleepers.clear(); this.sendState();
@@ -475,12 +627,23 @@ const Game = {
   snapshot() {
     const T = W.tiles;
     return {
-      time: G.time, money: G.money, debt: G.debt, seeds: G.seeds, upgrades: G.upgrades, plots: G.plots, bin: G.bin, binItems: G.binItems, pm: G.priceMult, stats: G.stats, endless: G.endless, insured: G.insured,
+      map: G.map, time: G.time, money: G.money, debt: G.debt, seeds: G.seeds, upgrades: G.upgrades, plots: G.plots, bin: G.bin, binItems: G.binItems, pm: G.priceMult, stats: G.stats, endless: G.endless, insured: G.insured,
       tiles: { s: Array.from(T.s), c: Array.from(T.c), st: Array.from(T.st), m: Array.from(T.m), f: Array.from(T.f, v => v > 0 ? 1 : 0), w: Array.from(T.w) },
       broken: W.brokenList(), pickups: this.pickups.map(p => ({ id: p.id, type: p.type, x: p.x, z: p.z, y: p.y, items: p.items })),
       events: EV.active.map(e => ({ id: e.id, type: e.type, seed: e.seed, t0: e.t0, warn: e.warn, dur: e.dur, p: e.p })),
-      final: G.final ? { phase: G.final.phase } : null, host: S.d.host,
+      final: G.final ? { phase: G.final.phase, pr: G.final.pr || 0 } : null, host: S.d.host,
+      rx: G.map === 'reactor' ? RX.pack() : null, mil: G.mil || null,
+      tut: G.tut ? 1 : 0, // the crew is still in the training room: a friend joining now does it too
     };
+  },
+  // host, after the reactor went nuclear: load the last save (or start over) for everyone
+  reloadAfterMeltdown() {
+    if (!G.isHost) return;
+    if (!this.load()) this.resetGame();
+    this.lastDay = G.day(); this.sleepers.clear(); this.sleepCD = -1;
+    this.broadcast({ k: 'reload', snap: this.snapshot() });
+    RX.afterReload(); UI.lock();
+    this.log(`💾 Loaded the last save: day ${G.day()}. Try not to melt it down this time.`);
   },
   playersPacket() {
     const me = { x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yw: +P.yaw.toFixed(2), pt: +P.pitch.toFixed(2), d: P.dead ? 1 : 0, s: P.sleeping ? 1 : 0, b: P.inBunker ? 1 : 0, bo: P.boarded ? 1 : 0, cr: P.crouch ? 1 : 0 };
@@ -489,7 +652,7 @@ const Game = {
   sendState() {
     if (!G.isHost || G.mode !== 'host') return;
     const ids = Object.keys(G.players);
-    NET.broadcast({ k: 's', money: G.money, debt: G.debt, seeds: G.seeds, upgrades: G.upgrades, plots: G.plots, bin: G.bin, binItems: G.binItems, pm: G.priceMult, ins: G.insured, endless: G.endless, stats: G.stats,
+    NET.broadcast({ k: 's', money: G.money, debt: G.debt, seeds: G.seeds, upgrades: G.upgrades, plots: G.plots, bin: G.bin, binItems: G.binItems, pm: G.priceMult, ins: G.insured, endless: G.endless, stats: G.stats, mil: G.mil || null,
       sl: { n: this.sleepers.size, need: Math.max(1, Math.ceil(ids.length / 2)), cd: this.sleepCD } });
   },
   netUpdate(dt) {
@@ -514,21 +677,25 @@ const Game = {
   // client: messages from the host (also used locally by the host for shared visuals)
   clientMsg(m, local) {
     switch (m.k) {
+      case 'lobby': if (!G.started) UI.lobbyWait(m.info); return;
       case 'welcome': {
-        const s = m.snap; G.myId = m.id;
-        Object.assign(G, { time: s.time, money: s.money, debt: s.debt, seeds: s.seeds, upgrades: s.upgrades, plots: s.plots, bin: s.bin, binItems: s.binItems, priceMult: s.pm, stats: s.stats, endless: s.endless, insured: s.insured });
-        S.d.host = Object.assign({}, S.d.host, s.host);
-        const T = W.tiles; s.tiles.s.forEach((v, i) => T.s[i] = v); s.tiles.c.forEach((v, i) => T.c[i] = v); s.tiles.st.forEach((v, i) => T.st[i] = v); s.tiles.m.forEach((v, i) => T.m[i] = v); s.tiles.f.forEach((v, i) => T.f[i] = v);
-        if (s.tiles.w) s.tiles.w.forEach((v, i) => T.w[i] = v);
-        W.refreshPlots(); W.repairAll(); for (const [bi, pi] of s.broken) this.setBrokenSilent(bi, pi);
-        for (const p of s.pickups) this.addPickup(p);
-        for (const e of s.events) EV.add(e);
-        if (s.final) G.final = { phase: s.final.phase, t: 0, boarded: {} };
-        W.cropsDirty = true; W.refreshPlots();
+        G.myId = m.id;
+        this.applySnap(m.snap);
         G.started = true; P.respawn(); UI.enterGame();
-        UI.log('🧑‍🌾 You joined the farm!');
+        UI.log(`🧑‍🌾 You joined the ${MAPS[G.map].noun}!`);
         return;
       }
+      // the host loaded the last save after a meltdown: start again from its snapshot
+      case 'reload': {
+        EV.endAll();
+        for (const p of this.pickups) W.scene.remove(p.mesh); this.pickups = [];
+        this.applySnap(m.snap);
+        RX.afterReload(); UI.lock();
+        return;
+      }
+      case 'rx': if (G.map === 'reactor') RX.unpack(m.s); return;
+      case 'rxboom': if (G.map === 'reactor') { RX.s.o = 1; RX.boom(); } return;
+      case 'rxfx': if (G.map === 'reactor') RX.fx(m); return;
       case 'full': UI.alert('That farm is full (4 players max).', () => location.reload()); return;
       case 't': {
         if (Math.abs(m.t - G.time) > 0.6) G.time = m.t; else G.time += (m.t - G.time) * 0.1;
@@ -545,12 +712,15 @@ const Game = {
         W.cropsDirty = true; return;
       }
       case 's': {
-        const wasPlots = JSON.stringify(G.plots), wasUp = JSON.stringify(G.upgrades);
-        Object.assign(G, { money: m.money, debt: m.debt, seeds: m.seeds, upgrades: m.upgrades, plots: m.plots, bin: m.bin, binItems: m.binItems, priceMult: m.pm, insured: m.ins, endless: m.endless, stats: m.stats });
+        const wasPlots = JSON.stringify(G.plots), wasUp = JSON.stringify(G.upgrades), wasMil = JSON.stringify(G.mil || null);
+        Object.assign(G, { money: m.money, debt: m.debt, seeds: m.seeds, upgrades: m.upgrades, plots: m.plots, bin: m.bin, binItems: m.binItems, priceMult: m.pm, insured: m.ins, endless: m.endless, stats: m.stats, mil: m.mil || null });
         G.sleepInfo = m.sl;
         if (wasPlots !== JSON.stringify(G.plots) || wasUp !== JSON.stringify(G.upgrades)) W.refreshPlots();
+        else if (wasMil !== JSON.stringify(G.mil)) END.refresh(); // the weather centre grew (refreshPlots does this too)
         UI.dirty = true; return;
       }
+      case 'tutn': TUT.count = { n: m.n, need: m.need }; return;
+      case 'tutend': G.tut = null; if (TUT.on) { TUT.stop(); P.respawn(); P.invuln = 3; UI.toast('☢️ The shift starts! Keep the heat under 70.'); AU.play('chime'); } return;
       case 'ev': EV.add(m.e); return;
       case 'evx': EV.endAll(); W.waterLevel = -10; return;
       case 'br': W.breakPiece(m.b, m.i, m.x, m.y, m.z, m.f); return;
@@ -565,7 +735,7 @@ const Game = {
       case 'log': UI.log(m.text); return;
       case 'chat': UI.log(`<span style="color:#${new THREE.Color(m.c).getHexString()}">${UI.esc(m.name)}:</span> ${UI.esc(m.text)}`); AU.play('pickup', null, 0.3); return;
       case 'ping': this.showPing(m); return;
-      case 'zap': { const tp = W.props.turret.position; const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(tp.x, 2.6, tp.z), new V3(m.x, m.y, m.z)]), new THREE.LineBasicMaterial({ color: 0xff3030 })); FX.temp(l, 0.15); AU.play('zap', tp, 0.5); return; }
+      case 'zap': { const tp = RX.turretPos(); const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([tp, new V3(m.x, m.y, m.z)]), new THREE.LineBasicMaterial({ color: 0xff3030 })); FX.temp(l, 0.15); AU.play('zap', tp, 0.5); return; }
       case 'morning': {
         if (!local) { EV.endAll(); W.waterLevel = -10; AN.morning(); }
         if (P.sleeping) { P.sleeping = false; P.pos.set(W.bedPos.x + 1.4, 0, W.bedPos.z); }
@@ -574,7 +744,26 @@ const Game = {
         return;
       }
       case 'final': return this.finalMsg(m);
+      case 'end': return END.msg(m);    // the military: called, arrived
+      case 'cut': return END.cutMsg(m); // the reactor's ending cutscene
     }
+  },
+  // client: take over the host's whole game state (joining, or reloading after a meltdown)
+  applySnap(s) {
+    W.setMap(s.map || 'farm');
+    if (G.map !== 'farm') AN.clear();
+    Object.assign(G, { time: s.time, money: s.money, debt: s.debt, seeds: s.seeds, upgrades: s.upgrades, plots: s.plots, bin: s.bin, binItems: s.binItems, priceMult: s.pm, stats: s.stats, endless: s.endless, insured: s.insured, mil: s.mil || null });
+    S.d.host = Object.assign({}, S.d.host, s.host);
+    const T = W.tiles; s.tiles.s.forEach((v, i) => T.s[i] = v); s.tiles.c.forEach((v, i) => T.c[i] = v); s.tiles.st.forEach((v, i) => T.st[i] = v); s.tiles.m.forEach((v, i) => T.m[i] = v); s.tiles.f.forEach((v, i) => T.f[i] = v);
+    if (s.tiles.w) s.tiles.w.forEach((v, i) => T.w[i] = v);
+    W.refreshPlots(); W.repairAll(); for (const [bi, pi] of s.broken) this.setBrokenSilent(bi, pi);
+    for (const p of s.pickups) this.addPickup(p);
+    for (const e of s.events) EV.add(e);
+    G.final = s.final ? { phase: s.final.phase, t: 0, boarded: {}, pr: s.final.pr || 0 } : null;
+    if (G.map === 'reactor') { RX.s = RX.fresh(); if (s.rx) RX.unpack(s.rx); RX.clearLocal(); END.applySnap(s); } else END.stop();
+    G.tut = s.tut ? (G.tut || {}) : null;
+    if (G.tut) { if (!TUT.on) TUT.begin(); } else TUT.stop();
+    W.cropsDirty = true; W.refreshPlots();
   },
   // host: break a building piece everywhere
   breakPiece(bi, pi, x, y, z, f) {
@@ -615,7 +804,7 @@ const Game = {
       UI.hideModal(); UI.hud(false);
     } else if (m.phase === 'endless') {
       if (this.heli) { W.scene.remove(this.heli); this.heli = null; }
-      G.final = null; this.cut = null; P.boarded = false; P.respawn(); UI.hud(true); UI.hideStats();
+      G.final = null; this.cut = null; END.stop(); P.boarded = false; P.respawn(); UI.hud(true); UI.hideStats();
       if (!G.isHost) { W.repairAll(); }
     }
   },
@@ -667,19 +856,28 @@ const Game = {
   // ---------------- interactables ----------------
   interactables() {
     const list = [];
-    if (P.inBunker) { list.push({ pos: new V3(0, W.bunkerY + 1.5, 3.6), r: 3, label: () => 'Climb out of the bunker', act: () => { P.inBunker = false; AU.setMuffled(false); P.pos.set(-32, 0.4, -12.5); P.vel.set(0, 0, 0); } }); return list; }
+    if (TUT.on) return TUT.interactables(); // the reactor's training room (tutorial.js)
+    if (P.inBunker) { list.push({ pos: new V3(0, W.bunkerY + 1.5, 3.6), r: 3, label: () => 'Climb out of the bunker', act: () => { P.inBunker = false; AU.setMuffled(false); const e = G.map === 'farm' ? { x: -32, z: -12.5 } : RX.BUNKER_EXIT; P.pos.set(e.x, 0.4, e.z); P.vel.set(0, 0, 0); } }); return list; }
+    if (G.map !== 'farm') return RX.interactables();
     list.push({ pos: W.shopPos, r: 3.6, label: () => 'Open the shop', act: () => UI.openShop() });
     list.push({ pos: W.binPos, r: 3, label: () => P.packN ? `Ship ${P.packN} items (${U.money(Object.entries(P.pack).reduce((s, [k, n]) => s + itemValue(k) * n, 0) * G.priceMult)}${G.priceMult !== 1 ? ' ×' + G.priceMult : ''})` : `Shipping bin — ${G.binItems} items, ${U.money(G.bin)} tomorrow`, act: () => { if (!P.packN) return; this.request({ k: 'ship', items: P.takeAll() }); AU.play('coin'); } });
-    list.push({ pos: W.bedPos, r: 2.8, label: () => G.hour() >= 16 || G.hour() < 6 ? 'Sleep until morning' : 'Bed (you can sleep after 16:00)', act: () => {
-      if (!(G.hour() >= 16 || G.hour() < 6)) { UI.toast('You\'re not tired yet. Sleep after 16:00.'); return; }
-      if (G.final) { UI.toast('No time to sleep — evacuate!'); return; }
-      P.sleeping = true; this.request({ k: 'sleep', on: true });
-    } });
+    list.push(this.bedSpot());
     list.push({ pos: W.wellPos, r: 3, label: () => P.slot === 3 ? `Fill the watering can (${P.can}/${CAN_MAX()})` : `Well — hold the watering can (${K.keyName(S.d.keys.slot4)}) to fill it`, act: () => P.fillCan() });
     if (G.has('farm2')) list.push({ pos: W.hoopPos, r: 8, label: () => `Shoot a hoop${P.streak ? ` (${P.streak} in a row)` : ''}${P.hotT > 0 ? ` · 🔥 ${Math.ceil(P.hotT)}s` : ''}`, act: () => P.shoot() });
-    if (G.has('bunker')) list.push({ pos: new V3(-32, 0.5, -14), r: 2.8, label: () => 'Enter the bunker', act: () => { P.inBunker = true; AU.setMuffled(true); P.pos.set(0, W.bunkerY + 0.1, 0); P.vel.set(0, 0, 0); AU.play('land'); } });
+    if (G.has('bunker')) list.push(this.bunkerSpot(-32, -14));
     if (this.heli && G.final && G.final.phase === 'evac' && !P.boarded) list.push({ pos: this.heli.position.clone().add(new V3(0, 1.5, 0)), r: 7, label: () => 'BOARD THE HELICOPTER', act: () => this.board() });
     return list.concat(AN.interactables());
+  },
+  // the Bunker upgrade's hatch (the room far underground is the same on every map)
+  bunkerSpot(x, z) { return { pos: new V3(x, 0.5, z), r: 2.8, label: () => 'Enter the bunker', act: () => { P.inBunker = true; AU.setMuffled(true); P.pos.set(0, W.bunkerY + 0.1, 0); P.vel.set(0, 0, 0); AU.play('land'); } }; },
+  // the bed of the current map: sleep until morning (after 16:00)
+  bedSpot() {
+    return { pos: W.bedPos, r: 2.8, label: () => G.hour() >= 16 || G.hour() < 6 ? 'Sleep until morning' : 'Bed (you can sleep after 16:00)', act: () => {
+      if (!(G.hour() >= 16 || G.hour() < 6)) { UI.toast('You\'re not tired yet. Sleep after 16:00.'); return; }
+      if (G.final) { UI.toast('No time to sleep — evacuate!'); return; }
+      if (G.map === 'reactor' && !RX.canSleep()) { UI.toast('You can\'t sleep while the reactor is overheating!'); return; }
+      P.sleeping = true; this.request({ k: 'sleep', on: true });
+    } };
   },
 
   // ---------------- remote avatars ----------------
@@ -699,7 +897,7 @@ const Game = {
       const ox = a.position.x, oz = a.position.z;
       a.position.x = U.lerp(a.position.x, p.x, k); a.position.y = U.lerp(a.position.y, p.y, k); a.position.z = U.lerp(a.position.z, p.z, k);
       a.rotation.y = (p.yw || 0) + Math.PI;
-      a.visible = !p.b && !p.bo;
+      a.visible = !p.b && !p.bo && !TUT.on; // in the training room everyone trains alone
       a.rotation.z = p.d ? Math.PI / 2 : 0; a.rotation.x = p.s ? -Math.PI / 2 : 0;
       a.scale.y = p.cr ? 0.7 : 1;
       const sp = Math.hypot(a.position.x - ox, a.position.z - oz) / Math.max(dt, 0.001);
@@ -733,7 +931,8 @@ function frame(now) {
   const running = G.started && !(G.mode === 'solo' && G.paused);
   if (!running) dt = G.started ? 0 : dt;
 
-  if (running) G.time += dt;
+  // the clock waits while the crew is in the training room, and during the reactor's ending
+  if (running && !G.tut && !(G.final && G.final.phase === 'rxcut')) G.time += dt;
   W.computeEnv();
   FX.attractors.length = 0; FX.wind.set(0, 0, 0); W.windUniform.value = 0.4; W.waterLevel = -10;
   if (G.started) {
@@ -741,6 +940,7 @@ function frame(now) {
     if (G.isHost && running) { EV.hostSchedule(dt); AN.hostUpdate(dt); Game.hostUpdate(dt); }
     else if (!G.isHost) Game.grow(dt);
     P.update(dt);
+    if (TUT.on) TUT.update(dt);
     Game.renderFire(dt); Game.renderPickups(dt); Game.renderAvatars(dt); Game.updateFinalVisuals(dt);
     Game.netUpdate(dt);
   } else {

@@ -47,6 +47,8 @@ class PSystem {
   }
 }
 const _fc = new THREE.Color();
+const _gv = new THREE.Vector3(), _gAx = new THREE.Vector3(), _gUp = new THREE.Vector3(0, 1, 0), _gDown = new THREE.Vector3(0, -1, 0);
+const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion(), _gInv = new THREE.Matrix4();
 
 const FX = {
   wind: new V3(), attractors: [], gibs: [], temps: [], shakeAmt: 0, flashA: 0,
@@ -128,10 +130,13 @@ const FX = {
     for (let i = 0; i < 20; i++) this.glow(x, 0.5, z, U.rand(-6, 6), U.rand(2, 9), U.rand(-6, 6), 0.4, 0.4, 0xd0e0ff, { g: 10 });
     this.decal(x, z, 1.4, 40);
   },
-  // a building piece breaks: the piece tumbles away and splinters into chunks
-  gibPiece(p, ox, oy, oz, force) {
+  // a building piece breaks: the piece tumbles away and splinters into chunks.
+  // b = its building. Reactor buildings (b.big) throw big pieces and few chunks. Big pieces hurt
+  // whoever they hit (see hitGib), lie flat when they land and block the way until they fade.
+  gibPiece(p, ox, oy, oz, force, b) {
     p.mesh.updateMatrixWorld();
-    const m = new THREE.Mesh(p.mesh.geometry, M.mat);
+    const geo = p.mesh.geometry; if (!geo.boundingBox) geo.computeBoundingBox(); if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, M.mat);
     p.mesh.matrixWorld.decompose(m.position, m.quaternion, m.scale);
     m.castShadow = true;
     // geometry is in building space -> move pivot to the piece center
@@ -141,9 +146,14 @@ const FX = {
     m.position.sub(geoCenter); piv.add(m);
     const dir = new V3(c.x - ox, c.y - oy, c.z - oz); const dl = dir.length() || 1; dir.multiplyScalar(1 / dl);
     const f = force * (0.6 + Math.random() * 0.6);
-    this.addGib(piv, new V3(dir.x * f, Math.abs(dir.y * f) * 0.6 + Math.abs(f) * 0.5 + 2, dir.z * f), p.mesh.geometry.boundingSphere.radius * 0.25);
-    const sz = p.box.getSize(new V3());
-    const nch = Math.min(5, 2 + Math.floor((sz.x + sz.y + sz.z) / 4));
+    const sz = geo.boundingBox.getSize(new V3()), d = [sz.x, sz.y, sz.z].sort((a, c) => c - a), area = d[0] * d[1];
+    const big = !!(b && b.big), tower = !!(b && b.name === 'Cooling tower'), large = big || area > 6;
+    // danger = damage at full speed: chunk 0, wall panel ~15, roof slab ~30, cooling tower 60
+    const dmg = tower ? 60 : area < 1.2 ? 0 : Math.min(55, 4.2 * Math.sqrt(area) * (big ? 1.2 : 1));
+    this.addGib(piv, new V3(dir.x * f, Math.abs(dir.y * f) * 0.6 + Math.abs(f) * 0.5 + 2, dir.z * f), geo.boundingSphere.radius * 0.25, {
+      mesh: m, dmg, kind: tower ? 'tower' : p.roof ? 'roof' : area > 6 ? 'wall' : 'debris', rad: geo.boundingSphere.radius,
+      flat: large && !tower && d[2] < 1, th: d[2], life: large ? 75 : 28 });
+    const nch = big ? (Math.random() < 0.5 ? 1 : 0) : Math.min(5, 2 + Math.floor((sz.x + sz.y + sz.z) / 4));
     for (let i = 0; i < nch; i++) {
       const b = new MB(); b.box(U.rand(0.2, 0.7), U.rand(0.1, 0.4), U.rand(0.3, 1.1), p.color, 0, 0, 0);
       const cm = b.mesh(); cm.position.set(c.x + U.rand(-sz.x, sz.x) * 0.4, c.y + U.rand(-sz.y, sz.y) * 0.4, c.z + U.rand(-sz.z, sz.z) * 0.4);
@@ -152,9 +162,47 @@ const FX = {
     }
     for (let i = 0; i < 12 * S.d.particles; i++) this.emit(c.x, c.y, c.z, U.rand(-3, 3), U.rand(0, 4), U.rand(-3, 3), 1.5, 1.2, 0x9a8a78, { drag: 1.5, grow: 2 });
   },
-  addGib(obj, v, hr) {
-    this.gibs.push({ m: obj, v, w: new V3(U.rand(-4, 4), U.rand(-4, 4), U.rand(-4, 4)), hr, life: 28 });
-    while (this.gibs.length > 240) { const g = this.gibs.shift(); W.scene.remove(g.m); }
+  addGib(obj, v, hr, o = {}) {
+    this.gibs.push(Object.assign({ m: obj, v, w: new V3(U.rand(-4, 4), U.rand(-4, 4), U.rand(-4, 4)), hr, life: 28, dmg: 0 }, o));
+    while (this.gibs.length > 240) this.dropGib(this.gibs.shift());
+  },
+  dropGib(g) { W.scene.remove(g.m); this.uncol(g); },
+  uncol(g) { if (g.col) { const i = W.colliders.indexOf(g.col); if (i >= 0) W.colliders.splice(i, 1); g.col = null; } },
+  clearGibs() { for (const g of this.gibs) this.dropGib(g); this.gibs = []; },
+  // a fast big piece hits your own player (every client checks only itself, so nothing is sent)
+  hitGib(g, sp) {
+    const bb = g.mesh.geometry.boundingBox, r = 0.45;
+    g.m.updateMatrixWorld(true); _gInv.copy(g.mesh.matrixWorld).invert();
+    for (const h of [0.3, 0.9, 1.5]) {
+      _gv.set(P.pos.x, P.pos.y + h, P.pos.z).applyMatrix4(_gInv);
+      if (_gv.x < bb.min.x - r || _gv.x > bb.max.x + r || _gv.y < bb.min.y - r || _gv.y > bb.max.y + r || _gv.z < bb.min.z - r || _gv.z > bb.max.z + r) continue;
+      g.hit = true;
+      let n = g.dmg * U.clamp((sp - 4) / 10, 0.3, 1);
+      if (G.has('hardhat')) n *= 0.5;
+      const cause = { roof: 'crushed by a falling roof', wall: 'flattened by a falling wall', tower: 'buried by the cooling tower' }[g.kind] || 'hit by flying debris';
+      P.hurt(n, cause);
+      if (g.dmg >= 25) P.launch(g.v.x * 0.3, 4, g.v.z * 0.3);
+      this.shake(Math.min(0.6, n / 50)); AU.play('land', null, 0.8);
+      g.v.multiplyScalar(0.4);
+      return;
+    }
+  },
+  // a big flat piece that stopped: turn it flat on the ground, then it becomes an obstacle you can climb
+  settleGib(g, dt, gy) {
+    const p = g.m.position;
+    g.w.set(0, 0, 0);
+    // the thinnest axis of the piece, in world space
+    const bb = g.mesh.geometry.boundingBox; _gv.subVectors(bb.max, bb.min);
+    _gAx.set(_gv.x <= _gv.y && _gv.x <= _gv.z ? 1 : 0, _gv.y < _gv.x && _gv.y <= _gv.z ? 1 : 0, _gv.z < _gv.x && _gv.z < _gv.y ? 1 : 0);
+    _gq.copy(g.m.quaternion).multiply(g.mesh.quaternion); _gAx.applyQuaternion(_gq).normalize();
+    const up = _gAx.y >= 0 ? _gUp : _gDown, dot = Math.abs(_gAx.y);
+    if (dot < 0.99999) { _gq.setFromUnitVectors(_gAx, up); _gq2.identity().slerp(_gq, Math.min(1, dt * 5)); g.m.quaternion.premultiply(_gq2); }
+    g.hr += (g.th / 2 - g.hr) * Math.min(1, dt * 5);
+    if (!g.col && dot > 0.9999 && g.life > 3) {
+      const box = new THREE.Box3().setFromObject(g.m); box.min.y = Math.max(box.min.y, gy - 0.1);
+      if (box.max.y - box.min.y < 1.6) { g.col = { min: box.min, max: box.max, gib: true }; W.colliders.push(g.col); }
+      else g.flat = false;
+    }
   },
   // generic flying debris that is not from a building (crops, animals in cutscenes)
   chunk(x, y, z, hex, v, size = 0.3) {
@@ -173,10 +221,18 @@ const FX = {
       for (const a of this.attractors) { const dx = a.x - p.x, dy = a.y - p.y, dz = a.z - p.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 0.5; const f = a.s * dt * 40 / (d * d + 10); g.v.x += dx * f; g.v.y += dy * f + grav * dt * Math.min(1, a.s / 30); g.v.z += dz * f; if (d < (a.kill || 2)) g.life = Math.min(g.life, 0.01); }
       p.addScaledVector(g.v, dt);
       g.m.rotation.x += g.w.x * dt; g.m.rotation.y += g.w.y * dt; g.m.rotation.z += g.w.z * dt;
-      const gy = W.height(p.x, p.z) + g.hr;
-      if (p.y < gy) { p.y = gy; if (g.v.y < 0) g.v.y *= -0.3; g.v.x *= 0.75; g.v.z *= 0.75; g.w.multiplyScalar(0.7); }
-      if (g.life < 2) p.y -= dt * 0.5;
-      if (g.life <= 0) { W.scene.remove(g.m); this.gibs.splice(i, 1); }
+      const gh = W.height(p.x, p.z), gy = gh + g.hr;
+      let ground = false;
+      if (p.y < gy) { p.y = gy; ground = true; if (g.v.y < 0) g.v.y *= -0.3; g.v.x *= 0.75; g.v.z *= 0.75; g.w.multiplyScalar(0.7); }
+      const sp2 = g.v.lengthSq();
+      if (g.dmg > 0 && !g.hit && sp2 > 25 && G.started && !P.dead) {
+        const dx = p.x - P.pos.x, dz = p.z - P.pos.z, rr = g.rad + 0.6;
+        if (dx * dx + dz * dz < rr * rr && p.y > P.pos.y - rr && p.y < P.pos.y + 1.8 + rr) this.hitGib(g, Math.sqrt(sp2));
+      }
+      if (g.col && sp2 > 2) this.uncol(g); // pushed again (explosion, tornado): it settles again later
+      if (g.flat && ground && sp2 < 4) { g.v.x *= 0.5; g.v.z *= 0.5; this.settleGib(g, dt, gh); }
+      if (g.life < 2) { p.y -= dt * 0.5; this.uncol(g); g.flat = false; }
+      if (g.life <= 0) { this.dropGib(g); this.gibs.splice(i, 1); }
     }
     for (let i = this.temps.length - 1; i >= 0; i--) {
       const t = this.temps[i]; t.t += dt;

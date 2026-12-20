@@ -20,6 +20,7 @@ const KIND_LIST = ['cow', 'pig', 'sheep', 'chicken'];
 const START_ANIMALS = { cow: 2, pig: 2, sheep: 2, chicken: 6 };
 const STATES = ['wander', 'idle', 'flung', 'abducted', 'gone', 'stampede', 'angry', 'return', 'dazed', 'carried', 'loose', 'race'];
 const CALM = s => s === 'wander' || s === 'idle';
+const GNOME_KINDS = ['gnome', 'rat', 'mrat'];
 
 const AN = {
   list: [], gnomes: [], geo: {}, nextId: 0, nextGnome: 1,
@@ -180,19 +181,51 @@ const AN = {
   },
 
   // ---------------- gnomes & rats ----------------
-  spawnGnome(x, z, kind = 'gnome') { const g = { id: this.nextGnome++, kind, x, z, y: 0, vx: 0, vy: 0, vz: 0, yaw: 0, state: 'seek', t: 0, carry: -1, tile: -1 }; g.rx = x; g.rz = z; g.ry = 0; g.mesh = this.makeMesh(kind); this.gnomes.push(g); return g; },
+  // kinds: gnome, rat, mrat (a big glowing mutant rat on the reactor map)
+  spawnGnome(x, z, kind = 'gnome') {
+    const g = { id: this.nextGnome++, kind, x, z, y: 0, vx: 0, vy: 0, vz: 0, yaw: 0, state: 'seek', t: 0, carry: -1, tile: -1 }; g.rx = x; g.rz = z; g.ry = 0;
+    g.mesh = this.makeMesh(kind === 'mrat' ? 'rat' : kind);
+    if (kind === 'mrat') {
+      g.mesh.scale.setScalar(2.3);
+      const mat = this.mratMat || (this.mratMat = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xb0ff90, emissive: 0x2f8a18 }));
+      g.mesh.children.forEach(c => c.material = mat);
+    }
+    this.gnomes.push(g); return g;
+  },
+  removeGnome(g) { W.scene.remove(g.mesh); const i = this.gnomes.indexOf(g); if (i >= 0) this.gnomes.splice(i, 1); },
   hostGnomes(dt) {
     const grav = 22 * (W.env.gravity === undefined ? 1 : W.env.gravity);
     for (let i = this.gnomes.length - 1; i >= 0; i--) {
-      const g = this.gnomes[i], rat = g.kind === 'rat';
+      const g = this.gnomes[i], rat = g.kind !== 'gnome';
       g.t += dt;
       if (g.state === 'flung') {
         g.vy -= grav * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
-        if (g.y <= W.height(g.x, g.z)) { g.y = W.height(g.x, g.z); g.vy = 0; g.state = 'flee'; }
+        // a kicked cable rat gives up its job; a mutant rat gets up and comes back for more
+        if (g.y <= W.height(g.x, g.z)) { g.y = W.height(g.x, g.z); g.vy = 0; g.job = null; g.state = g.kind === 'mrat' && !g.leave ? 'seek' : 'flee'; }
         continue;
       }
       let tx, tz, spd = rat ? 3.4 : 4;
-      if (g.state === 'seek') {
+      if (g.state === 'seek' && g.kind === 'mrat') {
+        // hunt the nearest player (each client checks the bites against its own player in render)
+        const p = Game.alivePlayers().reduce((b, q) => !b || (q.x - g.x) ** 2 + (q.z - g.z) ** 2 < (b.x - g.x) ** 2 + (b.z - g.z) ** 2 ? q : b, null);
+        if (!p) { g.state = 'flee'; continue; }
+        tx = p.x; tz = p.z; spd = Math.hypot(tx - g.x, tz - g.z) < 0.8 ? 0 : 4.3;
+      } else if (g.state === 'seek' && g.job) {
+        // reactor cable rats: walk the path in, chew, walk it back out
+        if (g.job === 'chew') {
+          spd = 0; tx = g.x; tz = g.z; g.eat = (g.eat || 0) + dt;
+          if (g.eat > g.chewT) { g.job = 'out'; g.path = g.back; RX.ratChewed(g); }
+        } else {
+          const w = g.path[0]; tx = w[0]; tz = w[1];
+          if (Math.hypot(tx - g.x, tz - g.z) < 0.35) {
+            g.path.shift();
+            if (!g.path.length) {
+              if (g.job === 'in' && g.trap) { RX.ratTrapped(g); this.removeGnome(g); continue; } // a rat trap by the door (reactor upgrade)
+              if (g.job === 'in') { g.job = 'chew'; g.eat = 0; } else { this.removeGnome(g); continue; }
+            }
+          }
+        }
+      } else if (g.state === 'seek') {
         if (g.tile < 0 || W.tiles.c[g.tile] < 0) {
           const cand = []; for (let k = 0; k < TILES_TOTAL; k++) if (W.tiles.c[k] >= 0 && !(rat && W.greenhouse(k))) cand.push(k);
           g.tile = cand.length ? cand[Math.floor(Math.random() * cand.length)] : -1;
@@ -223,7 +256,7 @@ const AN = {
   pack() {
     return {
       a: this.list.map(a => [a.id, KIND_LIST.indexOf(a.kind), +a.x.toFixed(2), +a.y.toFixed(2), +a.z.toFixed(2), +a.yaw.toFixed(2), STATES.indexOf(a.state), a.moving ? 1 : 0, a.milk ? 1 : 0, a.wool ? 1 : 0, a.fat, a.by || '']),
-      g: this.gnomes.map(g => [g.id, +g.x.toFixed(2), +g.y.toFixed(2), +g.z.toFixed(2), +g.yaw.toFixed(2), g.carry, g.kind === 'rat' ? 1 : 0]),
+      g: this.gnomes.map(g => [g.id, +g.x.toFixed(2), +g.y.toFixed(2), +g.z.toFixed(2), +g.yaw.toFixed(2), g.carry, GNOME_KINDS.indexOf(g.kind)]),
     };
   },
   unpack(d) {
@@ -239,7 +272,7 @@ const AN = {
     for (const v of d.g) {
       seen.add(v[0]);
       let g = this.gnomes.find(q => q.id === v[0]);
-      if (!g) { g = this.spawnGnome(v[1], v[3], v[6] ? 'rat' : 'gnome'); g.id = v[0]; }
+      if (!g) { g = this.spawnGnome(v[1], v[3], GNOME_KINDS[v[6]] || 'gnome'); g.id = v[0]; }
       g.x = v[1]; g.y = v[2]; g.z = v[3]; g.yaw = v[4]; g.carry = v[5];
     }
     for (let i = this.gnomes.length - 1; i >= 0; i--) if (!seen.has(this.gnomes[i].id)) { W.scene.remove(this.gnomes[i].mesh); this.gnomes.splice(i, 1); }
@@ -270,10 +303,18 @@ const AN = {
     for (const g of this.gnomes) {
       g.rx = U.lerp(g.rx, g.x, k); g.rz = U.lerp(g.rz, g.z, k); g.ry = U.lerp(g.ry, g.y, k);
       g.mesh.position.set(g.rx, g.ry, g.rz); g.mesh.rotation.y = g.yaw;
-      g.mesh.userData.phase += dt * (g.kind === 'rat' ? 22 : 14); const sw = Math.sin(g.mesh.userData.phase) * 0.7;
+      const rat = g.kind !== 'gnome';
+      g.mesh.userData.phase += dt * (rat ? 22 : 14); const sw = Math.sin(g.mesh.userData.phase) * 0.7;
       g.mesh.userData.legs.forEach((l, i) => l.rotation.x = i % 2 ? sw : -sw);
-      g.mesh.position.y += Math.abs(Math.sin(g.mesh.userData.phase)) * (g.kind === 'rat' ? 0.03 : 0.08);
-      if (g.kind === 'rat' && Math.random() < dt * 0.15 && Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < 20) AU.play('squeak', g, 0.5);
+      g.mesh.position.y += Math.abs(Math.sin(g.mesh.userData.phase)) * (rat ? 0.03 : 0.08);
+      if (rat && Math.random() < dt * 0.15 && Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < 20) AU.play('squeak', g, g.kind === 'mrat' ? 1 : 0.5);
+      // mutant rats glow, and bite the local player
+      if (g.kind === 'mrat') {
+        if (Math.random() < dt * 4 * S.d.particles) FX.glow(g.rx + U.rand(-0.3, 0.3), g.ry + 0.4, g.rz + U.rand(-0.3, 0.3), 0, 0.6, 0, 0.6, 0.15, 0x7aff3a);
+        if (!P.dead && !P.inBunker && Math.hypot(g.rx - P.pos.x, g.rz - P.pos.z) < 1.05 && Math.abs(g.ry - P.pos.y) < 1.2 && (!g.biteT || g.biteT < W.timeUniform.value)) {
+          g.biteT = W.timeUniform.value + 0.9; P.hurt(8, 'eaten by mutant rats'); AU.play('squeak', g, 1); AU.play('chomp', g, 0.8);
+        }
+      }
     }
     // local damage from angry chickens and stampedes (each client checks its own player)
     if (!P.dead && !P.inBunker) for (const a of this.list) {

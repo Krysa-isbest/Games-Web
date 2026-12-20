@@ -53,10 +53,45 @@ W.init = function () {
 
   W.buildSky();
   W.buildTerrain();
-  W.buildNature();
-  W.buildFarm();
-  W.buildFields();
-  W.buildUpgradeProps();
+  W.buildNature();      // shared by every map: the tree belt, rocks and bushes on the hills
+  // the farm is always built first (it is also the menu background), so building indices match on every client
+  W.beginMap();
+  W.buildFarmNature(); W.buildFarm(); W.buildFields(); W.buildUpgradeProps();
+  W.endMap('farm', { spawn: new V3(-20, 0, -15.5), spawnYaw: Math.PI, bed: W.bedPos });
+  // the bunker room far underground is shared by every map (the reactor has a Bunker upgrade too)
+  W.scene.add(W.props.bunker, W.props.bunkerLight);
+  W.setMap('farm');
+};
+
+// ---------------- maps ----------------
+// Each map's scenery lives in its own group. The farm is built at boot; another map is built the
+// first time it is needed (always after the farm, so building indices are the same everywhere).
+// Switching hides the other map's group, its colliders and its buildings (hidden buildings can't break).
+W.mapContent = {};
+W.beginMap = function () { W._mk = { kids: new Set(W.scene.children), cols: W.colliders.length, bld: W.buildings.length }; };
+W.endMap = function (id, spots) {
+  const mk = W._mk, root = new THREE.Group(); root.name = 'map-' + id;
+  for (const o of W.scene.children.slice()) if (!mk.kids.has(o)) root.add(o);
+  W.scene.add(root);
+  W.mapContent[id] = Object.assign({ root, cols: W.colliders.slice(mk.cols), buildings: W.buildings.slice(mk.bld) }, spots);
+  W._mk = null;
+};
+W.setMap = function (id) {
+  if (!MAPS[id]) id = 'farm';
+  if (!W.mapContent[id]) { W.beginMap(); const spots = RX.buildWorld(); W.endMap(id, spots); }
+  G.map = id;
+  for (const k in W.mapContent) {
+    const c = W.mapContent[k], on = k === id;
+    c.root.visible = on;
+    if (on) { for (const col of c.cols) col.dead = false; for (const b of c.buildings) b.setHidden(false); }
+    else { for (const b of c.buildings) b.setHidden(true); for (const col of c.cols) col.dead = true; }
+  }
+  const c = W.mapContent[id];
+  W.spawn = c.spawn; W.spawnYaw = c.spawnYaw; W.bedPos = c.bed;
+  // hide unbought greenhouses, the water tower and other upgrade props again (the reactor's too:
+  // turning the map's colliders on above also turned on the ones of props nobody bought)
+  W.refreshPlots();
+  W.cropsDirty = true;
 };
 
 W.resize = function () {
@@ -245,6 +280,8 @@ W.updateClouds = function (dt) {
 };
 
 // ---------------- nature ----------------
+// W.buildNature = the hills around every map; W.buildFarmNature = apple trees, grass & flowers on the farm.
+// Both use the same random sequence in the same order as before the split, so nothing moved.
 W.buildNature = function () {
   const q = S.d.quality, dens = q === 'low' ? 0.5 : q === 'medium' ? 0.8 : 1;
   const r = U.rng(1234);
@@ -276,12 +313,16 @@ W.buildNature = function () {
     // trunks block the player
     list.forEach(p => { if (Math.hypot(p[0], p[2] + 5) < 120) W.colliders.push({ min: { x: p[0] - 0.35, y: -5, z: p[2] - 0.35 }, max: { x: p[0] + 0.35, y: 8, z: p[2] + 0.35 } }); });
   });
-  // a few apple trees near the house
-  inst(M.treeGeo(2, 5), [[-34, 0, -30, 0.3, 1], [-8, 0, -46, 2, 1.1], [-36, 0, -40, 1, 0.9], [36, 0, -42, 4, 1]]);
-  [[-34, -30], [-8, -46], [-36, -40], [36, -42]].forEach(([x, z]) => W.colliders.push({ min: { x: x - 0.3, y: -1, z: z - 0.3 }, max: { x: x + 0.3, y: 5, z: z + 0.3 } }));
   inst(M.rockGeo(4), place(Math.round(120 * dens), 50, 240));
   inst(M.rockGeo(9), place(Math.round(60 * dens), 58, 200));
   inst(M.bushGeo(), place(Math.round(200 * dens), 55, 200));
+  W._nat = { place, inst, dens, q };
+};
+W.buildFarmNature = function () {
+  const { place, inst, dens, q } = W._nat;
+  // a few apple trees near the house
+  inst(M.treeGeo(2, 5), [[-34, 0, -30, 0.3, 1], [-8, 0, -46, 2, 1.1], [-36, 0, -40, 1, 0.9], [36, 0, -42, 4, 1]]);
+  [[-34, -30], [-8, -46], [-36, -40], [36, -42]].forEach(([x, z]) => W.colliders.push({ min: { x: x - 0.3, y: -1, z: z - 0.3 }, max: { x: x + 0.3, y: 5, z: z + 0.3 } }));
   const flat = (x, z) => (x > -33 && x < 30 && z > 0 && z < 35) || Math.hypot(x - 16, z + 26) < 13 || Math.hypot(x + 20, z + 24) < 9;
   W.grassMesh = inst(M.grassGeo(), place(Math.round(1400 * dens), 4, 75, flat), M.natureMat, false);
   W.grassMesh.visible = q !== 'low';
@@ -337,8 +378,10 @@ W.breakPiece = function (bi, pi, ox, oy, oz, force = 8) {
   if (p.col) p.col.dead = true;
   const ri = W.roofs.indexOf(p.mesh); if (ri >= 0) W.roofs.splice(ri, 1);
   G.stats.pieces++;
-  if (window.FX) FX.gibPiece(p, ox, oy, oz, force);
-  if (window.AU) AU.play('break', p.center, 0.8);
+  // (FX and AU are top-level consts, so they are never on window: test them with typeof)
+  if (typeof FX !== 'undefined' && FX.ps) FX.gibPiece(p, ox, oy, oz, force, b);
+  if (G.isHost && G.map === 'reactor') RX.pieceBroken(b, p);
+  if (typeof AU !== 'undefined') AU.play('break', p.center, 0.8);
   // anything resting on this piece collapses when most of its supports are gone
   for (const di of p.deps) {
     const d = b.pieces[di]; if (d.broken) continue;
@@ -698,6 +741,7 @@ W.buildFields = function () {
   W.cropsDirty = true;
 };
 W.refreshPlots = function () {
+  if (G.map !== 'farm') { if (W.refreshUpgradeProps) W.refreshUpgradeProps(); return; } // the fields only exist on the farm
   PLOTS.forEach((p, i) => { const own = G.plots[i]; W.plotDeco[i].fence.visible = own; W.plotDeco[i].label.visible = own; W.plotDeco[i].sign.visible = !own; });
   if (W.refreshUpgradeProps) W.refreshUpgradeProps();
 };
@@ -860,7 +904,8 @@ W.buildUpgradeProps = function () {
   W.refreshUpgradeProps();
 };
 W.refreshUpgradeProps = function () {
-  const P = W.props; if (!P) return;
+  if (G.map === 'reactor') return RX.refreshUpgrades(); // the plant's own upgrade props (reactor-world.js)
+  const P = W.props; if (!P || G.map !== 'farm') return; // on another map the farm stays hidden
   P.rod.forEach(m => m.visible = G.has('rod'));
   P.turret.visible = G.has('laser');
   P.hatch.visible = G.has('bunker');
@@ -889,6 +934,15 @@ W.update = function (dt) {
   const hr = G.hour(), dark = hr < 6.5 || hr > 19;
   W.houseLamp.intensity = (dark ? 1.1 : 0.35) * (W.house.pieces.every(p => !p.broken) ? 1 : 0.6);
   W.fireGlow.scale.y = 0.8 + Math.sin(W.timeUniform.value * 9) * 0.15 + Math.random() * 0.1;
+  if (G.map === 'reactor') RX.update(dt);
+  else if (RX.m.held) RX.m.held.visible = false;
+  // the bunker lamp: always on at the farm (as before); on the reactor only while you are down there,
+  // or moved into the training room during the tutorial (every extra lamp costs frame time)
+  const bl = W.props.bunkerLight, tut = typeof TUT !== 'undefined' && TUT.on;
+  const want = G.map === 'farm' || P.inBunker || tut;
+  if (bl.visible !== want) bl.visible = want;
+  if (tut) { bl.position.copy(TUT.LIGHT); bl.distance = 40; bl.intensity = 1.5; }
+  else if (bl.distance !== 12) { bl.position.set(0, W.bunkerY + 2.6, 0); bl.distance = 12; bl.intensity = 1.2; }
   if (W.cropsDirty) W.rebuildCrops();
   // flood water
   W.flood.visible = W.waterLevel > -1;

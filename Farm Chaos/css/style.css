@@ -58,7 +58,42 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 #toast { position: absolute; left: 50%; bottom: 140px; transform: translateX(-50%) translateY(20px); background: rgba(200, 70, 40, .92); padding: 8px 18px; border-radius: 12px; font-weight: 800; opacity: 0; transition: .25s; }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 #sleepInfo { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); font: 24px var(--title); }
-#finalTimer { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); font: 44px var(--title); color: #ff5a3a; -webkit-text-stroke: 1px #000; }
+#finalTimer { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); font: 44px var(--title); color: #ff5a3a; -webkit-text-stroke: 1px #000; text-align: center; }
+#finalTimer small { display: block; font-size: 18px; -webkit-text-stroke: 0; color: #ffd0c0; }
+/* reactor gauges */
+#rxHud { position: absolute; left: 16px; top: 132px; width: 262px; font-size: 13px; }
+#rxHud:empty { display: none; }
+#rxHud { background: var(--panel); border-radius: 14px; padding: 9px 13px; }
+#rxHud .rh { font: 17px var(--title); letter-spacing: .5px; margin-bottom: 4px; }
+#rxHud .lv0 { color: #7dff8a; } #rxHud .lv1 { color: #ffd35a; } #rxHud .lv2 { color: #ff9a3a; }
+#rxHud .lv3 { color: #ff4a3a; animation: rxblink .5s steps(2) infinite; }
+@keyframes rxblink { 50% { opacity: .35; } }
+#rxHud .rr { display: flex; align-items: center; gap: 7px; margin: 3px 0; }
+#rxHud .rr span { width: 62px; opacity: .85; }
+#rxHud .rr b { min-width: 28px; text-align: right; white-space: nowrap; }
+#rxHud .tr { font-style: normal; font-size: 10px; margin-left: 2px; opacity: .8; } /* Smart Gauges trend */
+#rxHud .tr.up { color: #ff8a5a; } #rxHud .tr.dn { color: #7dd0ff; }
+/* the reactor tutorial's step box (tutorial.js) */
+#tutBox { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: 560px; background: rgba(20, 26, 22, .88); border: 2px solid #f2b705; border-radius: 14px; padding: 10px 18px; font-size: 15px; line-height: 1.45; text-align: center; color: #fff; }
+#tutBox:empty { display: none; }
+#tutBox small { opacity: .75; font-size: 12px; }
+/* the reactor's ending cutscene (ending.js): most of the HUD hides, black bars, a gold win banner */
+body.cine #info, body.cine #events, body.cine #rxHud, body.cine #tutBox, body.cine #warnings, body.cine #log, body.cine #bottom, body.cine #sleepInfo, body.cine #report { display: none; }
+body.cine #hud::before, body.cine #hud::after { content: ''; position: absolute; left: 0; right: 0; height: 9vh; background: #000; pointer-events: none; }
+body.cine #hud::before { top: 0; } body.cine #hud::after { bottom: 0; }
+#finalTimer .won { color: #ffe35a; -webkit-text-stroke: 1px #3a2a00; }
+#stats.win { background: radial-gradient(circle, rgba(40, 90, 140, .85), rgba(0, 12, 30, .95)); }
+#stats.win h1 { color: #ffe35a; -webkit-text-stroke: 2px #1a2a40; }
+#rxHud .rb { flex: 1; height: 10px; background: rgba(255, 255, 255, .12); border-radius: 5px; overflow: hidden; }
+#rxHud .rb i { display: block; height: 100%; border-radius: 5px; transition: width .2s; }
+#rxHud .rp { margin-top: 3px; opacity: .92; }
+#rxHud .rods { color: #8fd0ff; letter-spacing: 1px; }
+#rxHud .rc { color: #bfe6ff; }
+#rxHud .rc.on { color: #ffe27a; }
+#rxHud .rc .ok { color: #7dff8a; }
+#rxHud .fs { display: inline-block; margin-right: 5px; font-weight: 800; color: #9fffaf; }
+#rxHud .fs.l { color: #ffd35a; } #rxHud .fs.s { color: #ff5a4a; } #rxHud .fs.e { color: #888; }
+#rxHud .ra { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, .18); color: #ffb08a; font-weight: 700; line-height: 1.45; }
 #radio { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); background: rgba(20, 40, 20, .92); border: 2px solid #8fd06a; color: #c8ffb0; font: 18px monospace; padding: 10px 18px; border-radius: 10px; opacity: 0; transition: opacity .3s; max-width: 80vw; }
 #radio.show { opacity: 1; }
 #report { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.9); background: var(--panel2); color: var(--ink); text-shadow: none; border-radius: 18px; padding: 16px 26px; min-width: 360px; max-width: 90vw; opacity: 0; transition: .35s; pointer-events: none; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
@@ -119,6 +154,22 @@ textarea { width: 100%; resize: vertical; font: 12px monospace; user-select: tex
 .note { font-size: 14px; opacity: .85; margin: 6px 0; }
 .code { font: 40px var(--title); letter-spacing: 4px; background: #3a2614; color: #ffd35a; border-radius: 12px; padding: 8px 16px; display: inline-block; user-select: text; }
 .plist { display: flex; gap: 12px; flex-wrap: wrap; font-weight: 800; }
+/* host screen: map cards, lobby, direct invite; client waiting screen */
+.maps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 6px; }
+.mapc { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: #fff; border: 3px solid #ecd6a8; box-shadow: 0 4px 0 #d8bf8a; padding: 10px 12px; margin: 0; }
+.mapc.on { border-color: #e0a020; background: #fff6d8; box-shadow: 0 4px 0 #b5801d; }
+.mapc .mi, .waitMap .mi { font-size: 30px; line-height: 1.1; }
+.mapc b { font: 20px var(--title); }
+.mapc small, .waitMap small { font: 600 13px var(--body); opacity: .8; display: block; }
+.mapc .mnote { color: #a0522d; opacity: 1; font-weight: 800; }
+.hs label small { font-weight: 600; opacity: .7; }
+details.direct { margin: 8px 0; }
+details.direct summary { cursor: pointer; font-weight: 800; }
+details.direct input { width: 100%; box-sizing: border-box; margin: 4px 0; }
+#hsSave { margin-top: 14px; }
+.waitMap { display: flex; gap: 12px; align-items: center; background: #fff; border: 3px solid #e0a020; border-radius: 14px; padding: 10px 12px; }
+.waitMap b { font: 22px var(--title); }
+@media (max-width: 480px) { .maps { grid-template-columns: 1fr; } }
 .hs label, .setbody label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; font-weight: 800; }
 .hs label.chk, .setbody label.chk { justify-content: flex-start; }
 .rng input { flex: 1; max-width: 240px; } .rng span { width: 60px; text-align: right; }

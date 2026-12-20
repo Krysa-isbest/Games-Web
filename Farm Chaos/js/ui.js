@@ -70,40 +70,107 @@ const UI = {
       <p class="tiny">WASD move · Mouse look · Click use tool · E interact · 1–5 tools (4 can, 5 bucket) · F carry animal · R next seed · Q ping · T chat · Tab players</p>`;
     $('mName').oninput = e => { S.d.name = e.target.value.trim() || 'Farmer'; S.save(); };
     document.querySelectorAll('.sw').forEach(b => b.onclick = () => { S.d.color = +b.dataset.c; S.save(); this.renderMenu(); });
-    $('bSolo').onclick = () => this.farmSetup('solo');
-    $('bHost').onclick = () => this.farmSetup('host');
+    $('bSolo').onclick = () => this.hostScreen('solo');
+    $('bHost').onclick = () => this.hostScreen('host');
     $('bJoin').onclick = () => this.joinPanel();
     $('bSet').onclick = () => this.openSettings();
   },
-  hostSettingsHtml() {
+  // full = the host screen (also shows the map-only rows); the pause menu shows the short version
+  hostSettingsHtml(full) {
     return `<div class="hs">
-      <label>Event frequency <select id="hFreq">${FREQS.map(([v, l]) => `<option value="${v}" ${v === S.d.host.freq ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Chaos level <select id="hFreq">${FREQS.map(([v, l]) => `<option value="${v}" ${v === S.d.host.freq ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Apocalypse (black hole / supernova) <select id="hApoc">${APOCS.map(([v, l]) => `<option value="${v}" ${v === S.d.host.apoc ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="chk"><input type="checkbox" id="hCalm" ${S.d.host.calmDay1 ? 'checked' : ''}> First day is calm (no events)</label></div>`;
+      <label class="chk"><input type="checkbox" id="hCalm" ${S.d.host.calmDay1 ? 'checked' : ''}> First day is calm (no events)</label>
+      ${full ? `<label class="chk" id="hTutRow"><input type="checkbox" id="hTut" ${S.d.host.tutorial ? 'checked' : ''}> Tutorial at the start <small>(reactor: a training room before the first shift)</small></label>` : ''}</div>`;
   },
   bindHostSettings() {
-    $('hFreq').onchange = e => { S.d.host.freq = +e.target.value; S.save(); };
-    $('hApoc').onchange = e => { S.d.host.apoc = e.target.value; S.save(); };
-    $('hCalm').onchange = e => { S.d.host.calmDay1 = e.target.checked; S.save(); };
+    const set = (k, v) => { S.d.host[k] = v; S.save(); Game.lobbyUpdate(); };
+    $('hFreq').onchange = e => set('freq', +e.target.value);
+    $('hApoc').onchange = e => set('apoc', e.target.value);
+    $('hCalm').onchange = e => set('calmDay1', e.target.checked);
+    if ($('hTut')) $('hTut').onchange = e => set('tutorial', e.target.checked);
   },
-  farmSetup(mode) {
-    const has = Game.hasSave();
+
+  // ---------------- host screen (solo & co-op) ----------------
+  // Pick the map and the settings, then Continue / New game starts it. In co-op the invite code is
+  // ready right away and friends wait in the lobby until the host starts.
+  // (The hub's party-adapter.js clicks #bHost, then #bCont / #bNew: keep those ids.)
+  hostScreen(mode) {
+    const coop = mode === 'host';
+    if (!MAPS[S.d.host.map]) S.d.host.map = 'farm';
     this.showModal('setup', `
-      <h2>${mode === 'solo' ? '🌱 Solo farm' : '🏠 Host a co-op farm'}</h2>
-      ${has ? `<button class="big" id="bCont">▶ Continue farm <small>${Game.saveInfo()}</small></button>` : ''}
-      <button class="big" id="bNew">✨ New farm${has ? ' <small>(overwrites your save)</small>' : ''}</button>
-      <h3>Chaos settings</h3>${this.hostSettingsHtml()}
-      ${mode === 'host' ? '<p class="note">After the farm loads, open the menu (Esc) → <b>Invite friends</b> to get your code. Max 4 players.</p>' : ''}
+      <h2>${coop ? '🏠 Host co-op' : '🌱 Play solo'}</h2>
+      <div class="maps">${Object.entries(MAPS).map(([id, m]) => `<button class="mapc" data-m="${id}"><span class="mi">${m.icon}</span><b>${m.name}</b><small>${m.desc}</small>${m.note ? `<small class="mnote">${m.note}</small>` : ''}</button>`).join('')}</div>
+      <h3>Chaos settings</h3>${this.hostSettingsHtml(true)}
+      ${coop ? `<h3>Invite friends</h3><div id="hsCode"></div>
+        <details class="direct"><summary>Direct code (Tailscale / LAN, no server)</summary>${this.directHtml()}</details>
+        <h3>Lobby</h3><div id="hsLobby"></div>` : ''}
+      <div id="hsSave"></div>
       <button id="bBack">Back</button>`);
     this.bindHostSettings();
-    const go = load => { this.closeModal(); Game.start(mode, load); if (mode === 'host') this.startHosting(); };
+    const pick = id => {
+      S.d.host.map = id; S.save();
+      document.querySelectorAll('.mapc').forEach(b => b.classList.toggle('on', b.dataset.m === id));
+      $('hTutRow').classList.toggle('hidden', id !== 'reactor');
+      Game.previewMap(id);
+      this.renderHostSave(mode);
+      Game.lobbyUpdate();
+    };
+    document.querySelectorAll('.mapc').forEach(b => b.onclick = () => pick(b.dataset.m));
+    pick(S.d.host.map);
+    if (coop) {
+      this.bindDirect('Connecting… they will appear in the lobby.');
+      if (!NET.peer) this.startHosting();
+      this.renderHostCode(); this.renderLobby();
+    }
+    $('bBack').onclick = () => {
+      if (coop) { NET.shutdown(); Game.lobby = {}; this.hostCode = null; this.hostErr = null; }
+      Game.previewMap('farm');
+      this.closeModal();
+    };
+  },
+  renderHostSave(mode) {
+    const map = S.d.host.map, has = Game.hasSave(map), noun = MAPS[map].noun;
+    $('hsSave').innerHTML = `${has ? `<button class="big" id="bCont">▶ Continue ${noun} <small>${Game.saveInfo(map)}</small></button>` : ''}
+      <button class="big" id="bNew">✨ New ${noun}${has ? ' <small>(overwrites your save)</small>' : ''}</button>`;
+    const go = load => { this.closeModal(); Game.start(mode, load, map); };
     if (has) $('bCont').onclick = () => go(true);
-    $('bNew').onclick = () => { if (has && !confirm('Start a new farm? Your current save will be overwritten.')) return; go(false); };
-    $('bBack').onclick = () => this.closeModal();
+    $('bNew').onclick = () => { if (has && !confirm(`Start a new ${noun}? Your current save will be overwritten.`)) return; go(false); };
+  },
+  renderHostCode() {
+    const el = $('hsCode'); if (!el) return;
+    const code = this.hostCode;
+    el.innerHTML = code ? `<div class="code">${code}</div><button id="bCopyC">📋 Copy code</button><p class="note">Friends click <b>Join co-op</b> and paste this. Works over the internet. Max ${MAX_PLAYERS} players.</p>`
+      : `<p class="note">${this.hostErr ? this.esc(this.hostErr) : 'Getting a code…'}</p>`;
+    if (code) $('bCopyC').onclick = () => this.copy(code);
+  },
+  renderLobby() {
+    const el = $('hsLobby'); if (!el) return;
+    const info = Game.lobbyInfo();
+    el.innerHTML = `<div class="plist">${info.players.map((p, i) => `<span style="color:#${new THREE.Color(p.color).getHexString()}">● ${this.esc(p.name)}${i ? '' : ' (you)'}</span>`).join('')}</div>
+      <p class="note">${info.players.length}/${MAX_PLAYERS} players. Friends who join wait here until you press Continue or New.</p>`;
   },
   startHosting() {
     this.hostCode = null; this.hostErr = null;
-    NET.hostOnline((code, err) => { this.hostCode = code; this.hostErr = err; if (code) this.log(`🔑 Your invite code: <b>${code}</b> (Esc → Invite friends)`); if (this.modal === 'invite') this.openInvite(); });
+    NET.hostOnline((code, err) => {
+      this.hostCode = code; this.hostErr = err;
+      if (code && G.started) this.log(`🔑 Your invite code: <b>${code}</b> (Esc → Invite friends)`);
+      if (this.modal === 'invite') this.openInvite();
+      if (this.modal === 'setup') this.renderHostCode();
+    });
+  },
+  // client: waiting for the host to start (info = null while the lobby info is on its way)
+  lobbyWait(info) {
+    const m = info && (MAPS[info.map] || MAPS.farm), freq = info && FREQS.find(([v]) => v === info.host.freq);
+    this.showModal('wait', `
+      <h2>⏳ Waiting for the host</h2>
+      ${info ? `<div class="waitMap"><span class="mi">${m.icon}</span><div><b>${m.name}</b><small>${m.desc}</small></div></div>
+        <p class="note">Chaos: <b>${freq ? freq[1] : '?'}</b>${info.host.calmDay1 ? ' · first day calm' : ''}${info.map === 'reactor' && info.host.tutorial ? ' · tutorial on' : ''}</p>
+        <h3>Players</h3><div class="plist">${info.players.map(p => `<span style="color:#${new THREE.Color(p.color).getHexString()}">● ${this.esc(p.name)}</span>`).join('')}</div>`
+        : '<p class="note">Connected! Getting the lobby…</p>'}
+      <p class="note">The game starts when the host presses Continue or New.</p>
+      <button id="bLeave">Leave</button>`);
+    $('bLeave').onclick = () => { NET.shutdown(); location.reload(); };
   },
   joinPanel() {
     this.showModal('join', `
@@ -127,7 +194,7 @@ const UI = {
         } catch (e) { st.textContent = 'That code did not work: ' + e.message; }
       } else {
         st.textContent = 'Connecting…';
-        NET.joinOnline(code, (ok, err) => { if (ok) { st.textContent = 'Connected! Loading the farm…'; this.closeModal(); Game.startClient(); } else st.textContent = err; });
+        NET.joinOnline(code, (ok, err) => { if (ok) { st.textContent = 'Connected!'; this.closeModal(); Game.startClient(); } else st.textContent = err; });
       }
     };
   },
@@ -141,15 +208,22 @@ const UI = {
       ${code ? `<div class="code">${code}</div><button id="bCopyC">📋 Copy code</button><p class="note">Friends click <b>Join co-op</b> and paste this. Works over the internet.</p>`
         : `<p class="note">${this.hostErr ? this.esc(this.hostErr) : 'Getting a code…'}</p>`}
       <h3>Direct code (Tailscale / LAN, no server)</h3>
-      <p class="note">One invite per friend. Optional: type your Tailscale IP (run <b>tailscale ip -4</b>) so friends on your tailnet connect directly.</p>
-      <input id="tsIp" placeholder="100.x.y.z (optional)" value="${this.esc(this.tsIp || '')}">
-      <button id="bDirect">Create direct invite</button>
-      <div id="dirBox"></div>
+      ${this.directHtml()}
       <h3>Players (${Object.keys(G.players).length}/${MAX_PLAYERS})</h3>
       <div class="plist">${Object.values(G.players).map(p => `<span style="color:#${new THREE.Color(p.color).getHexString()}">● ${this.esc(p.name)}</span>`).join('')}</div>
       <button id="bClose">Close</button>`);
     if (code) $('bCopyC').onclick = () => this.copy(code);
     $('bClose').onclick = () => this.closeModal(true);
+    this.bindDirect('Connecting… they will appear in the player list.');
+  },
+  // direct (Tailscale / LAN) invites, used by the host screen and the in-game Invite friends menu
+  directHtml() {
+    return `<p class="note">One invite per friend. Optional: type your Tailscale IP (run <b>tailscale ip -4</b>) so friends on your tailnet connect directly.</p>
+      <input id="tsIp" placeholder="100.x.y.z (optional)" value="${this.esc(this.tsIp || '')}">
+      <button id="bDirect">Create direct invite</button>
+      <div id="dirBox"></div>`;
+  },
+  bindDirect(connectingText) {
     $('bDirect').onclick = async () => {
       this.tsIp = $('tsIp').value.trim();
       const box = $('dirBox'); box.innerHTML = '<p class="note">Creating invite…</p>';
@@ -158,7 +232,7 @@ const UI = {
         box.innerHTML = `<p class="note">1. Send this to your friend:</p><textarea rows="3" readonly>${inv}</textarea><button id="bCopyD">📋 Copy invite</button>
           <p class="note">2. Paste their reply code here:</p><textarea id="dAns" rows="3" placeholder="FCA-..."></textarea><button id="bAns">Connect</button><div id="dSt" class="note"></div>`;
         $('bCopyD').onclick = () => this.copy(inv);
-        $('bAns').onclick = async () => { try { await NET.acceptAnswer($('dAns').value); $('dSt').textContent = 'Connecting… they will appear in the player list.'; } catch (e) { $('dSt').textContent = 'Error: ' + e.message; } };
+        $('bAns').onclick = async () => { try { await NET.acceptAnswer($('dAns').value); $('dSt').textContent = connectingText; } catch (e) { $('dSt').textContent = 'Error: ' + e.message; } };
       } catch (e) { box.innerHTML = '<p class="note">Error: ' + this.esc(e.message) + '</p>'; }
     };
   },
@@ -183,7 +257,13 @@ const UI = {
       this.bindHostSettings();
       $('pSave').onclick = () => { Game.save(); this.toast('Saved!'); };
       $('pExp').onclick = () => Game.exportSave();
-      $('pImp').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = () => { const f = i.files[0]; if (!f) return; f.text().then(t => { try { const s = JSON.parse(t); localStorage.setItem('farmchaos_save', JSON.stringify(s)); Game.load(s); Game.sendState(); this.toast('Save imported!'); this.closeModal(); } catch (e) { this.toast('That file is not a Chaos Farm save'); } }); }; i.click(); };
+      $('pImp').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = () => { const f = i.files[0]; if (!f) return; f.text().then(t => {
+        let s; try { s = JSON.parse(t); } catch (e) { s = null; }
+        if (!s || typeof s.time !== 'number') { this.toast('That file is not a Chaos Farm save'); return; }
+        const sm = MAPS[s.map || 'farm'];
+        if ((s.map || 'farm') !== G.map) { this.toast(`That save is for ${sm ? sm.name : 'another map'}. Load it from the host screen on that map.`); return; }
+        try { localStorage.setItem(Game.saveKey(), JSON.stringify(s)); Game.load(s); Game.sendState(); this.toast('Save imported!'); this.closeModal(); } catch (e) { this.toast('That save could not be loaded'); }
+      }); }; i.click(); };
     }
     $('pQuit').onclick = () => { if (G.isHost) Game.save(); NET.shutdown(); location.reload(); };
   },
@@ -228,12 +308,10 @@ const UI = {
   openShop() { this.showModal('shop', '<div id="shopBox"></div>'); this.renderShop(); },
   renderShop() {
     const box = $('shopBox'); if (!box) return;
+    if (G.map === 'reactor') return this.renderPlantShop(box);
     const tabs = ['Seeds', 'Fields', 'Animals', 'Upgrades', 'Bank'], day = G.day(), m = G.money;
-    const upCard = u => {
-      const own = G.upgrades[u.id], needPlot = u.plot !== undefined && !G.plots[u.plot], needUp = u.needs && !G.upgrades[u.needs];
-      return `<div class="card ${own ? 'owned' : ''} ${u.soon ? 'locked' : ''}"><b>${u.name}</b><small>${u.desc}</small>
-        ${own ? '<small>✅ Owned</small>' : u.soon ? '<small>🚜 Coming soon</small>' : needPlot ? '<small>🔒 Buy the field first</small>' : needUp ? `<small>🔒 Needs ${UPGRADES.find(q => q.id === u.needs).name}</small>` : `<button data-buy="upgrade" data-id="${u.id}" ${m < u.cost ? 'disabled' : ''}>Buy ${U.money(u.cost)}</button>`}</div>`;
-    };
+    if (!tabs.includes(this.shopTab)) this.shopTab = 'Seeds';
+    const upCard = u => this.upCard(u);
     let body = '';
     if (this.shopTab === 'Seeds') {
       body = '<div class="grid">' + CROPS.map((c, i) => {
@@ -268,21 +346,73 @@ const UI = {
         <p class="note">Each morning you pay ${U.money(prem)} and get back 50% of the value of every crop destroyed the day before.</p>
         <button data-ins="${G.insured ? 0 : 1}">${G.insured ? '✅ Insured — cancel' : 'Buy insurance'}</button>
         <h3>Repairs</h3>
-        <p class="note">${broken ? `${broken} building pieces are broken. Builders fix them every morning (${U.money(15)} each), or right now:` : 'All buildings are intact. For now.'}</p>
-        ${broken ? `<button data-buy="repair" ${m < broken * 15 ? 'disabled' : ''}>Repair now ${U.money(broken * 15)}</button>` : ''}
+        <p class="note">${broken ? `${broken} building pieces are broken. Builders fix them every morning (${U.money(Game.pieceCost())} each), or right now:` : 'All buildings are intact. For now.'}</p>
+        ${broken ? `<button data-buy="repair" ${m < broken * Game.pieceCost() ? 'disabled' : ''}>Repair now ${U.money(broken * Game.pieceCost())}</button>` : ''}
       </div>`;
     }
-    box.innerHTML = `<div class="shopHead"><h2>🛒 Shop</h2><div class="cash">${U.money(m)}</div></div>
+    this.shopFrame(box, '🛒 Shop', tabs, body);
+  },
+  // one upgrade card (the farm's or the reactor's list, upgradeList() in core.js)
+  upCard(u) {
+    const m = G.money, own = G.upgrades[u.id], needPlot = u.plot !== undefined && !G.plots[u.plot], needUp = u.needs && !G.upgrades[u.needs];
+    return `<div class="card ${own ? 'owned' : ''} ${u.soon ? 'locked' : ''}"><b>${u.name}</b><small>${u.desc}</small>
+      ${own ? '<small>✅ Owned</small>' : u.soon ? '<small>🚧 Coming soon</small>' : needPlot ? '<small>🔒 Buy the field first</small>' : needUp ? `<small>🔒 Needs ${upgradeList().find(q => q.id === u.needs).name}</small>` : `<button data-buy="upgrade" data-id="${u.id}" ${m < u.cost ? 'disabled' : ''}>Buy ${U.money(u.cost)}</button>`}</div>`;
+  },
+  // the reactor's shop computer: fuel rods, selling scrap, the bank
+  renderPlantShop(box) {
+    const tabs = ['Supplies', 'Upgrades', 'Bank'], day = G.day(), m = G.money, s = RX.s, pc = Game.pieceCost();
+    if (!tabs.includes(this.shopTab)) this.shopTab = 'Supplies';
+    let body = '';
+    if (this.shopTab === 'Supplies') {
+      const room = RX.RACK_MAX - s.st, credit = RX.noFuel() && m < RX.ROD_COST;
+      const packV = Math.round(Object.entries(P.pack).reduce((a, [k, n]) => a + itemValue(k) * n, 0) * G.priceMult);
+      body = `<div class="grid">
+        <div class="card"><div class="ic">🔋</div><b>Fresh fuel rod</b><small>${U.money(RX.ROD_COST)} each · delivered to the rack in the fuel store</small>
+          <small>On the rack: <b>${s.st}/${RX.RACK_MAX}</b></small>
+          ${room <= 0 ? '<small>✅ The rack is full</small>' : credit ? `<small class="warnTxt">No fuel and no money: an emergency rod goes on the debt (+${U.money(RX.ROD_CREDIT)})</small><button data-buy="rod" data-n="1">Emergency rod</button>`
+          : `<div class="row">${[1, room].filter((n, i, a) => a.indexOf(n) === i).map(n => `<button data-buy="rod" data-n="${n}" ${m < RX.ROD_COST * n ? 'disabled' : ''}>×${n} ${U.money(RX.ROD_COST * n)}</button>`).join('')}</div>`}</div>
+        <div class="card"><div class="ic">🔩</div><b>Sell your backpack</b><small>Scrap metal from broken buildings sells for ${U.money(itemValue('metal'))}, and anything else you carry sells too.</small>
+          <small>🎒 ${P.packN} item${P.packN === 1 ? '' : 's'}${P.packN ? ` worth ${U.money(packV)}` : ''}</small>
+          <button data-sell="1" ${P.packN ? '' : 'disabled'}>Sell all${P.packN ? ' ' + U.money(packV) : ''}</button></div>
+        <div class="card"><div class="ic">⚡</div><b>Power</b><small>The grid pays ${U.money(RX.POWER_PRICE)} per MWh every morning. Best output: heat 55–75.</small>
+          <small>Today: <b>${Math.round(s.mwh).toLocaleString('en-US')} MWh ≈ ${U.money(s.pay || 0)}</b></small>
+          ${s.ct ? `<small>Contract: ≥${s.ct.mw} MW ${s.ct.a}:00–${s.ct.b}:00 for +${U.money(s.ct.pay)} · ${['waiting', 'running', '✅ done', '❌ failed'][s.ct.st]}</small>` : '<small>No grid contract today.</small>'}</div>
+        <div class="card"><div class="ic">☢️</div><b>Waste disposal</b><small>Every spent rod you drop down the waste hatch pays ${U.money(RX.WASTE_BONUS)}.</small><small>Disposed so far: <b>${s.d}</b></small></div>
+      </div>`;
+    } else if (this.shopTab === 'Upgrades') {
+      body = ['Tools', 'Plant', 'Defenses'].map(cat => `<h3>${cat}</h3><div class="grid">` + RX_UPGRADES.filter(u => u.cat === cat).map(u => this.upCard(u)).join('') + '</div>').join('');
+    } else {
+      const broken = W.brokenCount(), prem = RX.insPremium(day);
+      body = `<div class="bank">
+        <div class="big2">Debt: <b>${U.money(G.debt)}</b></div>
+        <div class="bar"><div style="width:${Math.max(0, 100 - G.debt / DEBT_START * 100)}%"></div></div>
+        <p class="note">${G.debt > 0 ? 'You bought the plant on credit. Pay it all off, then call the military from the phone in the control room.'
+          : !G.mil ? (G.endless ? 'No debt. The plant is yours.' : '✅ Paid off! Call the military from the phone in the control room.')
+          : G.mil.ph === 1 ? `🪖 The army arrives on day ${G.mil.day}.` : G.mil.ph === 2 ? `🪖 Weather centre: ${U.money(G.mil.d)} of ${U.money(END.GOAL)} donated. Donate at the army's tent or the control room phone.` : '🏆 The weather control centre is online.'}</p>
+        <div class="row">${[1000, 10000].map(a => `<button data-pay="${a}" ${m < Math.min(a, G.debt) || G.debt <= 0 ? 'disabled' : ''}>Pay ${U.money(a)}</button>`).join('')}<button data-pay="${Math.min(Math.max(0, m), G.debt)}" ${m <= 0 || G.debt <= 0 ? 'disabled' : ''}>Pay ${U.money(Math.min(Math.max(0, m), G.debt))}</button></div>
+        <h3>Plant insurance</h3>
+        <p class="note">Each morning you pay ${U.money(prem)} and get back 60% of the builders' price for every building piece broken the day before.</p>
+        <button data-ins="${G.insured ? 0 : 1}">${G.insured ? '✅ Insured — cancel' : 'Buy insurance'}</button>
+        <h3>Repairs</h3>
+        <p class="note">${broken ? `${broken} building pieces are broken. Builders fix them every morning (${U.money(pc)} each), or right now:` : 'All buildings are intact. For now.'}</p>
+        ${broken ? `<button data-buy="repair" ${m < broken * pc ? 'disabled' : ''}>Repair now ${U.money(broken * pc)}</button>` : ''}
+      </div>`;
+    }
+    this.shopFrame(box, '🖥️ Plant computer', tabs, body);
+  },
+  shopFrame(box, title, tabs, body) {
+    box.innerHTML = `<div class="shopHead"><h2>${title}</h2><div class="cash">${U.money(G.money)}</div></div>
       <div class="tabs">${tabs.map(t => `<button class="${t === this.shopTab ? 'on' : ''}" data-t="${t}">${t}</button>`).join('')}</div>
       <div class="shopBody">${body}</div><button id="shClose">Close (Esc)</button>`;
     box.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { this.shopTab = b.dataset.t; this.renderShop(); });
+    box.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => { if (!P.packN) return; Game.request({ k: 'sell', items: P.takeAll() }); AU.play('coin'); this.renderShop(); });
     box.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => Game.request({ k: 'buy', what: b.dataset.buy, id: b.dataset.buy === 'upgrade' || b.dataset.buy === 'animal' ? b.dataset.id : +b.dataset.id, n: +b.dataset.n || 1 }));
     box.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => Game.request({ k: 'pay', amount: +b.dataset.pay }));
     box.querySelectorAll('[data-ins]').forEach(b => b.onclick = () => Game.request({ k: 'ins', on: b.dataset.ins === '1' }));
     $('shClose').onclick = () => this.closeModal(true);
     this.shopSig = this.sig();
   },
-  sig() { return [G.money, G.debt, G.seeds.join(), JSON.stringify(G.upgrades), G.plots.join(), G.insured, W.brokenCount(), AN.list.length].join('|'); },
+  sig() { return [G.money, G.debt, G.seeds.join(), JSON.stringify(G.upgrades), G.plots.join(), G.insured, W.brokenCount(), AN.list.length, P.packN, G.map === 'reactor' && RX.s ? [RX.s.st, RX.s.d, Math.round(RX.s.pay || 0), RX.s.ct ? RX.s.ct.st : -1].join() : ''].join('|'); },
 
   // ---------------- modal plumbing ----------------
   showModal(name, html) {
@@ -319,7 +449,7 @@ const UI = {
   hideDeath() { $('death').classList.add('hidden'); },
   eventWarning(e) {
     const el = document.createElement('div'); el.className = 'warnBig ' + e.def.tier;
-    el.innerHTML = `<div class="wIc">${e.def.icon}</div><div><b>${e.def.tier === 'minor' ? '' : '⚠ '}${e.def.name}</b><span>${e.def.msg}</span></div>`;
+    el.innerHTML = `<div class="wIc">${e.def.icon}</div><div><b>${e.def.tier === 'minor' ? '' : '⚠ '}${e.def.name}</b><span>${EV.text(e.def)}</span></div>`;
     $('warnings').appendChild(el); setTimeout(() => el.classList.add('fade'), 5500); setTimeout(() => el.remove(), 6500);
     this.renderEvents();
   },
@@ -341,9 +471,9 @@ const UI = {
     el.classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock();
     if (host) $('stEnd').onclick = () => { this.hideStats(); Game.continueEndless(); this.lock(); };
-    $('stMenu').onclick = () => { NET.shutdown(); try { localStorage.removeItem('farmchaos_save'); } catch (e) { } location.reload(); };
+    $('stMenu').onclick = () => { NET.shutdown(); try { localStorage.removeItem(Game.saveKey()); } catch (e) { } location.reload(); };
   },
-  hideStats() { $('stats').classList.add('hidden'); },
+  hideStats() { $('stats').classList.add('hidden'); $('stats').classList.remove('win'); },
   openChat() { K.typing = true; $('chat').classList.remove('hidden'); const i = $('chatIn'); i.value = ''; setTimeout(() => i.focus(), 0); },
   closeChat() { K.typing = false; $('chat').classList.add('hidden'); $('chatIn').blur(); },
 
@@ -360,16 +490,18 @@ const UI = {
     if (this.t < 0.1 && !this.dirty) return;
     this.t = 0; this.dirty = false;
     const h = G.hour(), hh = Math.floor(h), mm = Math.floor((h - hh) * 6) * 10;
-    const night = h < 6 || h >= 20;
+    const night = h < 6 || h >= 20, farm = G.map === 'farm';
     this.setH('info', `<div class="day">${night ? '🌙' : '☀️'} Day ${G.day()} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</div>
       <div class="cash">${U.money(G.money)}</div>
       <div class="debt">Debt ${G.endless ? '— none (endless)' : U.money(G.debt)}</div>
-      <div class="binI">📦 ${U.money(G.bin)} tomorrow${G.priceMult !== 1 ? ` · <b class="${G.priceMult > 1 ? 'up' : 'down'}">prices ×${G.priceMult}</b>` : ''}</div>`);
-    // hotbar
-    const tool = ['✋ Hand', '⛏️ Hoe', '🌱 Seeds', `🚿 Can<small>${P.can}/${CAN_MAX()} · 1×1</small>`, `🪣 Bucket<small>${P.bucket}/${BUCKET_MAX()} · 2×2</small>`];
-    if (G.has('scythe')) tool[0] = '🪓 Scythe'; if (G.has('widehoe')) tool[1] = '⛏️ Wide hoe';
-    const seed = CROPS[P.seedSel];
-    this.setH('hotbar', tool.map((t, i) => `<div class="slot ${P.slot === i ? 'on' : ''}"><span class="k">${K.keyName(S.d.keys['slot' + (i + 1)])}</span>${i === 2 ? `${this.icon(P.seedSel, 22)} ${seed.name}<small>${G.seeds[P.seedSel]} seeds · ${K.keyName(S.d.keys.nextSeed)} = next</small>` : t}</div>`).join(''));
+      ${farm ? `<div class="binI">📦 ${U.money(G.bin)} tomorrow${G.priceMult !== 1 ? ` · <b class="${G.priceMult > 1 ? 'up' : 'down'}">prices ×${G.priceMult}</b>` : ''}</div>` : ''}`);
+    // hotbar (the farm tools only exist on the farm)
+    if (farm) {
+      const tool = ['✋ Hand', '⛏️ Hoe', '🌱 Seeds', `🚿 Can<small>${P.can}/${CAN_MAX()} · 1×1</small>`, `🪣 Bucket<small>${P.bucket}/${BUCKET_MAX()} · 2×2</small>`];
+      if (G.has('scythe')) tool[0] = '🪓 Scythe'; if (G.has('widehoe')) tool[1] = '⛏️ Wide hoe';
+      const seed = CROPS[P.seedSel];
+      this.setH('hotbar', tool.map((t, i) => `<div class="slot ${P.slot === i ? 'on' : ''}"><span class="k">${K.keyName(S.d.keys['slot' + (i + 1)])}</span>${i === 2 ? `${this.icon(P.seedSel, 22)} ${seed.name}<small>${G.seeds[P.seedSel]} seeds · ${K.keyName(S.d.keys.nextSeed)} = next</small>` : t}</div>`).join(''));
+    } else this.setH('hotbar', `<div class="slot on"><span class="k">${K.keyName(S.d.keys.slot1)}</span>✋ Hand</div>`);
     this.setH('pack', `🎒 ${P.packN}/${P.capacity()}`);
     // events
     const evHtml = EV.active.map(e => {
@@ -381,12 +513,15 @@ const UI = {
     const si = G.isHost ? { n: Game.sleepers.size, need: Math.max(1, Math.ceil(Object.keys(G.players).length / 2)), cd: Game.sleepCD } : G.sleepInfo;
     this.setH('sleepInfo', si && si.n > 0 ? `💤 ${si.n}/${si.need} sleeping${si.cd > 0 ? ` — morning in ${Math.ceil(si.cd)}s` : ''}` : '');
     // final timer
-    this.setH('finalTimer', G.final && G.final.phase === 'evac' ? `🚁 EVACUATE! ${Math.max(0, Math.ceil(90 - G.final.t))}s` : '');
+    this.setH('finalTimer', G.final && G.final.phase === 'evac' ? `🚁 EVACUATE! ${Math.max(0, Math.ceil(90 - G.final.t))}s` : G.map === 'reactor' && !TUT.on ? RX.timerText() : '');
+    // the reactor gauges (the training room's pretend reactor during the tutorial)
+    this.setH('rxHud', TUT.on ? TUT.hudHtml() : G.map === 'reactor' ? RX.hudHtml() : '');
     $('fps').textContent = S.d.showFps ? this.fpsV + ' FPS' : '';
     // scoreboard
     if (!$('scoreboard').classList.contains('hidden')) {
       $('scoreboard').innerHTML = `<h3>Players</h3>` + Object.values(G.players).map(p => `<div><span style="color:#${new THREE.Color(p.color || 0xffffff).getHexString()}">●</span> ${this.esc(p.name)} ${p.d ? '☠️' : p.s ? '💤' : p.b ? '🛡️ bunker' : ''}</div>`).join('') +
-        `<h3>Farm</h3><div>Fields owned: ${G.plots.filter(Boolean).length}/8</div><div>Disasters survived: ${G.stats.events}</div><div>Deaths: ${G.stats.deaths}</div>`;
+        (G.map === 'farm' ? `<h3>Farm</h3><div>Fields owned: ${G.plots.filter(Boolean).length}/8</div>` : `<h3>Plant</h3><div>Days running: ${G.day()}</div>`) +
+        `<div>Disasters survived: ${G.stats.events}</div><div>Deaths: ${G.stats.deaths}</div>`;
     }
   },
 };

@@ -34,12 +34,16 @@ const P = {
   },
   takeAll() { const p = this.pack; this.pack = {}; this.packN = 0; UI.dirty = true; return p; },
   respawn() {
-    this.dead = false; this.health = 100; this.invuln = 2.2; this.pos.copy(SPAWN); this.vel.set(0, 0, 0); this.yaw = Math.PI; this.pitch = 0;
+    // each map has its own spawn point (W.setMap sets it)
+    this.dead = false; this.health = 100; this.invuln = 2.2; this.pos.copy(W.spawn || SPAWN); this.vel.set(0, 0, 0); this.yaw = W.spawnYaw !== undefined ? W.spawnYaw : Math.PI; this.pitch = 0;
     this.inBunker = false; this.sleeping = false; AU.setMuffled(false);
+    if (TUT.on) TUT.place(); // still in the reactor's training room
+    else if (END.cut) END.place(); // the reactor's ending: back to your spot in the weather centre
     UI.hideDeath(); AU.play('respawn');
   },
   hurt(n, cause, opts = {}) {
-    if (this.dead || this.boarded || G.mode === 'menu' || (G.final && G.final.phase === 'cutscene')) return;
+    if (TUT.on) return; // nothing hurts in the training room
+    if (this.dead || this.boarded || G.mode === 'menu' || (G.final && (G.final.phase === 'cutscene' || G.final.phase === 'rxcut'))) return;
     if (!opts.apoc && (this.inBunker || this.invuln > 0)) return;
     if (opts.apoc && this.invuln > 0 && !opts.force) return;
     this.health -= n; this.lastHurt = 0;
@@ -60,6 +64,7 @@ const P = {
 
   groundHeight(x, z, y) {
     if (this.inBunker) return W.bunkerY + 0.1;
+    if (TUT.on) return TUT.FLOOR;
     let g = W.groundAt(x, z);
     for (const c of W.colliders) {
       if (c.dead) continue;
@@ -69,6 +74,7 @@ const P = {
   },
   collide() {
     if (this.inBunker) { this.pos.x = U.clamp(this.pos.x, -3.6, 3.6); this.pos.z = U.clamp(this.pos.z, -3.6, 3.6); return; }
+    if (TUT.on) return TUT.collide(this.pos, this.r, this.vel);
     const p = this.pos, r = this.r, y0 = p.y + 0.3, y1 = p.y + this.height;
     for (const c of W.colliders) {
       if (c.dead || c.max.y < y0 || c.min.y > y1) continue;
@@ -129,6 +135,7 @@ const P = {
     const held = this.carrying();
     let speed = (this.crouch ? 2.6 : this.sprint ? 8.6 : 5.2) * (G.has('boots') ? 1.3 : 1) * (W.env.speed || 1) * (this.hotT > 0 ? 1.25 : 1) * (held ? (held.kind === 'cow' ? 0.7 : 0.85) : 1);
     if (this.swim) speed *= 0.6;
+    if (G.map !== 'farm' && RX.mine() !== undefined) speed *= 0.85;
     const accel = this.onGround ? 14 : 3;
     this.vel.x += (wx * speed - this.vel.x) * Math.min(1, accel * dt) * (ix || iz || this.onGround ? 1 : 0);
     this.vel.z += (wz * speed - this.vel.z) * Math.min(1, accel * dt) * (ix || iz || this.onGround ? 1 : 0);
@@ -140,7 +147,7 @@ const P = {
 
     const grav = 22 * (W.env.gravity === undefined ? 1 : W.env.gravity);
     // water
-    const wl = this.inBunker ? -999 : Math.max(W.waterLevel, Math.hypot(this.pos.x - 44, this.pos.z - 32) < 11 ? -0.35 : -999);
+    const wl = this.inBunker || TUT.on ? -999 : Math.max(W.waterLevel, Math.hypot(this.pos.x - 44, this.pos.z - 32) < 11 ? -0.35 : -999);
     this.swim = this.pos.y < wl - 0.6;
     if (this.swim) {
       this.vel.y += (wl - 0.9 - this.pos.y) * 6 * dt - this.vel.y * 2 * dt;
@@ -176,7 +183,7 @@ const P = {
 
     // shelter check (acid rain etc.)
     this.shelterT -= dt;
-    if (this.shelterT <= 0) { this.shelterT = 0.25; this.sheltered = this.inBunker || W.sheltered(this.pos.x, this.pos.y + 1, this.pos.z); }
+    if (this.shelterT <= 0) { this.shelterT = 0.25; this.sheltered = this.inBunker || TUT.on || W.sheltered(this.pos.x, this.pos.y + 1, this.pos.z); }
 
     this.updateCamera(dt);
     if (playing && !this.dead) this.updateTools(dt);
@@ -205,11 +212,14 @@ const P = {
   nearPond() { return Math.hypot(this.pos.x - W.pondPos.x, this.pos.z - W.pondPos.z) < 13.5; },
 
   updateTools(dt) {
-    // hotbar
-    for (let i = 0; i < 5; i++) if (K.hit('slot' + (i + 1))) { this.slot = i; UI.dirty = true; }
-    if (K.wheel) { this.slot = (this.slot + K.wheel + 5) % 5; UI.dirty = true; }
-    if (K.hit('nextSeed')) { this.cycleSeed(1); this.slot = 2; }
-    if (G.seeds[this.seedSel] <= 0 && K.hit('slot3')) this.cycleSeed(1);
+    // hotbar: the hoe, seeds, can and bucket only exist on the farm; elsewhere you use your hands
+    const farm = G.map === 'farm';
+    if (farm) {
+      for (let i = 0; i < 5; i++) if (K.hit('slot' + (i + 1))) { this.slot = i; UI.dirty = true; }
+      if (K.wheel) { this.slot = (this.slot + K.wheel + 5) % 5; UI.dirty = true; }
+      if (K.hit('nextSeed')) { this.cycleSeed(1); this.slot = 2; }
+      if (G.seeds[this.seedSel] <= 0 && K.hit('slot3')) this.cycleSeed(1);
+    } else if (this.slot) { this.slot = 0; UI.dirty = true; }
 
     const cam = W.camera, dir = new V3(0, 0, -1).applyQuaternion(cam.quaternion);
     // interactables
@@ -225,7 +235,7 @@ const P = {
     // tiles
     this.targetTiles = [];
     let tile = -1;
-    if (!best && dir.y < -0.05) {
+    if (farm && !best && dir.y < -0.05) {
       const t = (0.05 - cam.position.y) / dir.y;
       if (t < 6) { const x = cam.position.x + dir.x * t, z = cam.position.z + dir.z * t; tile = W.tileAt(x, z); }
     }
@@ -250,7 +260,7 @@ const P = {
     // prompt
     let txt = '';
     const held = this.carrying(), key = a => `<b>${K.keyName(S.d.keys[a])}</b>`;
-    if (best) txt = (best.act ? `${key('interact')} ${best.label()}` : best.label()) + (best.animal !== undefined ? ` · ${key('carry')} Pick up` : '');
+    if (best) txt = (best.act || best.hold ? `${key('interact')} ${best.label()}` : best.label()) + (best.animal !== undefined ? ` · ${key('carry')} Pick up` : '');
     else if (this.slot === 4 && this.nearPond()) txt = `${key('interact')} Fill the bucket (${this.bucket}/${BUCKET_MAX()})`;
     else if (tile >= 0 && this.slot >= 3) {
       const T = W.tiles, fire = this.targetTiles.some(i => T.f[i] > 0), left = this.slot === 3 ? this.can : this.bucket;
@@ -267,15 +277,18 @@ const P = {
       else txt = 'Tilled soil (seeds: 3)';
     }
     if (held) txt = `${key('carry')} Put down the ${ANIMAL_SHOP[held.kind].name.toLowerCase()}` + (txt ? ' · ' + txt : '');
+    else if (!farm && RX.mine() !== undefined) txt = RX.carryPrompt(key) + (txt ? ' · ' + txt : '');
     UI.prompt(txt);
 
+    if (best && best.hold && K.down('interact')) best.hold(dt);
     if (K.hit('interact')) {
       if (best && best.act) best.act();
       else if (!best && this.slot === 4 && this.nearPond()) { this.bucket = BUCKET_MAX(); AU.play('splash', null, 0.7); UI.dirty = true; UI.toast('Bucket filled'); }
     }
     // pick up / put down animals (put them in another pen to move them there)
     if (K.hit('carry')) {
-      if (held) Game.request({ k: 'carry', on: false, id: held.id, dx: -Math.sin(this.yaw), dz: -Math.cos(this.yaw) });
+      if (!farm) RX.carryKey();
+      else if (held) Game.request({ k: 'carry', on: false, id: held.id, dx: -Math.sin(this.yaw), dz: -Math.cos(this.yaw) });
       else if (best && best.animal !== undefined) Game.request({ k: 'carry', on: true, id: best.animal });
     }
 
