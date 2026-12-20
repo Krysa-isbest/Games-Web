@@ -2,16 +2,22 @@
 /* =====================================================================
    GLOBAL CHAT for Banger Games (bottom-right corner)
    Everyone who has the site open is in the same chat, e.g. to post a
-   party code or a link. No account and no database: messages go through
-   ntfy.sh, a free public message relay (one topic = one chat room).
-   ntfy keeps messages for about 12 hours, so opening the page also shows
-   today's earlier messages; at midnight the chat starts empty again.
+   party code or a link. No account and no database.
+   Messages go through free public MQTT brokers over WebSocket (the same
+   message is sent to two brokers, so the chat keeps working if one is
+   down; duplicates are ignored by id). ntfy.sh was used before, but it
+   started refusing messages sent from web pages (403), 2026-12-19.
+   History: brokers don't keep old messages, so every sender also saves
+   the day's last messages as one "retained" message that new visitors
+   get right away. At midnight the chat starts empty again.
    It is public: anyone who finds the page can read and write.
    ===================================================================== */
 (() => {
-  const TOPIC = 'banger-games-hub-chat-q7x3k';
-  const URL_ = 'https://ntfy.sh/' + TOPIC;
-  const MAX_LEN = 200, COOLDOWN = 4000, KEEP = 150;
+  const ROOT = 'banger-games-hub/q7x3k';
+  const T_MSG = ROOT + '/chat', T_HIST = ROOT + '/history';
+  const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+  const LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';
+  const MAX_LEN = 200, COOLDOWN = 4000, KEEP = 150, HIST = 40;
   const NET = window.PartyNet || null;
   const CLIENT = Math.random().toString(36).slice(2, 10); // marks my own messages (this tab)
 
@@ -24,53 +30,71 @@
   const midnight = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
   const hhmm = t => new Date(t).toTimeString().slice(0, 5);
 
-  const C = { open: store.get('chat_open', '0') === '1', msgs: [], ids: new Set(), unseen: 0, last: 0, es: null, state: 'connecting', day: midnight(), since: Date.now() - 5000 };
+  const C = { open: store.get('chat_open', '0') === '1', msgs: [], ids: new Set(), unseen: 0, last: 0, clients: [], state: 'connecting', day: midnight(), since: Date.now() - 5000 };
 
   /* ---------------- Connection ---------------- */
-  function connect() {
-    if (!window.EventSource) { setState('off'); return; }
-    if (C.es) C.es.close();
-    const es = C.es = new EventSource(URL_ + '/sse?since=' + Math.floor(C.day / 1000));
-    es.onopen = () => setState('live');
-    es.onerror = () => {
-      if (es.readyState !== 2) { setState('connecting'); return; } // the browser retries by itself
-      setState('off');
-      setTimeout(() => { if (C.es === es) connect(); }, 30000);
-    };
-    es.onmessage = e => {
-      let d; try { d = JSON.parse(e.data); } catch (err) { return; }
-      if (d && d.event === 'message') add(d);
-    };
+  function loadLib() {
+    return new Promise((res, rej) => {
+      if (window.mqtt) return res();
+      const s = document.createElement('script');
+      s.src = LIB; s.async = true;
+      s.onload = () => window.mqtt ? res() : rej();
+      s.onerror = rej;
+      document.head.appendChild(s);
+    });
+  }
+  function refreshState() {
+    if (C.clients.some(c => c.connected)) setState('live');
+    else setState(C.clients.length ? 'connecting' : 'off');
+  }
+  async function connect() {
+    try { await loadLib(); } catch (e) { setState('off'); setTimeout(connect, 30000); return; }
+    BROKERS.forEach(url => {
+      let cl;
+      try {
+        cl = window.mqtt.connect(url, { clientId: 'bgh_' + CLIENT + '_' + Math.random().toString(36).slice(2, 6), clean: true, keepalive: 30, connectTimeout: 10000, reconnectPeriod: 5000 });
+      } catch (e) { return; }
+      C.clients.push(cl);
+      cl.on('connect', () => { cl.subscribe([T_MSG, T_HIST], { qos: 0 }); refreshState(); });
+      ['close', 'offline', 'error'].forEach(ev => cl.on(ev, refreshState));
+      cl.on('message', (topic, payload) => {
+        let d; try { d = JSON.parse(payload.toString()); } catch (e) { return; }
+        if (topic === T_MSG) add(d);
+        else if (topic === T_HIST && d && d.day === C.day && Array.isArray(d.list)) d.list.forEach(add);
+      });
+    });
+    refreshState();
   }
   function add(d) {
-    if (!d.id || C.ids.has(d.id)) return; // a reconnect sends today's messages again
+    if (!d || typeof d.id !== 'string' || C.ids.has(d.id)) return; // the same message comes from both brokers
+    if (typeof d.m !== 'string' || !d.m.trim()) return;
+    const t = +d.t || 0;
+    if (t < C.day || t > Date.now() + 10 * 60000) return;  // only today's (and no messages from the future)
     C.ids.add(d.id);
-    let p; try { p = JSON.parse(d.message); } catch (e) { return; }
-    if (!p || typeof p.m !== 'string' || !p.m.trim()) return;
-    const t = (+d.time || 0) * 1000;
-    if (t < C.day) return;
-    const msg = { t, n: String(p.n || 'Player').slice(0, 16), m: p.m.slice(0, MAX_LEN), me: p.c === CLIENT };
+    const msg = { id: d.id, t, n: String(d.n || 'Player').slice(0, 16), m: d.m.slice(0, MAX_LEN), c: String(d.c || ''), me: d.c === CLIENT };
     C.msgs.push(msg);
     C.msgs.sort((a, b) => a.t - b.t);
     if (C.msgs.length > KEEP) C.msgs.splice(0, C.msgs.length - KEEP);
     if (!msg.me && t > C.since && (!C.open || document.hidden)) C.unseen++;
     paint();
   }
-  async function sendMsg() {
+  function sendMsg() {
     const inp = $('gc-msg'), text = inp.value.trim().slice(0, MAX_LEN);
     if (!text) return;
+    const live = C.clients.filter(c => c.connected);
+    if (!live.length) { note('Could not send: no connection. Trying again…'); return; }
     const wait = C.last + COOLDOWN - Date.now();
     if (wait > 0) { note('Wait ' + Math.ceil(wait / 1000) + ' s before the next message.'); return; }
     C.last = Date.now();
     inp.value = '';
     const name = ($('gc-name').value.trim() || 'Player').slice(0, 16);
-    try {
-      const r = await fetch(URL_, { method: 'POST', body: JSON.stringify({ n: name, m: text, c: CLIENT }) });
-      if (!r.ok) throw new Error(r.status === 429 ? 'Too many messages right now. Wait a minute.' : 'Could not send (error ' + r.status + ').');
-    } catch (e) {
-      if (!inp.value) inp.value = text;
-      note(/^(Too|Could)/.test(e.message) ? e.message : 'Could not send: no connection.');
-    }
+    const msg = { id: CLIENT + '-' + Date.now().toString(36), t: Date.now(), n: name, m: text, c: CLIENT };
+    add(msg); // show it right away
+    const hist = JSON.stringify({ day: C.day, list: C.msgs.slice(-HIST).map(({ id, t, n, m, c }) => ({ id, t, n, m, c })) });
+    live.forEach(cl => {
+      cl.publish(T_MSG, JSON.stringify(msg), { qos: 0 });
+      cl.publish(T_HIST, hist, { qos: 0, retain: true }); // so people who open the page later see it too
+    });
   }
 
   /* ---------------- UI ---------------- */
@@ -147,11 +171,11 @@
     n.style.display = C.unseen ? '' : 'none';
   }
 
-  // a new day: empty the chat and listen from the new midnight
+  // a new day: empty the chat
   setInterval(() => {
     if (midnight() === C.day) return;
     C.day = midnight(); C.msgs = []; C.ids.clear(); C.unseen = 0;
-    paint(); connect();
+    paint();
   }, 60000);
 
   build();
