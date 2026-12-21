@@ -62,7 +62,7 @@ function textures() {
 function mats() {
   const T = textures();
   const std = (o) => new THREE.MeshStandardMaterial(o);
-  return {
+  const M = {
     floor: std({ map: T.terrazzo, roughness: 0.35, metalness: 0 }),
     concrete: std({ map: T.concrete, roughness: 0.85 }),
     tile: std({ map: T.tile, roughness: 0.3 }),
@@ -107,12 +107,39 @@ function mats() {
     doorFrame: std({ color: 0x2b2f33, roughness: 0.4, metalness: 0.5 }),
     night: new THREE.MeshBasicMaterial({ color: 0x0b1420 }),
   };
+  for (const [k, m] of Object.entries(M)) {
+    m.name = k;
+    // surfaces that touch flush (a board to the edge of its post, two rooms' walls at a corner) lie in one plane:
+    // a fixed depth priority per material decides which one shows, so it never blinks (z-fighting)
+    const z = ZTIER[k];
+    if (z) { m.polygonOffset = true; m.polygonOffsetFactor = -z; m.polygonOffsetUnits = -z; }
+    // less room reflection on plain matte surfaces, so the key light's shadows read (metal and glass keep it)
+    if (m.isMeshStandardMaterial && m.metalness < 0.3 && !m.transparent) m.envMapIntensity = 0.4;
+  }
+  return M;
 }
+// depth priority per material (higher wins). Materials that meet in one plane must differ: the world test
+// (.tests/world-smoke.mjs) lists every visible pair and fails if two in one plane share a priority.
+export const ZTIER = {
+  metal: 0, metalDark: 1, red: 2, panel: 3, skirting: 3, black: 0, rail: 1, wood: 0, woodDark: 1, rackBlue: 1, rackOrange: 0,
+  steel: 0, yellow: 1, counterTop: 1, freezerIn: 1, fridgeBody: 2, doorFrame: 0, glass: 1,
+  wallShop: 0, wallBack: 1, wallVest: 2, wallCold: 3, wallDrinks: 4, wallStore: 5, wallWc: 6,
+};
 
+// tests only: when BUILD_DEBUG.boxes is an array, every box part is recorded there (material, world box, size)
+export const BUILD_DEBUG = { boxes: null };
 // collects box parts per material in world space, then merges each material into one mesh
 class Parts {
   constructor() { this.by = new Map(); }
-  add(mat, geo) { if (!this.by.has(mat)) this.by.set(mat, []); this.by.get(mat).push(geo); }
+  add(mat, geo) {
+    if (!this.by.has(mat)) this.by.set(mat, []);
+    this.by.get(mat).push(geo);
+    if (BUILD_DEBUG.boxes && geo.type === 'BoxGeometry') {
+      geo.computeBoundingBox();
+      const p = geo.parameters;
+      BUILD_DEBUG.boxes.push({ mat, box: geo.boundingBox.clone(), vol: p.width * p.height * p.depth });
+    }
+  }
   // local box [x0, x1, y0, y1, z0, z1] of a fixture at (cx, cz) facing dir
   box(mat, f, b, uvScale = 0) {
     const w = b[1] - b[0], h = b[3] - b[2], d = b[5] - b[4];

@@ -32,10 +32,12 @@ export class Lights {
     pm.dispose();
     scene.environment = this.env;
     scene.background = new THREE.Color(0x0d0f12);         // the night outside the windows
-    this.hemi = new THREE.HemisphereLight(0xf4f6ff, 0x5a5346, 0.55);
+    this.hemi = new THREE.HemisphereLight(0xf4f6ff, 0x5a5346, 0.45);
     scene.add(this.hemi);
-    this.key = new THREE.DirectionalLight(0xfff8ee, 1.35);
-    this.key.shadow.bias = -0.0004; this.key.shadow.normalBias = 0.02;
+    // the key light is tilted (about 40 degrees) so shelves throw shadows into the aisles where you see them;
+    // straight down, every shadow hid under its own shelf
+    this.key = new THREE.DirectionalLight(0xfff8ee, 2.4);
+    this.key.shadow.bias = -0.0005; this.key.shadow.normalBias = 0.03;
     scene.add(this.key, this.key.target);
     this.rooms = [];
     this.applyShadows();
@@ -53,11 +55,20 @@ export class Lights {
   }
   // fit the key light's shadow box to this store, and put a light in each walled room
   fit(L) {
-    const cx = L.w / 2, cz = L.h / 2, r = Math.max(L.w, L.h) / 2 + 1;
-    this.key.position.set(cx + 4, CEILING + 9, cz + 3);
-    this.key.target.position.set(cx, 0, cz);
+    const cx = L.w / 2, cz = L.h / 2;
+    const dir = new THREE.Vector3(0.55, 1, 0.42).normalize();          // toward the light
+    this.key.position.set(cx, CEILING / 2, cz).addScaledVector(dir, 25);
+    this.key.target.position.set(cx, CEILING / 2, cz);
+    // shadow box: the store's 8 corners seen from the light
+    this.key.updateMatrixWorld(); this.key.target.updateMatrixWorld();
+    const view = new THREE.Matrix4().lookAt(this.key.position, this.key.target.position, new THREE.Vector3(0, 1, 0)).invert();
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const x of [0, L.w]) for (const y of [0, CEILING]) for (const z of [0, L.h]) {
+      const p = new THREE.Vector3(x, y, z).sub(this.key.position).applyMatrix4(view);
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+    }
     const c = this.key.shadow.camera;
-    c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.near = 1; c.far = 30;
+    c.left = x0 - 0.5; c.right = x1 + 0.5; c.bottom = y0 - 0.5; c.top = y1 + 0.5; c.near = 5; c.far = 50;
     c.updateProjectionMatrix();
     for (const l of this.rooms) this.scene.remove(l);
     this.rooms = [];

@@ -4,7 +4,7 @@ import { ITEMS } from './data/items.js';
 import { GEN_VERSION } from './gen/generate.js';
 import { hash32 } from './core/rng.js';
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 export const DATA_VERSION = GEN_VERSION + '-' + hash32(ITEMS.map(i => i.id + i.price + i.shape + i.len).join('|')).toString(36);
 
 export const PLAYER = {

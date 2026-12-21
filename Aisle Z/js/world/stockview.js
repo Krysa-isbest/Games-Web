@@ -32,8 +32,8 @@ export function cellBasic(params, key) {
 }
 export function productMaterials(atlas) {
   return {
-    paper: cellMaterial({ map: atlas, roughness: 0.72, metalness: 0 }, 'paper'),
-    gloss: cellMaterial({ map: atlas, roughness: 0.32, metalness: 0 }, 'gloss'),
+    paper: cellMaterial({ map: atlas, roughness: 0.72, metalness: 0, envMapIntensity: 0.5 }, 'paper'),
+    gloss: cellMaterial({ map: atlas, roughness: 0.32, metalness: 0, envMapIntensity: 0.6 }, 'gloss'),
     metal: cellMaterial({ map: atlas, roughness: 0.34, metalness: 0.55 }, 'metal'),
     glass: cellMaterial({ map: atlas, roughness: 0.1, metalness: 0.05, envMapIntensity: 1.4 }, 'glass'),
   };
