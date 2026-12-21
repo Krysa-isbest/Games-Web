@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aisle Z</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js"
+} }
+</script>
+<script>
+  // if the game cannot start (a file failed to load, an old cached file), say so instead of a black page
+  window.__zsFatal = function (msg) {
+    var el = document.getElementById('fatal');
+    if (!el) return;
+    var cs = (navigator.language || '').toLowerCase().indexOf('cs') === 0;
+    el.hidden = false;
+    el.querySelector('p').textContent = (cs ? 'Hra se nespustila: ' : 'The game did not start: ') + msg +
+      (cs ? '. Pokud jsi právě nahrál nové soubory, stiskni Ctrl+F5.' : '. If you just uploaded new files, press Ctrl+F5.');
+  };
+  window.addEventListener('error', function (e) { if (!window.__zsStarted) window.__zsFatal(e.message || 'error'); });
+  window.addEventListener('unhandledrejection', function (e) { if (!window.__zsStarted) window.__zsFatal(String(e.reason && e.reason.message || e.reason)); });
+  setTimeout(function () { if (!window.__zsStarted && document.getElementById('fatal').hidden) window.__zsFatal('timeout (CDN?)'); }, 30000);
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="vignette"></div>
+
+<div id="fatal" hidden><div class="slip"><h2>✕</h2><p></p></div></div>
+
+<div id="loading" class="screen">
+  <div class="shopsign"><span class="ss-main">AISLE Z</span><span class="ss-sub">VEČERKA · NONSTOP</span></div>
+  <p class="loadtxt"><span data-t="loading">Načítám obchod…</span></p>
+</div>
+
+<!-- main menu: the storefront -->
+<section id="menu" class="screen" hidden>
+  <div class="front">
+    <div class="shopsign"><span class="ss-main" data-t="game.title"></span><span class="ss-sub" data-t="game.sub"></span></div>
+    <div class="sticker">0–24</div>
+    <div class="menu-col">
+      <label class="namefield"><span data-t="menu.name"></span><input id="nameIn" maxlength="16" autocomplete="off" spellcheck="false" data-tp="menu.namePh"></label>
+      <button class="tag big" id="btnHost"><span class="tag-hole"></span><span class="tag-txt" data-t="menu.host"></span><span class="tag-no">01</span></button>
+      <div class="joinrow">
+        <input id="codeIn" maxlength="8" autocomplete="off" spellcheck="false" data-tp="menu.codePh">
+        <button class="tag red" id="btnJoin"><span class="tag-hole"></span><span class="tag-txt" data-t="menu.join"></span><span class="tag-no">02</span></button>
+      </div>
+      <button class="tag" id="btnSolo"><span class="tag-hole"></span><span class="tag-txt" data-t="menu.solo"></span><span class="tag-no">03</span></button>
+      <button class="tag plain" id="btnSettings"><span class="tag-hole"></span><span class="tag-txt" data-t="menu.settings"></span><span class="tag-no">04</span></button>
+      <p id="menuMsg" class="lcd" hidden></p>
+    </div>
+  </div>
+  <footer class="ver"><span id="verTxt"></span> · <span data-t="menu.slice"></span></footer>
+</section>
+
+<!-- lobby: a till receipt -->
+<section id="lobby" class="screen" hidden>
+  <div class="receipt">
+    <div class="r-shop">VEČERKA · NONSTOP</div>
+    <div class="r-small" data-t="lobby.code"></div>
+    <div class="r-code"><span id="lobbyCode">—</span><button id="btnCopy" class="mini" data-t="lobby.copy"></button></div>
+    <div class="r-cut"></div>
+    <div class="r-title" data-t="lobby.players"></div>
+    <ol id="lobbyPlayers"></ol>
+    <div class="r-cut"></div>
+    <div class="r-size">
+      <div class="r-small" data-t="lobby.size"></div>
+      <div class="seg" id="sizeSeg">
+        <button data-v="random" data-t="lobby.sizeRandom"></button>
+        <button data-v="small" data-t="lobby.sizeSmall"></button>
+        <button data-v="medium" data-t="lobby.sizeMedium"></button>
+        <button data-v="large" data-t="lobby.sizeLarge"></button>
+      </div>
+    </div>
+    <p id="lobbyWait" class="r-small"></p>
+    <div class="r-actions">
+      <button class="tag big" id="btnStart"><span class="tag-hole"></span><span class="tag-txt" data-t="lobby.start"></span></button>
+      <button class="tag" id="btnReady"><span class="tag-hole"></span><span class="tag-txt" id="readyTxt"></span></button>
+      <button class="tag plain" id="btnLeave"><span class="tag-hole"></span><span class="tag-txt" data-t="lobby.leave"></span></button>
+    </div>
+    <div class="r-barcode"></div>
+    <div class="r-small r-ver" id="lobbyVer"></div>
+  </div>
+</section>
+
+<!-- in the shop -->
+<section id="hud" hidden>
+  <div id="cross"></div>
+  <div id="prompt" hidden>
+    <div class="pt-tag">
+      <div class="pt-name" id="ptName"></div>
+      <div class="pt-row"><span class="pt-sale" id="ptSale" hidden></span><span class="pt-price" id="ptPrice"></span></div>
+      <div class="pt-meta" id="ptMeta"></div>
+    </div>
+    <div class="pt-keys" id="ptKeys"></div>
+  </div>
+  <div id="wallet"><span class="w-lab" data-t="hud.wallet"></span><span class="w-val" id="walletV"></span></div>
+  <div id="roundInfo"></div>
+  <div id="carry">
+    <div id="packBar"></div>
+    <div id="weightTxt"></div>
+    <div class="handrow">
+      <div class="hand" id="handOff"><span class="h-lab" data-t="hud.off"></span><span class="h-item"></span></div>
+      <div class="hand main" id="handMain"><span class="h-lab" data-t="hud.main"></span><span class="h-item"></span></div>
+    </div>
+  </div>
+  <div id="toasts"></div>
+  <div id="fps" hidden></div>
+  <div id="help"></div>
+  <div id="clickPlay" hidden><span data-t="hud.clickToPlay"></span></div>
+</section>
+
+<!-- backpack -->
+<section id="inv" class="screen dim" hidden>
+  <div class="invbox">
+    <div class="inv-head"><span data-t="inv.title"></span><span id="invWeight" class="inv-w"></span></div>
+    <div class="inv-sec" data-t="inv.hands"></div>
+    <div class="inv-grid hands" id="invHands"></div>
+    <div class="inv-sec" data-t="inv.pack"></div>
+    <div class="inv-grid" id="invPack"></div>
+    <div class="inv-actions">
+      <button class="tag small" id="invMain"><span class="tag-txt" data-t="inv.toMain"></span></button>
+      <button class="tag small" id="invOff"><span class="tag-txt" data-t="inv.toOff"></span></button>
+      <button class="tag small" id="invPackBtn"><span class="tag-txt" data-t="inv.toPack"></span></button>
+      <button class="tag small red" id="invDrop"><span class="tag-txt" data-t="inv.drop"></span></button>
+    </div>
+    <div class="inv-foot"><span id="invPick" data-t="inv.pick"></span><button class="mini" id="invClose" data-t="inv.close"></button></div>
+  </div>
+</section>
+
+<!-- settings (also the pause menu in the shop) -->
+<section id="settings" class="screen dim" hidden>
+  <div class="board">
+    <div class="b-head"><span data-t="set.title"></span><button class="mini" id="setClose">✕</button></div>
+    <div class="b-tabs" id="setTabs"></div>
+    <div class="b-body" id="setBody"></div>
+    <div class="b-foot" id="setFoot">
+      <button class="tag" id="btnResume"><span class="tag-hole"></span><span class="tag-txt" data-t="set.resume"></span></button>
+      <button class="tag plain" id="btnQuit"><span class="tag-hole"></span><span class="tag-txt" data-t="set.leave"></span></button>
+    </div>
+  </div>
+</section>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

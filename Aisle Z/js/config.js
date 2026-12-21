@@ -1,0 +1,19 @@
+// Version and fixed numbers (design 2, 4, 16). DATA_VERSION changes when the item list or the generator changes,
+// so a client with other data cannot join and build a different shop from the same seed.
+import { ITEMS } from './data/items.js';
+import { GEN_VERSION } from './gen/generate.js';
+import { hash32 } from './core/rng.js';
+
+export const VERSION = '0.1.0';
+export const DATA_VERSION = GEN_VERSION + '-' + hash32(ITEMS.map(i => i.id + i.price + i.shape + i.len).join('|')).toString(36);
+
+export const PLAYER = {
+  radius: 0.35, height: 1.8, crouchHeight: 1.2, eye: 1.65, crouchEye: 1.1,
+  walk: 2.5, sprint: 4.5, crouch: 1.2, sprintMaxKg: 10, jumpApex: 0.8, airControl: 0.3, step: 0.3,
+  reach: 2.0,                       // interaction ray from the eye
+};
+export const CARRY = { hands: 2, packSlots: 8, maxKg: 12 };
+export const RATES = { input: 30, snap: 15, fullState: 5, interpMs: 100, requestTimeout: 5000 };
+export const LIMITS = { maxSpeed: 5.5, jump: 2.0, grabDist: 3.2, putDist: 2.6 };   // host checks (16.4), with tolerance
+export const START_WALLET = 1500;
+export const CEILING = 3.4;
