@@ -183,6 +183,20 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
    or use a title instead of a version: { title: 'New feature', date: '...', notes: [...] } — newest first */
 const GAMES = [
   {
+    file: 'Aisle Z/index.html', title: 'Aisle Z', subtitle: 'Open 24/7', art: 'aislez',
+    desc: 'A first-person co-op game in a corner shop that is different every round: its size, rooms and stock all change. Every one of about 300 products on the shelves can be taken, carried, put back, dropped or thrown, and everyone sees the same stock. Later parts add the till, a backroom where you break things down and craft weapons, and zombie raids outside the front door. This is part 1 of 7: the shop and playing together online.',
+    mp: 'Online co-op · up to 4', mpNote: 'Online with up to 4 players: one creates a room and friends join with its ZS- code.', lang: 'Czech · English', genre: 'Co-op survival · First person',
+    updating: true, changelog: [
+      { version: '0.1.0', date: '2026-12-21', notes: [
+        'First part: the shop. A new shop every round in three sizes, with fridges, freezers, a backroom, a bakery corner and about 300 products in 24 sections.',
+        'Take things off the shelves (E), put them back (F), drop them (Q) or throw them (right mouse). Two hands and an 8-slot backpack, up to 12 kg.',
+        'Play solo or online with up to 4 players. Everyone sees the same stock, and when two people grab the last piece, only one gets it.',
+        'Settings in Czech and English: controls you can change, text size, high contrast, graphics quality.',
+        'The shop is still made of simple shapes. Real models come later.'
+      ] }
+    ]
+  },
+  {
     file: 'Rocket Simulator/index.html', title: 'Rocket Simulator', subtitle: 'Range 7 test site', art: 'rocketsim',
     desc: 'Test real explosives on a desert military range, from a firecracker to a 50-megaton bomb. Blasts follow real physics: fireballs, shock waves, craters and mushroom clouds at true scale. Place devices by hand or order them flown out by helicopter or cargo plane, link them into timed chains, watch from the bunker, earn money from every test and clear new tiers at the Quartermaster. Drive your jeep around the base, and stay out of the red ring.',
     mp: 'Online co-op · up to 6', mpNote: 'Online with up to 6 players: one hosts a room (J in the game) and friends join with its 5-letter code.', lang: 'English', genre: 'Simulation · First person',
@@ -1315,6 +1329,32 @@ const GAMES = [
 
 /* Atmospheric card art: gradient sky + layered silhouettes */
 const ART = {
+  aislez: `
+    <defs><linearGradient id="gaz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1018"/><stop offset=".7" stop-color="#18242a"/><stop offset="1" stop-color="#22302e"/></linearGradient>
+    <linearGradient id="gazw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f6e8"/><stop offset="1" stop-color="#cfe0c8"/></linearGradient>
+    <radialGradient id="gazg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd21f" stop-opacity=".55"/><stop offset="1" stop-color="#ffd21f" stop-opacity="0"/></radialGradient>
+    <radialGradient id="gazl" cx=".5" cy="0" r="1"><stop offset="0" stop-color="#eaf4d8" stop-opacity=".5"/><stop offset="1" stop-color="#eaf4d8" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="200" fill="url(#gaz)"/>
+    <g fill="#d8dde0" opacity=".7"><circle cx="40" cy="22" r="1"/><circle cx="96" cy="12" r="1.2"/><circle cx="352" cy="18" r="1"/><circle cx="318" cy="34" r="0.8"/></g>
+    <rect x="96" y="40" width="208" height="126" fill="#2a3530"/>
+    <ellipse cx="200" cy="38" rx="96" ry="22" fill="url(#gazg)"/>
+    <rect x="114" y="22" width="172" height="30" fill="#1b221d" stroke="#0e130f" stroke-width="3"/>
+    <text x="200" y="45" text-anchor="middle" font-family="Oswald, Arial Narrow, Arial, sans-serif" font-weight="700" font-size="24" letter-spacing="3" fill="#ffd21f">AISLE Z</text>
+    <rect x="108" y="62" width="88" height="80" fill="url(#gazw)"/><rect x="210" y="62" width="40" height="104" fill="url(#gazw)"/><rect x="262" y="62" width="32" height="80" fill="url(#gazw)"/>
+    <g fill="#8fa39a"><rect x="112" y="84" width="80" height="3"/><rect x="112" y="104" width="80" height="3"/><rect x="112" y="124" width="80" height="3"/></g>
+    <g><rect x="116" y="74" width="7" height="10" fill="#d7262b"/><rect x="126" y="76" width="7" height="8" fill="#2f7fc1"/><rect x="136" y="73" width="6" height="11" fill="#2a8f4a"/><rect x="146" y="76" width="9" height="8" fill="#e0661c"/><rect x="160" y="74" width="6" height="10" fill="#ffd21f"/><rect x="170" y="75" width="8" height="9" fill="#d7262b"/><rect x="182" y="74" width="7" height="10" fill="#4d5a4f"/>
+      <rect x="116" y="95" width="9" height="9" fill="#e0661c"/><rect x="128" y="94" width="6" height="10" fill="#ffd21f"/><rect x="138" y="96" width="8" height="8" fill="#2f7fc1"/><rect x="150" y="94" width="7" height="10" fill="#d7262b"/><rect x="162" y="95" width="9" height="9" fill="#2a8f4a"/><rect x="176" y="94" width="6" height="10" fill="#e0661c"/>
+      <rect x="116" y="115" width="7" height="9" fill="#2a8f4a"/><rect x="126" y="114" width="8" height="10" fill="#d7262b"/><rect x="138" y="116" width="6" height="8" fill="#ffd21f"/><rect x="148" y="114" width="9" height="10" fill="#2f7fc1"/><rect x="162" y="115" width="7" height="9" fill="#e0661c"/><rect x="174" y="114" width="8" height="10" fill="#4d5a4f"/></g>
+    <g fill="#9fb0a8"><rect x="266" y="84" width="24" height="3"/><rect x="266" y="104" width="24" height="3"/><rect x="266" y="124" width="24" height="3"/></g>
+    <rect x="228" y="62" width="2" height="104" fill="#556660"/><rect x="232" y="112" width="8" height="3" fill="#556660"/>
+    <circle cx="282" cy="56" r="13" fill="#d7262b" transform="rotate(-12 282 56)"/><text x="282" y="60" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="8" fill="#fff" transform="rotate(-12 282 56)">0–24</text>
+    <path d="M60 166 L340 166 L400 200 L0 200 Z" fill="url(#gazl)"/>
+    <rect y="166" width="400" height="34" fill="#151b1c"/><rect y="166" width="400" height="3" fill="#3a4642"/>
+    <path d="M96 169 L304 169 L340 200 L60 200 Z" fill="#eaf4d8" opacity=".09"/>
+    <g fill="#070a0a"><g transform="translate(46 128)"><circle cx="0" cy="0" r="7"/><path d="M-8 8 L8 8 L10 40 L4 40 L2 26 L-2 26 L-4 40 L-10 40 Z"/><path d="M-8 10 L-22 18 L-20 22 L-6 16 Z"/><path d="M8 10 L24 14 L24 18 L8 16 Z"/></g>
+      <g transform="translate(352 132) scale(-0.9 0.9)"><circle cx="0" cy="0" r="7"/><path d="M-8 8 L8 8 L10 40 L4 40 L2 26 L-2 26 L-4 40 L-10 40 Z"/><path d="M-8 10 L-24 16 L-23 20 L-6 16 Z"/><path d="M8 10 L22 20 L19 23 L8 16 Z"/></g>
+      <g transform="translate(378 148) scale(0.6)"><circle cx="0" cy="0" r="7"/><path d="M-8 8 L8 8 L10 40 L4 40 L2 26 L-2 26 L-4 40 L-10 40 Z"/><path d="M-8 10 L-22 18 L-20 22 L-6 16 Z"/></g></g>
+    <g fill="#c8ff6a"><circle cx="44" cy="127" r="1.3"/><circle cx="49" cy="127" r="1.3"/><circle cx="350" cy="131" r="1.2"/><circle cx="355" cy="131" r="1.2"/></g>`,
   rocketsim: `
     <defs><linearGradient id="grs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2a3e"/><stop offset=".55" stop-color="#c2643a"/><stop offset="1" stop-color="#f0b060"/></linearGradient>
     <radialGradient id="grsf" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0"/><stop offset=".4" stop-color="#ffc040"/><stop offset="1" stop-color="#ff5a20" stop-opacity="0"/></radialGradient></defs>
