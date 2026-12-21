@@ -113,7 +113,7 @@ function drawProduct(ctx, it, lang) {
   ctx.fillStyle = capColor(it) || c.fg; ctx.fillRect(cx, cy + S - capH - 2, S, capH + 2);
   ctx.fillStyle = c.bg; ctx.fillRect(cx, labTop, S, labH + 2);
   const h = hash32(it.id, 7);
-  const rnd = (() => { let a = h; return () => { a = Math.imul(a ^ (a >>> 15), 2246822507) >>> 0; a ^= a >>> 13; return a / 4294967296; }; })();
+  const rnd = (() => { let a = h; return () => { a = Math.imul(a ^ (a >>> 15), 2246822507) >>> 0; a = (a ^ (a >>> 13)) >>> 0; return a / 4294967296; /* >>> 0 keeps it 0..1 (^ alone gives a signed number) */ }; })();
   if (c.style === 'fruit' || c.style === 'bread' || c.style === 'ball' || c.style === 'plush') {
     // natural surface: speckles and soft light, no text
     for (let i = 0; i < 140; i++) {

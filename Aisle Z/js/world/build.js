@@ -19,7 +19,7 @@ function canvasTex(size, draw, repeat = 1) {
   t.repeat.set(repeat, repeat);
   return t;
 }
-const rnd = (() => { let a = 1234567; return () => { a = Math.imul(a ^ (a >>> 15), 2246822507) >>> 0; a ^= a >>> 13; return a / 4294967296; }; })();
+const rnd = (() => { let a = 1234567; return () => { a = Math.imul(a ^ (a >>> 15), 2246822507) >>> 0; a = (a ^ (a >>> 13)) >>> 0; return a / 4294967296; /* >>> 0 keeps it 0..1 */ }; })();
 const TEX = {};
 function textures() {
   if (TEX.terrazzo) return TEX;
