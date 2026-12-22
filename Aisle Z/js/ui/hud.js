@@ -3,7 +3,7 @@
 import { t, itemName, money, kg } from '../core/i18n.js';
 import { SET } from '../core/settings.js';
 import { ITEMS } from '../data/items.js';
-import { massOf } from '../data/models.js';
+import { massOf, reactOf } from '../data/models.js';
 import { SECTIONS } from '../data/sections.js';
 import { CARRY } from '../config.js';
 
@@ -20,7 +20,7 @@ export function keyName(code) {
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // name of one carried or lying piece, with what happened to it: "Potato chips (empty bag)"
-export const instName = x => itemName(ITEMS[x.i]) + (x.st ? ' (' + t('item.pop') + ')' : '');
+export const instName = x => itemName(ITEMS[x.i]) + (x.st ? ' (' + t('item.' + (reactOf(ITEMS[x.i])?.kind || 'pop')) + ')' : '');
 const secColor = it => SECTIONS[it.section]?.color || '#999';
 
 export class Hud {

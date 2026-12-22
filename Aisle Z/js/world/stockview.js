@@ -7,7 +7,8 @@ import { SHAPES, dimsOf } from '../data/shapes.js';
 import { pileFor, TRAY_T } from '../gen/pile.js';
 import { rot } from '../gen/generate.js';
 import { shapeGeometry, FINISH } from './shapes3d.js';
-import { modelLook, fixtureParts, packColors } from './models.js';
+import { modelLook, outerShell, fixtureParts, packColors } from './models.js';
+import { reactOf } from '../data/models.js';
 import { cellUV, buildTagAtlas, buildCountAtlas } from './labels.js';
 
 // a material whose map is read from a per-instance atlas cell (aCell = u0, v0, du, dv)
@@ -56,9 +57,9 @@ export function oriQuat(ori, out) {
 export function itemLook(it, kind, mats) {
   const m = modelLook(it, kind);
   if (m) {
-    // an open bag is seen from inside too, so its outline is the closed bag's, squeezed to the new size
-    const a = dimsOf(it), b = kind === 'open' ? dimsOf(it, 1) : a, closed = kind === 'open' ? modelLook(it, 'shelf') : null;
-    return { key: m.key, geo: m.geo, mat: m.mat, cell: m.cell, sc: [1, 1, 1], line: closed ? { key: m.key, geo: closed.geo, sc: [b[0] / a[0], b[1] / a[1], b[2] / a[2]] } : { key: m.key, geo: m.geo, sc: [1, 1, 1] } };
+    // an open chips bag is seen from inside too, so its outline is the closed bag's, squeezed to the new size
+    const rk = kind === 'open' ? reactOf(it).kind : '', a = dimsOf(it), b = rk ? dimsOf(it, 1) : a, closed = rk === 'pop' ? modelLook(it, 'shelf') : null;
+    return { key: m.key, geo: m.geo, mat: m.mat, cell: m.cell, sc: [1, 1, 1], line: closed ? { key: m.key, geo: closed.geo, sc: [b[0] / a[0], b[1] / a[1], b[2] / a[2]] } : { key: m.key, geo: rk === 'glass' || rk === 'dust' || rk === 'splat' ? outerShell(m.key, m.geo) : m.geo, sc: [1, 1, 1] } };
   }
   const geo = shapeGeometry(it.shape), p = SHAPES[it.shape].d, d = dimsOf(it, kind === 'open' ? 1 : 0);
   return { key: 'shape:' + it.shape, geo, mat: mats[finishOf(it.shape)], cell: cellUV(it.idx), sc: [d[0] / p[0], d[1] / p[1], d[2] / p[2]], line: { key: 'shape:' + it.shape, geo, sc: [1, 1, 1] } };

@@ -85,7 +85,7 @@ const B = {
     g.computeVertexNormals();
     return squash(lab(g), h);
   },
-  ball: ([w, h, d]) => ellipsoid(w, h, d, 'lab', 16, 12),
+  ball: ([w, h, d]) => ellipsoid(w, h, d, 'lab', 12, 8),
   veg: ([w, h, d]) => ellipsoid(w, h, d, 'lab', 10, 8),
   pot: ([w, h]) => merge([cyl(w / 2, w / 2 * 0.96, h * 0.8, 20, 'lab', 'lab', 'lab'), at(cyl(w / 2 * 1.02, w / 2 * 1.02, h * 0.08, 20, 'cap', null, 'cap'), 0, h * 0.44, 0),
     at(box(w * 0.16, h * 0.08, w * 0.08, Array(6).fill('cap')), w * 0.55, h * 0.25, 0), at(box(w * 0.16, h * 0.08, w * 0.08, Array(6).fill('cap')), -w * 0.55, h * 0.25, 0)]),
@@ -99,8 +99,8 @@ const B = {
   blade: ([w, h, d]) => merge([at(box(w * 0.55, h * 0.36, d * 1.6, Array(6).fill('lab')), 0, -h / 2 + h * 0.18, 0), at(taper(box(w, h * 0.64, d * 0.6, Array(6).fill('cap')), h * 0.64), 0, h / 2 - h * 0.32, 0)]),
   bat: ([w, h]) => merge([cyl(w / 2, w * 0.18, h * 0.96, 12, 'lab', null, 'lab'), at(cyl(w * 0.3, w * 0.3, h * 0.04, 10, null, 'cap', 'cap'), 0, -h / 2 + h * 0.02, 0)]),
   plush: ([w, h, d]) => merge([at(ellipsoid(w * 0.9, h * 0.6, d), 0, -h * 0.2, 0), at(ellipsoid(w * 0.62, h * 0.4, d * 0.75), 0, h * 0.28, 0),
-    at(ellipsoid(w * 0.2, h * 0.14, d * 0.3), w * 0.24, h * 0.44, 0), at(ellipsoid(w * 0.2, h * 0.14, d * 0.3), -w * 0.24, h * 0.44, 0),
-    at(ellipsoid(w * 0.16, h * 0.08, d * 0.2, 'cap'), 0, h * 0.24, d * 0.36)]),
+    at(ellipsoid(w * 0.2, h * 0.14, d * 0.3, 'lab', 8, 6), w * 0.24, h * 0.44, 0), at(ellipsoid(w * 0.2, h * 0.14, d * 0.3, 'lab', 8, 6), -w * 0.24, h * 0.44, 0),
+    at(ellipsoid(w * 0.16, h * 0.08, d * 0.2, 'cap', 8, 6), 0, h * 0.24, d * 0.36)]),
   crate: ([w, h, d]) => {
     const parts = [box(w, h * 0.82, d, ['lab', 'lab', 'side', 'side', 'lab', 'lab'])];
     parts[0].translate(0, -h * 0.09, 0);

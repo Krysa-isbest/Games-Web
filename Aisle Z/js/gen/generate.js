@@ -12,7 +12,7 @@ import { FIX } from '../data/fixtures.js';
 import { SHAPES } from '../data/shapes.js';
 import { pileFor } from './pile.js';
 
-export const GEN_VERSION = 2;
+export const GEN_VERSION = 3;
 export const DX = [0, 1, 0, -1], DZ = [1, 0, -1, 0];            // quarter turns: 0 +z, 1 +x, 2 -z, 3 -x
 // local (lx, lz) -> world offset for a fixture facing `dir` (same as three.js rotation.y = dir * PI / 2)
 export function rot(dir, lx, lz) {
@@ -115,7 +115,7 @@ export function generate(seed, opts = {}) {
   }
   // merge consecutive door edges of the same kind into one opening
   const doorList = [];
-  const sorted = doors.map(d => { const [ax, p, q] = d.e.split(':'); return { axis: ax, a: +p, b: +q, kind: d.kind, room: d.room || null }; })
+  const sorted = doors.map(d => { const [ax, p, q] = d.e.split(':'), v = ax === 'v'; return { axis: ax, a: +(v ? p : q), b: +(v ? q : p), kind: d.kind, room: d.room || null }; })
     .sort((m, n) => (m.axis + m.a + m.kind).localeCompare(n.axis + n.a + n.kind) || m.b - n.b);
   for (const d of sorted) {
     const last = doorList[doorList.length - 1];
@@ -544,7 +544,13 @@ export function generate(seed, opts = {}) {
 
   // walls are 15 cm thick, half of that inside the cell: what stands or hangs on a wall moves out by that half,
   // else its back (pegboard, fridge inside) is buried in the wall
-  for (const f of fixtures) if (FIX[f.kind].mount === 'wall') { const [ox, oz] = rot(f.dir, 0, 0.075); f.cx += ox; f.cz += oz; }
+  for (const f of fixtures) if (FIX[f.kind].mount === 'wall') {
+    // a side wall is as thick: in a corner the furniture gets narrower by that much (f.sx = scale of its own x)
+    const side = s => { const [ax, az] = rot(f.dir, s, 0), d = [0, 1, 2, 3].find(k => DX[k] === ax && DZ[k] === az); return edgeType(f.cell[0], f.cell[1], d) !== 0 ? 0.075 : 0; };
+    const a = side(-1), b = side(1), [ox, oz] = rot(f.dir, (a - b) / 2, 0.075);
+    if (a || b) f.sx = 1 - a - b;
+    f.cx += ox; f.cz += oz;
+  }
 
   // ---- slots ----
   const slots = [];
@@ -554,10 +560,10 @@ export function generate(seed, opts = {}) {
     if (spec.fixed || !spec.slots) continue;
     if (!f.section) newGroup(drawSec(null), [f], 'floor');          // safety: every stock fixture has a section
     for (const s of spec.slots(f.v)) {
-      const [ox, oz] = rot(f.dir, s.x, s.z);
+      const sx = f.sx || 1, [ox, oz] = rot(f.dir, s.x * sx, s.z);
       const sec = f.weaponRack ? 'weapons' : spec.promo || s.endcap ? null : f.section;
       slots.push({
-        id: slots.length, fx: f.i, kind: s.kind, w: s.w, d: s.d, h: s.h, level: s.level,
+        id: slots.length, fx: f.i, kind: s.kind, w: +(s.w * sx).toFixed(4), d: s.d, h: s.h, level: s.level,
         x: f.cx + ox, y: s.y, z: f.cz + oz, yaw: (f.dir + s.dir) & 3,
         sec, promo: !!(spec.promo || s.endcap), it: -1, count: 0, max: 0, price: 0,
       });

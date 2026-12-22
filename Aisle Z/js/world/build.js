@@ -150,6 +150,7 @@ class Parts {
     const g = new THREE.BoxGeometry(w, h, d);
     if (uvScale) worldUV(g, w, h, d, uvScale);
     g.translate((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
+    if (f?.sx) g.scale(f.sx, 1, 1);                // narrower in a corner (generate.js)
     if (f) { g.rotateY(f.dir * Math.PI / 2); g.translate(f.cx, 0, f.cz); }
     this.add(mat, g);
   }
@@ -157,10 +158,10 @@ class Parts {
   model(M, f, name, turn = 0) {
     const parts = fixtureParts(name);
     if (!parts) return false;
-    for (const p of parts) this.geo(M[p.mat], { cx: f.cx, cz: f.cz, dir: f.dir + turn }, p.geo.clone());
+    for (const p of parts) this.geo(M[p.mat], { cx: f.cx, cz: f.cz, dir: f.dir + turn, sx: f.sx }, p.geo.clone());
     return true;
   }
-  geo(mat, f, g) { if (f) { g.rotateY(f.dir * Math.PI / 2); g.translate(f.cx, 0, f.cz); } this.add(mat, g); }
+  geo(mat, f, g) { if (f?.sx) g.scale(f.sx, 1, 1); if (f) { g.rotateY(f.dir * Math.PI / 2); g.translate(f.cx, 0, f.cz); } this.add(mat, g); }
   meshes(shadowMats) {
     const out = [];
     for (const [mat, list] of this.by) {
@@ -307,7 +308,7 @@ export function buildShop(L, lang) {
     const spec = FIX[f.kind];
     buildFixture(P, M, f, L, fridgeDoors);
     const b = spec.body;                       // [x0, x1, z0, z1, height] in the fixture's frame
-    const [ax, az] = rot(f.dir, b[0], b[2]), [bx, bz] = rot(f.dir, b[1], b[3]);
+    const sx = f.sx || 1, [ax, az] = rot(f.dir, b[0] * sx, b[2]), [bx, bz] = rot(f.dir, b[1] * sx, b[3]);
     colliders.push({ x: f.cx + (ax + bx) / 2, y: b[4] / 2, z: f.cz + (az + bz) / 2, w: Math.abs(bx - ax), h: b[4], d: Math.abs(bz - az), fixture: f.i });
   }
 
@@ -423,7 +424,7 @@ function buildFixture(P, M, f, L, fridgeDoors) {
     P.box(M.metalDark, f, [-0.5, 0.5, 0, 0.3, -0.5, -0.3]);
     for (const si of f.slots) {
       const s = L.slots[si];
-      const [lx] = rot((4 - f.dir) & 3, s.x - f.cx, s.z - f.cz);
+      const lx = rot((4 - f.dir) & 3, s.x - f.cx, s.z - f.cz)[0] / (f.sx || 1);
       const hy = s.y + s.h;
       P.box(M.steel, f, [lx - 0.004, lx + 0.004, hy - 0.004, hy + 0.004, -0.47, -0.3]);
     }
@@ -559,9 +560,9 @@ function buildFixture(P, M, f, L, fridgeDoors) {
   }
 }
 function hangDoor(door, f, list) {      // hinged on the left edge of the cabinet
-  const [hx, hz] = rot(f.dir, -0.46, 0.21);
+  const [hx, hz] = rot(f.dir, -0.46 * (f.sx || 1), 0.21);
   door.position.set(f.cx + hx, 0.2, f.cz + hz);
-  door.rotation.y = f.dir * Math.PI / 2;
+  door.rotation.y = f.dir * Math.PI / 2; door.scale.x = f.sx || 1;
   door.userData = { base: f.dir * Math.PI / 2, open: 0, fixture: f.i };
   list.push(door);
 }

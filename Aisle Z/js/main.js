@@ -103,7 +103,7 @@ const hooks = {
     const v = floor.get(o.o), it = ITEMS[o.i];
     if (v) { pool.remove(v.h); v.h = pool.add(o.i, 1); v.settled = false; }
     if (session.isHost) physics.reshape(o.o, dimsOf(it, 1), massOf(it, 1));
-    fx.pop(o, dir);
+    fx.react(o, dir);
   },
   objDel: o => {
     const v = floor.get(o.o);

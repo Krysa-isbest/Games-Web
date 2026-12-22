@@ -8,7 +8,7 @@ import { ITEMS } from '../data/items.js';
 import { MODELS, MODEL_SECTIONS } from '../data/models.js';
 import { VERSION } from '../config.js';
 import { SET } from '../core/settings.js';
-import { CELL_W, CELL_H, PACKS, drawPack, packGrid } from './packart.js';
+import { PACKS, drawPack, packGrid } from './packart.js';
 
 // ---------- reading .glb ----------
 const TYPES = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
@@ -81,7 +81,7 @@ export async function loadFixtures() {
 export const fixtureParts = name => fixtures.get(name) || null;
 
 // ---------- items ----------
-const geos = new Map();                 // node name -> geometry
+const geos = new Map();                 // section/node name -> geometry
 const sections = new Map();             // section -> { state: 'loading' | 'ready' | 'failed', mat, tex, cells: Map(id -> [u, v, du, dv]) }
 const packed = sec => ITEMS.filter(it => it.section === sec && MODELS[it.id] && PACKS[it.id]);
 
@@ -104,8 +104,8 @@ function sectionMaterial(sec, tex) {
 }
 const QUALITY = { low: 0.5, medium: 0.75, high: 1 };
 function drawLabels(sec, lang) {
-  const list = packed(sec), { cols, rows } = packGrid(list.length), q = QUALITY[SET.preset] || 0.75;
-  const w = CELL_W * q, h = CELL_H * q;
+  const list = packed(sec), g = packGrid(sec, list.length), { cols, rows } = g, q = QUALITY[SET.preset] || 0.75;
+  const w = g.w * q, h = g.h * q;
   const cv = document.createElement('canvas'); cv.width = w * cols; cv.height = h * rows;
   const ctx = cv.getContext('2d'), cells = new Map();
   list.forEach((it, k) => {
@@ -117,7 +117,9 @@ function drawLabels(sec, lang) {
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   return { tex, cells };
 }
-// loads the sections this shop needs; done() is called after each one that arrives (rebuild the stock then)
+// loads the sections this shop needs; done() is called when some arrived (rebuild the stock then): files that come in
+// quick succession share one call
+let soon = 0;
 export function loadSections(L, lang, done) {
   const want = new Set(L.slots.map(s => ITEMS[s.it].section));
   return Promise.all(MODEL_SECTIONS.filter(s => want.has(s) && !sections.has(s)).map(async sec => {
@@ -126,10 +128,10 @@ export function loadSections(L, lang, done) {
     try {
       const nodes = parseGlb(await SOURCE.read(sec));
       const { tex, cells } = drawLabels(sec, lang());
-      for (const [name, prims] of nodes) geos.set(name, toGeometry(prims[0]));
+      for (const [name, prims] of nodes) geos.set(sec + '/' + name, toGeometry(prims[0]));
       Object.assign(rec, { state: 'ready', tex, cells, mat: sectionMaterial(sec, tex) });
     } catch (e) { rec.state = 'failed'; console.warn('[models] section ' + sec + ' not loaded, using simple shapes', e); return; }
-    done?.(sec);
+    if (done) { clearTimeout(soon); soon = setTimeout(done, 150); }
   }));
 }
 // another language or texture quality: draw the labels again
@@ -146,12 +148,25 @@ export function redrawLabels(lang) {
 export function modelLook(it, kind) {
   const r = MODELS[it.id] && sections.get(it.section);
   if (!r || r.state !== 'ready') return null;
-  const name = kind === 'full' ? it.id : it.id + '.' + kind, geo = geos.get(name), cell = r.cells.get(it.id);
+  const name = it.section + '/' + (MODELS[it.id].m || it.id) + (kind === 'full' ? '' : '.' + kind), geo = geos.get(name), cell = r.cells.get(it.id);
   return geo && cell ? { key: name, geo, mat: r.mat, cell } : null;
 }
 export function modelPart(it, part) {       // small extra parts, like one loose chip
-  const r = sections.get(it.section), geo = geos.get(it.id + '.' + part);
+  const r = sections.get(it.section), geo = geos.get(it.section + '/' + (MODELS[it.id]?.m || it.id) + '.' + part);
   return r?.state === 'ready' && geo ? { geo, mat: r.mat, cell: r.cells.get(it.id) } : null;
 }
+// the shape for the yellow outline of something you can look into (broken bottle, burst bag): without its darker
+// inner faces, which would fill the opening with yellow
+const shells = new Map();
+export function outerShell(key, geo) {
+  if (!shells.has(key)) {
+    const g = geo.clone(), s = geo.attributes.aSurf, ix = geo.index.array, keep = [];
+    for (let i = 0; i < ix.length; i += 3) if (s.getX(ix[i]) > 0.83) keep.push(ix[i], ix[i + 1], ix[i + 2]);
+    g.setIndex(keep); shells.set(key, g);
+  }
+  return shells.get(key);
+}
+// the colour of what spills or bursts out of an item
+export const packMess = it => PACKS[it.id]?.mess || packColors(it)[3];
 // two colours of an item's package (display boxes, crumbs without a model)
 export const packColors = it => PACKS[it.id]?.col || ['#c19a66', '#c19a66', '#e0b050', '#c08a30'];
