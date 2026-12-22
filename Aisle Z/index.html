@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aisle Z</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23141414'/%3E%3Ctext x='16' y='24' font-family='Arial' font-weight='bold' font-size='22' text-anchor='middle' fill='%23FFD21F'%3EZ%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": {
@@ -61,7 +62,7 @@
 <!-- lobby: a till receipt -->
 <section id="lobby" class="screen" hidden>
   <div class="receipt">
-    <div class="r-shop">VEČERKA · NONSTOP</div>
+    <div class="r-shop" data-t="game.sub"></div>
     <div class="r-small" data-t="lobby.code"></div>
     <div class="r-code"><span id="lobbyCode">—</span><button id="btnCopy" class="mini" data-t="lobby.copy"></button></div>
     <div class="r-cut"></div>

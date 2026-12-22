@@ -44,7 +44,7 @@ export class ViewModel {
       const cur = this.items[k];
       if (cur && want && cur.u === want.u) continue;
       if (cur) { this.pool.remove(cur.h); this.items[k] = null; }
-      if (want) this.items[k] = { u: want.u, i: want.i, h: this.pool.add(want.i), two: hands[0] && hands[1] && hands[0].u === hands[1].u };
+      if (want) this.items[k] = { u: want.u, i: want.i, h: this.pool.add(want.i, want.st), two: hands[0] && hands[1] && hands[0].u === hands[1].u };
     }
   }
   play(kind, hand = 0, mass = 0.3) {
@@ -72,7 +72,7 @@ export class ViewModel {
       const side = k === 0 ? 1 : -1;
       const g = k === 0 ? this.R : this.Lf;
       const it = this.items[k] ? ITEMS[this.items[k].i] : null;
-      let x = side * 0.26, y = -0.3, z = -0.42, rx = 0.15, ry = -side * 0.12, rz = 0;
+      let x = side * 0.26, y = -0.25, z = -0.42, rx = 0.15, ry = -side * 0.12, rz = 0;    // high enough to clear the HUD hand cards
       if (two) { x = side * 0.16; y = -0.32; z = -0.5; ry = -side * 0.35; }
       if (!it && !two) { y = -0.42; z = -0.36; rx = 0.4; }            // empty hand rests low
       if (ak && (ak.hand === k || two)) {

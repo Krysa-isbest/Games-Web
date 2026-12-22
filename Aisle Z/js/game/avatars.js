@@ -93,7 +93,7 @@ export class Avatars {
         const cur = a.items[h];
         if (!(cur && want && cur.u === want.u)) {
           if (cur) { this.pool.remove(cur.h); a.items[h] = null; }
-          if (want) a.items[h] = { u: want.u, i: want.i, h: this.pool.add(want.i) };
+          if (want) a.items[h] = { u: want.u, i: want.i, h: this.pool.add(want.i, want.st) };
         }
         const arm = h === 0 ? a.armR : a.armL;
         arm.rotation.x = a.items[h] || (two && h === 1) ? -1.1 : -sw * 0.6;

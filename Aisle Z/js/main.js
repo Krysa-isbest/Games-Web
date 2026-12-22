@@ -10,6 +10,7 @@ import { generate } from './gen/generate.js';
 import { ITEMS } from './data/items.js';
 import { MOODS } from './data/sections.js';
 import { dimsOf } from './data/shapes.js';
+import { reactOf, massOf } from './data/models.js';
 import { NET, on, send, broadcast, hostRoom, joinRoom, leaveNet } from './net/net.js';
 import { Session, throwSpeed } from './game/session.js';
 import { loadPhysics, Physics } from './game/physics.js';
@@ -19,15 +20,17 @@ import { Avatars } from './game/avatars.js';
 import { buildShop } from './world/build.js';
 import { buildProductAtlas } from './world/labels.js';
 import { StockView, ItemPool, productMaterials } from './world/stockview.js';
+import { loadFixtures, loadSections, redrawLabels } from './world/models.js';
+import { Effects } from './world/effects.js';
 import { makeRenderer, applyScale, Lights } from './world/env.js';
-import { Hud } from './ui/hud.js';
+import { Hud, instName } from './ui/hud.js';
 import { Menu, SettingsBoard } from './ui/menu.js';
 
 const $ = id => document.getElementById(id);
 const Y = new THREE.Vector3(0, 1, 0);
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _m = new THREE.Matrix4(), _f = new THREE.Vector3();
 
-let renderer, scene, camera, lights, atlas, pmats, stock, pool, vm, avatars, physics, player, hud, menu, board, canvas;
+let renderer, scene, camera, lights, atlas, pmats, stock, pool, fx, vm, avatars, physics, player, hud, menu, board, canvas;
 let session = null, L = null, shop = null, grid = null, shownFn = () => 0;
 let mode = 'menu';                 // 'menu' (menu, lobby) | 'game' (in the shop)
 let target = null, menuT = 0, suppressPause = false, joinTimer = 0;
@@ -49,11 +52,17 @@ function buildVisuals() {
   scene.add(shop.root);
   stock.build(L, shownFn, getLang());
 }
+// real models of the sections this shop sells: until a file is here its items are simple shapes
+function fetchModels() {
+  loadSections(L, getLang, () => { stock.build(L, shownFn, getLang()); pool.refresh(); vm.pool.refresh(); }).catch(e => console.error(e));
+}
 function loadLayout(layout, shown) {
   L = layout; shownFn = shown;
   clearFloor();
   avatars.clear();
+  fx.clear();
   buildVisuals();
+  fetchModels();
   physics.buildShop(shop, L);
   grid = slotGrid(L);
   lights.fit(L);
@@ -87,8 +96,14 @@ const hooks = {
   inv: pid => { if (pid === session.me) { vm.setHands(me().hands); refreshCarry(); } },
   objAdd: (o, vel) => {
     const it = ITEMS[o.i];
-    floor.set(o.o, { h: pool.add(o.i), settled: false });
-    if (session.isHost) physics.addItem(o, dimsOf(it), it.mass, vel);
+    floor.set(o.o, { h: pool.add(o.i, o.st), settled: false });
+    if (session.isHost) physics.addItem(o, dimsOf(it, o.st), massOf(it, o.st), vel, o.st ? 0 : reactOf(it)?.speed || 0);
+  },
+  react: (o, dir) => {
+    const v = floor.get(o.o), it = ITEMS[o.i];
+    if (v) { pool.remove(v.h); v.h = pool.add(o.i, 1); v.settled = false; }
+    if (session.isHost) physics.reshape(o.o, dimsOf(it, 1), massOf(it, 1));
+    fx.pop(o, dir);
   },
   objDel: o => {
     const v = floor.get(o.o);
@@ -201,7 +216,7 @@ function doPutBack() {
   if (!inst || !target || target.type !== 'slot') return;
   if (target.put) { session.request('PUT', { s: target.slot, u: inst.u }); return; }
   const s = L.slots[target.slot];
-  hud.toast(inst.i !== s.it ? 'deny.wrongSlot' : 'deny.slotFull');
+  hud.toast(inst.i === s.it && inst.st ? 'deny.opened' : inst.i !== s.it ? 'deny.wrongSlot' : 'deny.slotFull');
 }
 // drop (a gentle toss) or throw (design 6.3 speed by mass) an item you carry
 function doDrop(inst, throwIt) {
@@ -212,7 +227,7 @@ function doDrop(inst, throwIt) {
   const wall = physics.castWalls({ x: o.x, y: o.y, z: o.z }, { x: f.x, y: f.y, z: f.z }, 0.9);
   const d = Math.max(0.05, Math.min(0.5, wall - 0.2));
   const p = [o.x + f.x * d, o.y + f.y * d - 0.15, o.z + f.z * d];
-  const sp = throwIt ? throwSpeed(it.mass) : 1.2;
+  const sp = throwIt ? throwSpeed(massOf(it, inst.st)) : 1.2;
   const v = [f.x * sp + player.vel.x, f.y * sp + (throwIt ? 1.0 : 0.6), f.z * sp + player.vel.z];
   _q.setFromAxisAngle(Y, player.yaw);
   session.request('DROP', { u: inst.u, p, v, q: [_q.x, _q.y, _q.z, _q.w] });
@@ -255,7 +270,7 @@ function bindInput() {
   canvas.addEventListener('mousedown', e => {
     if (!player.locked || mode !== 'game') return;
     const m = me();
-    if (e.button === 0) { const it = m?.hands[0] ? ITEMS[m.hands[0].i] : null; vm.play(it ? 'swing' : 'grab', 0, it ? it.mass : 0.3); }
+    if (e.button === 0) { const it = m?.hands[0] ? ITEMS[m.hands[0].i] : null; vm.play(it ? 'swing' : 'grab', 0, it ? massOf(it, m.hands[0].st) : 0.3); }
     else if (e.button === 2) doDrop(m?.hands[0] || m?.hands[1], true);
   });
   window.addEventListener('keydown', e => {
@@ -297,6 +312,7 @@ function settingChanged(key, live) {
     atlas = buildProductAtlas(getLang());
     for (const m of Object.values(pmats)) { m.map = atlas.tex; m.needsUpdate = true; }
     old.dispose();
+    redrawLabels(getLang());
     if (L) buildVisuals();
     hud.setHelp(session?.isHost);
     if (session) { refreshCarry(); hud.setRound(session.round, L?.tier, moodName()); if (!$('lobby').hidden) menu.lobby(session, NET.code); }
@@ -305,6 +321,7 @@ function settingChanged(key, live) {
   if (key === 'textScale' || key === 'highContrast' || key === 'reduceMotion') applyAccess();
   if ((key === 'renderScale' || key === 'preset') && !live) { applyScale(renderer); resize(); }
   if ((key === 'shadows' || key === 'preset') && !live) lights.applyShadows();
+  if (key === 'preset' && !live) redrawLabels(getLang());
   if (key === 'keys') hud.setHelp(session?.isHost);
 }
 
@@ -319,6 +336,7 @@ function step(dt) {
     inputT += dt;
     if (inputT >= 1 / RATES.input) { inputT = 0; session.sendInput(); }
     const moved = physics.step(dt);
+    for (const h of physics.hits.splice(0)) session.itemHit(h.o, h.speed, h.dir);
     if (session.isHost) session.hostTick(dt, moved);
     else if ((toutT += dt) > 0.5) { toutT = 0; session.checkTimeouts(); }
   }
@@ -339,8 +357,8 @@ function updateTarget() {
   } else if (target?.type === 'obj') {
     const o = session.objects.get(target.o), v = floor.get(target.o);
     const it = ITEMS[o.i];
-    if (v) stock.showOutlineMatrix(it.shape, pool.matrixOf(v.h, _m));
-    hud.setPrompt({ name: itemName(it), price: null, meta: kg(it.mass), keys: [it.pickable ? { k: K.use, label: t('hud.pick') } : { label: t('hud.heavy'), bad: true }] });
+    if (v) stock.showOutlineMatrix(pool.lookOf(v.h), pool.matrixOf(v.h, _m));
+    hud.setPrompt({ name: instName(o), price: null, meta: kg(massOf(it, o.st)), keys: [it.pickable ? { k: K.use, label: t('hud.pick') } : { label: t('hud.heavy'), bad: true }] });
   } else { stock.hideOutline(); hud.setPrompt(null); }
 }
 // fridge and freezer doors open while you reach into them (local only, design 7.4)
@@ -383,6 +401,7 @@ function draw(dt) {
     updateTarget();
     updateDoors(dt);
     updateFloor();
+    fx.update(dt);
     avatars.update(dt, session);
     vm.update(dt, player.moving, camera);
   } else if (L) {
@@ -440,9 +459,11 @@ async function boot() {
   pmats = productMaterials(atlas.tex);
   stock = new StockView(scene, pmats);
   pool = new ItemPool(scene, pmats);
+  fx = new Effects(scene, camera);
   vm = new ViewModel(pmats); vm.setEnv(lights.env);
   avatars = new Avatars(scene, pool);
-  physics = new Physics(await loadPhysics());
+  const [rapier] = await Promise.all([loadPhysics(), loadFixtures()]);
+  physics = new Physics(rapier);
   player = new LocalPlayer(camera, physics);
   hud = new Hud({
     move: (u, to) => session?.request('MOVE', { u, to }),

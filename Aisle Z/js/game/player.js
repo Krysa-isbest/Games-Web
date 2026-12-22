@@ -135,7 +135,7 @@ export function findTarget(ctx) {
       const f = FRONT[s.yaw];
       if ((_o.x - s.x) * f[0] + (_o.z - s.z) * f[1] < -0.05) continue;      // only from the slot's front side
       const shown = session.shownCount(id);
-      const canPut = mainInst && mainInst.i === s.it && session.counts[id] < s.max;
+      const canPut = mainInst && mainInst.i === s.it && !mainInst.st && session.counts[id] < s.max;
       let box = shown > 0 ? stock.slotBox(id) : null;
       if (!box && canPut) box = stock.slotBox(id, true);
       if (!box) continue;

@@ -3,9 +3,11 @@
 //
 // transport: { role: 'host'|'guest'|'solo', id, send(to, msg), broadcast(msg), on(type, fn) }
 // hooks (all optional): layout(L), stock(slot, count), inv(pid), objAdd(o, vel), objDel(o), objPose(o),
-//   result(kind, ok, why, req), players(), state(), toast(key), spawn(pos, yaw), fix(pos), left(pid), hostLeft()
+//   react(o, dir), result(kind, ok, why, req), players(), state(), toast(key), spawn(pos, yaw), fix(pos), left(pid), hostLeft()
+// st on a floor item or a carried instance: 0 or missing = as new, 1 = after its reaction (popped, design 27.2)
 import { generate, layoutDigest } from '../gen/generate.js';
 import { ITEMS } from '../data/items.js';
+import { reactOf, massOf } from '../data/models.js';
 import { VERSION, DATA_VERSION, CARRY, LIMITS, RATES, START_WALLET } from '../config.js';
 import { newSeed } from '../core/rng.js';
 
@@ -22,7 +24,7 @@ export class Session {
     this.round = 0; this.seed = 0; this.tier = null; this.L = null; this.counts = null;
     this.wallet = START_WALLET;
     this.players = new Map();          // pid -> player
-    this.objects = new Map();          // oid -> floor item {o, i, x, y, z, q:[x,y,z,w], moving}
+    this.objects = new Map();          // oid -> floor item {o, i, st, x, y, z, q:[x,y,z,w], moving}
     this.me = transport.id || 'p0';
     this.name = '';
     this.uid = 1; this.oid = 1; this.reqN = 0; this.tick = 0;
@@ -47,6 +49,7 @@ export class Session {
     T.on('INV', m => this.onInv(m));
     T.on('OBJ', m => this.onObj(m));
     T.on('OBJ_DEL', m => this.onObjDel(m));
+    T.on('REACT', m => this.onReact(m));
     T.on('SNAP', m => this.onSnap(m));
     T.on('RES', m => this.onResult(m));
     T.on('FIX', m => this.call('fix', m.p));
@@ -63,7 +66,7 @@ export class Session {
   }
   weight(p) {
     let w = 0; const seen = new Set();
-    for (const x of [...p.hands, ...p.pack]) if (x && !seen.has(x.u)) { seen.add(x.u); w += ITEMS[x.i].mass; }
+    for (const x of [...p.hands, ...p.pack]) if (x && !seen.has(x.u)) { seen.add(x.u); w += massOf(ITEMS[x.i], x.st); }
     return w;
   }
   findInst(p, u) {
@@ -97,7 +100,7 @@ export class Session {
     else p.pack.push(inst);
   }
   invMsg(p) {
-    const e = x => x ? [x.u, x.i] : 0;
+    const e = x => x ? (x.st ? [x.u, x.i, x.st] : [x.u, x.i]) : 0;
     return { t: 'INV', p: p.pid, h: [e(p.hands[0]), e(p.hands[1])], k: p.pack.map(e) };
   }
 
@@ -163,7 +166,7 @@ export class Session {
       t: 'WELCOME', pid, st: this.state, rd: this.round, sd: this.seed, tier: this.tier, dg: this.digest, w: this.wallet,
       c: this.counts ? Array.from(this.counts) : null, size: this.sizePick,
       pl: [...this.players.values()].map(p => [p.pid, p.name, p.ready ? 1 : 0, p.pos.x, p.pos.y, p.pos.z, p.yaw]),
-      ob: [...this.objects.values()].map(o => [o.o, o.i, o.x, o.y, o.z, ...o.q]),
+      ob: [...this.objects.values()].map(o => [o.o, o.i, o.x, o.y, o.z, ...o.q, o.st || 0]),
     };
   }
   playerLeft(pid) {           // host: a client's link closed
@@ -174,7 +177,7 @@ export class Session {
       const seen = new Set();
       for (const x of [...p.hands, ...p.pack]) if (x && !seen.has(x.u)) {
         seen.add(x.u);
-        this.addObject(x.i, p.pos.x + (Math.random() - 0.5) * 0.4, (p.pos.y || 0) + 1.0, p.pos.z + (Math.random() - 0.5) * 0.4, [0, 0, 0]);
+        this.addObject(x.i, p.pos.x + (Math.random() - 0.5) * 0.4, (p.pos.y || 0) + 1.0, p.pos.z + (Math.random() - 0.5) * 0.4, [0, 0, 0], [0, 0, 0, 1], x.st);
       }
     }
     this.players.delete(pid);
@@ -195,7 +198,7 @@ export class Session {
       if (m.dg && m.dg !== this.digest) { this.call('toast', 'net.layoutMismatch'); console.warn('[session] layout digest differs', m.dg, this.digest); }
       this.counts = Uint8Array.from(m.c);
       for (let s = 0; s < this.counts.length; s++) this.call('stock', s, this.counts[s]);
-      for (const [o, i, x, y, z, qx, qy, qz, qw] of m.ob) { const ob = { o, i, x, y, z, q: [qx, qy, qz, qw], moving: false }; this.objects.set(o, ob); this.call('objAdd', ob, null); }
+      for (const [o, i, x, y, z, qx, qy, qz, qw, st] of m.ob) { const ob = { o, i, st: st || 0, x, y, z, q: [qx, qy, qz, qw], moving: false }; this.objects.set(o, ob); this.call('objAdd', ob, null); }
       const me = this.players.get(this.me);
       if (me) this.call('spawn', me.pos, me.yaw);
     }
@@ -247,7 +250,7 @@ export class Session {
   onInv(m) {
     let p = this.players.get(m.p);
     if (!p) { p = this.newPlayer(m.p, m.p); this.players.set(m.p, p); }
-    const d = e => e ? { u: e[0], i: e[1] } : null;
+    const d = e => e ? { u: e[0], i: e[1], st: e[2] || 0 } : null;
     p.hands = [d(m.h[0]), d(m.h[1])];
     if (p.hands[0] && p.hands[1] && p.hands[0].u === p.hands[1].u) p.hands[1] = p.hands[0];
     p.pack = m.k.map(d);
@@ -255,16 +258,16 @@ export class Session {
   }
 
   // ---------- floor items ----------
-  addObject(i, x, y, z, vel, q = [0, 0, 0, 1]) {
-    const ob = { o: this.oid++, i, x, y, z, q, moving: true };
+  addObject(i, x, y, z, vel, q = [0, 0, 0, 1], st = 0) {
+    const ob = { o: this.oid++, i, st: st || 0, x, y, z, q, moving: true };
     this.objects.set(ob.o, ob);
-    this.net.broadcast({ t: 'OBJ', o: ob.o, i, p: [x, y, z], q, v: vel });
+    this.net.broadcast({ t: 'OBJ', o: ob.o, i, st: ob.st, p: [x, y, z], q, v: vel });
     this.call('objAdd', ob, vel);
     return ob;
   }
   onObj(m) {
     if (this.isHost) return;
-    const ob = { o: m.o, i: m.i, x: m.p[0], y: m.p[1], z: m.p[2], q: m.q, moving: true };
+    const ob = { o: m.o, i: m.i, st: m.st || 0, x: m.p[0], y: m.p[1], z: m.p[2], q: m.q, moving: true };
     this.objects.set(m.o, ob);
     this.call('objAdd', ob, m.v);
   }
@@ -272,6 +275,22 @@ export class Session {
     if (this.isHost) return;
     const ob = this.objects.get(m.o);
     if (ob) { this.objects.delete(m.o); this.call('objDel', ob); }
+  }
+
+  // host: an item hit something this hard (m/s). dir = where the hit pushed it (away from the wall), for the effect
+  itemHit(oid, speed, dir = [0, 1, 0]) {
+    const ob = this.objects.get(oid), r = ob && reactOf(ITEMS[ob.i]);
+    if (!this.isHost || !r || ob.st || speed < r.speed) return false;
+    ob.st = 1;
+    this.net.broadcast({ t: 'REACT', o: oid, n: dir.map(r3) });
+    this.call('react', ob, dir);
+    return true;
+  }
+  onReact(m) {
+    const ob = this.objects.get(m.o);
+    if (this.isHost || !ob || ob.st) return;
+    ob.st = 1;
+    this.call('react', ob, m.n);
   }
 
   // ---------- requests (design 7.7: client asks, host decides, exactly one answer per reqId) ----------
@@ -318,6 +337,7 @@ export class Session {
       const f = this.findInst(p, m.u);
       if (!s || !f) return { ok: false, why: 'deny.bad' };
       if (f.inst.i !== s.it) return { ok: false, why: 'deny.wrongSlot' };
+      if (f.inst.st) return { ok: false, why: 'deny.opened' };
       if (this.counts[m.s] >= s.max) return { ok: false, why: 'deny.slotFull' };
       if (!near(s.x, s.z, LIMITS.putDist)) return { ok: false, why: 'deny.far' };
       this.removeInst(p, m.u);
@@ -335,10 +355,10 @@ export class Session {
       if (![x, y, z].every(Number.isFinite) || Math.hypot(x - p.pos.x, z - p.pos.z) > 2.5) { x = p.pos.x; y = (p.pos.y || 0) + 1.2; z = p.pos.z; }
       let v = Array.isArray(m.v) ? m.v.map(Number) : [0, 0, 0];
       if (!v.every(Number.isFinite)) v = [0, 0, 0];
-      const sp = Math.hypot(v[0], v[1], v[2]), cap = throwSpeed(it.mass) * 1.15 + 1;
+      const sp = Math.hypot(v[0], v[1], v[2]), cap = throwSpeed(massOf(it, f.inst.st)) * 1.15 + 1;
       if (sp > cap) v = v.map(c => c * cap / sp);
       this.removeInst(p, m.u);
-      this.addObject(it.idx, x, y, z, v, Array.isArray(m.q) ? m.q : [0, 0, 0, 1]);
+      this.addObject(it.idx, x, y, z, v, Array.isArray(m.q) ? m.q : [0, 0, 0, 1], f.inst.st);
       this.sendInv(p);
       return { ok: true };
     }
@@ -348,13 +368,13 @@ export class Session {
       const it = ITEMS[ob.i];
       if (!it.pickable) return { ok: false, why: 'deny.heavy' };
       if (!near(ob.x, ob.z, LIMITS.grabDist)) return { ok: false, why: 'deny.far' };
-      if (this.weight(p) + it.mass > CARRY.maxKg) return { ok: false, why: 'deny.weight' };
+      if (this.weight(p) + massOf(it, ob.st) > CARRY.maxKg) return { ok: false, why: 'deny.weight' };
       const where = this.placeFor(p, it);
       if (!where) return { ok: false, why: 'deny.full' };
       this.objects.delete(m.o);
       this.net.broadcast({ t: 'OBJ_DEL', o: m.o });
       this.call('objDel', ob);
-      const inst = { u: this.uid++, i: it.idx };
+      const inst = { u: this.uid++, i: it.idx, st: ob.st };
       this.put(p, inst, where);
       this.sendInv(p);
       return { ok: true, u: inst.u };

@@ -2,6 +2,7 @@
 // the 3D builder for the piece positions, so both always agree. Index 0 is placed first; the highest index still
 // present is the one removed first.
 import { SHAPES, dimsOf } from '../data/shapes.js';
+import { MODELS } from '../data/models.js';
 import { SLOT_MAX } from '../data/fixtures.js';
 import { hash32 } from '../core/rng.js';
 
@@ -10,6 +11,29 @@ import { hash32 } from '../core/rng.js';
 export function extents(dims, ori) {
   const [w, h, d] = dims;
   return ori === 0 ? [w, h, d] : ori === 1 ? [d, h, w] : ori === 2 ? [w, d, h] : [h, w, d];
+}
+
+// small things stand in an open cardboard display box at the front of the shelf (design 27.5). The result also has
+// tray: { x, z, w, d (outer size), front, side, back (wall heights) } for the 3D side
+export const TRAY_T = 0.003;
+function inTray(it, slot, dims, max, salt) {
+  const tr = MODELS[it.id].tray, e = extents(dims, tr.ori), T = TRAY_T;
+  const gx = 0.004, gz = e[2] < 0.02 ? 0.012 : 0.004;                    // thin bars stand a little apart
+  const nx = Math.min(tr.cols, Math.floor((slot.w - 0.02 - 2 * T - gx) / (e[0] + gx)));
+  const nz = Math.min(tr.rows, Math.floor((slot.d - 0.02 - 2 * T - gz) / (e[2] + gz)));
+  const ny = Math.min(tr.layers, Math.floor((slot.h - 0.02 - T) / e[1]));
+  const cap = Math.min(max, nx * nz * ny);
+  if (nx < 1 || nz < 1 || ny < 1) return null;
+  const uz = Math.min(nz, Math.ceil(cap / (nx * ny))), uy = Math.ceil(cap / (nx * uz));
+  const w = nx * (e[0] + gx) + gx + 2 * T, d = uz * (e[2] + gz) + gz + 2 * T, zf = slot.d / 2 - 0.01;
+  const pts = [];
+  let h = hash32(it.id, 77 + salt);
+  const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+  for (let y = 0; y < uy; y++) for (let zr = 0; zr < uz; zr++) for (let xi = 0; xi < nx && pts.length < cap; xi++) {
+    pts.push({ x: -w / 2 + T + gx + e[0] / 2 + xi * (e[0] + gx), y: T + e[1] * (y + 0.5) + 0.0005, z: zf - T - gz - e[2] / 2 - zr * (e[2] + gz), yaw: (rnd() - 0.5) * 0.03 });
+  }
+  const H = uy * e[1];
+  return { ori: tr.ori, cap: pts.length, pts, ext: e, tray: { x: 0, z: zf - d / 2, w, d, front: H * 0.3, side: H * 0.5, back: Math.min(slot.h - 0.02, H * 1.15) } };
 }
 
 const LOOSE = { bin: 1, chest: 1, crate: 1 };
@@ -29,6 +53,7 @@ export function pileFor(it, slot, salt = 0) {
 function compute(it, slot, salt) {
   const sh = SHAPES[it.shape], k = slot.kind, dims = dimsOf(it);
   const max = SLOT_MAX[k] || 12;
+  if (k === 'shelf' && MODELS[it.id]?.tray) { const r = inTray(it, slot, dims, max, salt); if (r) return r; }
   let oris = [0, 1, 2, 3];
   if (k === 'hook' || k === 'grill') oris = [0];
   else if (k === 'rack') oris = [3];

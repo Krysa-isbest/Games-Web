@@ -9,6 +9,7 @@ import { rot, DX, DZ } from '../gen/generate.js';
 import { CEILING } from '../config.js';
 import { cellBasic } from './stockview.js';
 import { buildSignAtlas } from './labels.js';
+import { fixtureParts } from './models.js';
 
 // ---------- canvas textures ----------
 function canvasTex(size, draw, repeat = 1) {
@@ -150,6 +151,13 @@ class Parts {
     if (f) { g.rotateY(f.dir * Math.PI / 2); g.translate(f.cx, 0, f.cz); }
     this.add(mat, g);
   }
+  // a furniture model (models/fixtures.glb) at a fixture, turned by extra quarter turns; false = not loaded
+  model(M, f, name, turn = 0) {
+    const parts = fixtureParts(name);
+    if (!parts) return false;
+    for (const p of parts) this.geo(M[p.mat], { cx: f.cx, cz: f.cz, dir: f.dir + turn }, p.geo.clone());
+    return true;
+  }
   geo(mat, f, g) { if (f) { g.rotateY(f.dir * Math.PI / 2); g.translate(f.cx, 0, f.cz); } this.add(mat, g); }
   meshes(shadowMats) {
     const out = [];
@@ -283,6 +291,7 @@ export function buildShop(L, lang) {
     if (len < 3 || !(w.az === 0 && !hx)) continue;            // only the street side (z = 0)
     const side = w.right === 'f' ? 1 : -1;
     for (let a = w.ax + 0.5; a + 1.5 <= w.bx - 0.3; a += 2) {
+      if (L.fixtures.some(f => FIX[f.kind].mount === 'wall' && f.dir === 0 && f.cell[1] === 0 && f.cx + 0.5 > a - 0.05 && f.cx - 0.5 < a + 1.55)) continue;   // furniture stands there
       const g = new THREE.PlaneGeometry(1.5, 1.4);
       if (side < 0) g.rotateY(Math.PI);                 // turn first, then move (turning after moving swings it around the origin)
       g.translate(a + 0.75, 1.55, w.az + side * (WALL_T / 2 + 0.005));
@@ -312,7 +321,7 @@ export function buildShop(L, lang) {
       // hang across the run, readable from both cross aisles
       signList.push({ sec: g.section, x, y: 2.55, z, yaw: (f0.dir + 1) * Math.PI / 2, both: true });
     } else {
-      const [ox, oz] = rot(f0.dir, 0, -0.5 + 0.09);
+      const [ox, oz] = rot(f0.dir, 0, -0.5 + 0.015);
       signList.push({ sec: g.section, x: x + ox, y: 2.35, z: z + oz, yaw: f0.dir * Math.PI / 2, both: false });
     }
   }
@@ -373,13 +382,23 @@ function shelfUnit(P, M, f, { z0, z1, levels, top = 1.95, back = 'panel', boards
 const L4 = [0.1, 0.55, 1.0, 1.45];
 function buildFixture(P, M, f, L, fridgeDoors) {
   const k = f.kind;
+  if (k === 'shelf' && P.model(M, f, 'shelf')) return;
+  if (k === 'gondola' && P.model(M, f, f.v.end ? 'gondola_end' : 'gondola', f.v.end < 0 ? 2 : 0)) return;
+  if (k === 'till' && P.model(M, f, 'till')) return;
   if (k === 'shelf') shelfUnit(P, M, f, { z0: -0.5, z1: 0.0, levels: L4 });
   else if (k === 'bay') shelfUnit(P, M, f, { z0: -0.5, z1: 0.08, levels: L4, top: 2.0, back: null, boards: 'wood', posts: 'rackBlue', rail: false });
+  else if (k === 'bread') shelfUnit(P, M, f, { z0: -0.5, z1: 0, levels: [0.4, 0.82, 1.24], top: 1.6, back: 'wood', boards: 'wood', posts: 'woodDark', base: 0.3 });
   else if (k === 'cage') {
     shelfUnit(P, M, f, { z0: -0.5, z1: -0.05, levels: L4, back: 'panel', posts: 'black', boards: 'metalDark' });
     for (let i = 0; i <= 10; i++) P.box(M.black, f, [-0.48 + i * 0.096, -0.475 + i * 0.096, 0.1, 1.9, -0.05, -0.04]);
   } else if (k === 'fridge' || k === 'upright') {
     const frz = k === 'upright';
+    if (P.model(M, f, k)) {
+      const door = new THREE.Group();
+      for (const p of fixtureParts('fridge_door') || []) door.add(new THREE.Mesh(p.geo, p.mat === 'glass' && frz ? M.frost : M[p.mat]));
+      hangDoor(door, f, fridgeDoors);
+      return;
+    }
     P.box(M.fridgeBody, f, [-0.5, -0.46, 0, 2.05, -0.5, 0.2]);
     P.box(M.fridgeBody, f, [0.46, 0.5, 0, 2.05, -0.5, 0.2]);
     P.box(M.fridgeBody, f, [-0.46, 0.46, 1.9, 2.05, -0.5, 0.2]);
@@ -396,11 +415,7 @@ function buildFixture(P, M, f, L, fridgeDoors) {
       new THREE.BoxGeometry(0.03, 0.4, 0.05).translate(0.86, 0.95, 0.03)]), M.doorFrame);
     const pane = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.64, 0.008).translate(0.46, 0.85, 0), frz ? M.frost : M.glass);
     door.add(frame, pane);
-    const [hx, hz] = rot(f.dir, -0.46, 0.21);
-    door.position.set(f.cx + hx, 0.2, f.cz + hz);
-    door.rotation.y = f.dir * Math.PI / 2;
-    door.userData = { base: f.dir * Math.PI / 2, open: 0, fixture: f.i };
-    fridgeDoors.push(door);
+    hangDoor(door, f, fridgeDoors);
   } else if (k === 'peg' || k === 'phonewall') {
     P.box(k === 'peg' ? M.pegboard : M.panel, f, [-0.5, 0.5, 0.3, 2.05, -0.5, -0.47], 0.5);
     P.box(M.metalDark, f, [-0.5, 0.5, 0, 0.3, -0.5, -0.3]);
@@ -483,8 +498,10 @@ function buildFixture(P, M, f, L, fridgeDoors) {
   } else if (k === 'counter' || k === 'till' || k === 'impulse' || k === 'coffee' || k === 'grill') {
     const wall = k === 'coffee' || k === 'grill';
     const z0 = wall ? -0.5 : -0.32, z1 = wall ? 0.1 : 0.32;
-    P.box(M.counter, f, [-0.5, 0.5, 0, 0.9, z0, z1]);
-    P.box(M.counterTop, f, [-0.5, 0.5, 0.9, 0.95, z0 - 0.02, z1 + 0.03]);
+    if (!P.model(M, f, wall ? 'counter_wall' : 'counter')) {
+      P.box(M.counter, f, [-0.5, 0.5, 0, 0.9, z0, z1]);
+      P.box(M.counterTop, f, [-0.5, 0.5, 0.9, 0.95, z0 - 0.02, z1 + 0.03]);
+    }
     if (k === 'till') {
       P.box(M.black, f, [-0.2, 0.2, 0.95, 1.05, -0.25, 0.1]);
       P.box(M.black, f, [-0.12, 0.12, 1.05, 1.32, -0.1, -0.06]);
@@ -538,6 +555,13 @@ function buildFixture(P, M, f, L, fridgeDoors) {
     P.box(M.steel, f, [-0.02, 0.02, 0.88, 1.0, -0.45, -0.4]);
     P.box(M.screen, f, [-0.25, 0.25, 1.2, 1.8, -0.5, -0.49]);
   }
+}
+function hangDoor(door, f, list) {      // hinged on the left edge of the cabinet
+  const [hx, hz] = rot(f.dir, -0.46, 0.21);
+  door.position.set(f.cx + hx, 0.2, f.cz + hz);
+  door.rotation.y = f.dir * Math.PI / 2;
+  door.userData = { base: f.dir * Math.PI / 2, open: 0, fixture: f.i };
+  list.push(door);
 }
 // thin walls around a slot box (wooden crates, cardboard boxes), in world space
 function crateAround(P, mat, s, h) {

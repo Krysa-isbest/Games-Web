@@ -3,6 +3,7 @@
 // An item's real size = d scaled so the longest side equals the item's length (items.js).
 // Flags: stack = may be stacked in layers; hang = can hang on a hook; bulk = crate pallets only;
 //        shelf = may stand on a shelf; bin = may go in a basket bin; glass = breakable glass (design 5.3)
+import { MODELS } from './models.js';
 export const SHAPES = {
   can:      { d: [0.075, 0.11, 0.075], geo: 'cyl', stack: 1, shelf: 1 },
   dcan:     { d: [0.066, 0.122, 0.066], geo: 'cyl', stack: 1, shelf: 1 },
@@ -52,8 +53,11 @@ export const SHAPES = {
 };
 
 export const shapeOf = it => SHAPES[it.shape];
-// the item's real size [w, h, d] in metres
-export function dimsOf(it) {
+// the item's real size [w, h, d] in metres; st = 1 after its reaction (a popped bag). Items with a real model bring
+// their own size (models.js), the others get their shape's proportions
+export function dimsOf(it, st = 0) {
+  const m = MODELS[it.id];
+  if (m) return (st && m.react?.d) || m.d;
   const p = SHAPES[it.shape].d, s = it.len / Math.max(p[0], p[1], p[2]);
   return [p[0] * s, p[1] * s, p[2] * s];
 }

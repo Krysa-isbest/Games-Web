@@ -26,7 +26,7 @@ export function money(v, lang = LANG, bare = false) {
   const n = Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, lang === 'cs' ? '\u00a0' : ',');
   return bare ? n : n + '\u00a0Kč';
 }
-export function kg(v, lang = LANG) { const s = v.toFixed(1); return (lang === 'cs' ? s.replace('.', ',') : s) + ' kg'; }
+export function kg(v, lang = LANG) { if (v > 0 && v < 0.1) return Math.round(v * 1000) + ' g'; const s = v.toFixed(1); return (lang === 'cs' ? s.replace('.', ',') : s) + ' kg'; }
 
 // fill every [data-t] element of the page
 export function applyDom(root = document) {

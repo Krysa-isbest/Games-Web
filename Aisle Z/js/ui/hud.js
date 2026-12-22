@@ -3,6 +3,7 @@
 import { t, itemName, money, kg } from '../core/i18n.js';
 import { SET } from '../core/settings.js';
 import { ITEMS } from '../data/items.js';
+import { massOf } from '../data/models.js';
 import { SECTIONS } from '../data/sections.js';
 import { CARRY } from '../config.js';
 
@@ -18,6 +19,8 @@ export function keyName(code) {
   return code;
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// name of one carried or lying piece, with what happened to it: "Potato chips (empty bag)"
+export const instName = x => itemName(ITEMS[x.i]) + (x.st ? ' (' + t('item.pop') + ')' : '');
 const secColor = it => SECTIONS[it.section]?.color || '#999';
 
 export class Hud {
@@ -86,7 +89,7 @@ export class Hud {
     const fill = (el, inst, extra) => {
       const it = inst ? ITEMS[inst.i] : null;
       const sp = el.querySelector('.h-item');
-      sp.textContent = it ? itemName(it) + (extra || '') : t('hud.empty');
+      sp.textContent = it ? instName(inst) + (extra || '') : t('hud.empty');
       sp.classList.toggle('empty', !it);
       el.style.borderTopColor = it ? secColor(it) : '';
     };
@@ -116,7 +119,7 @@ export class Hud {
       if (!inst) { b.classList.add('empty'); b.innerHTML = `<span class="c-lab">${esc(lab || '')}</span><span class="c-name">—</span>`; return b; }
       const it = ITEMS[inst.i];
       b.style.setProperty('--c', secColor(it));
-      b.innerHTML = `<span class="c-lab">${esc(lab || '')}</span><span class="c-name">${esc(itemName(it))}</span><span class="c-meta">${esc(kg(it.mass))}${it.twoHanded ? ' · 2×' : ''}</span>`;
+      b.innerHTML = `<span class="c-lab">${esc(lab || '')}</span><span class="c-name">${esc(instName(inst))}</span><span class="c-meta">${esc(kg(massOf(it, inst.st)))}${it.twoHanded ? ' · 2×' : ''}</span>`;
       if (this.sel === inst.u) b.classList.add('sel');
       b.onclick = () => { this.sel = this.sel === inst.u ? null : inst.u; this.renderInv(me, weight); };
       return b;
@@ -127,6 +130,6 @@ export class Hud {
     for (let i = 0; i < CARRY.packSlots; i++) pack.append(card(me.pack[i] || null, String(i + 1)));
     $('invWeight').textContent = `${kg(weight)} / ${kg(CARRY.maxKg)}`;
     for (const id of ['invMain', 'invOff', 'invPackBtn', 'invDrop']) $(id).disabled = !this.sel;
-    $('invPick').textContent = this.sel ? itemName(ITEMS[all.find(x => x.u === this.sel).i]) : t('inv.pick');
+    $('invPick').textContent = this.sel ? instName(all.find(x => x.u === this.sel)) : t('inv.pick');
   }
 }

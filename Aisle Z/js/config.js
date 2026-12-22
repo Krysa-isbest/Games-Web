@@ -2,10 +2,11 @@
 // so a client with other data cannot join and build a different shop from the same seed.
 import { ITEMS } from './data/items.js';
 import { GEN_VERSION } from './gen/generate.js';
+import { MODELS } from './data/models.js';
 import { hash32 } from './core/rng.js';
 
-export const VERSION = '0.1.2';
-export const DATA_VERSION = GEN_VERSION + '-' + hash32(ITEMS.map(i => i.id + i.price + i.shape + i.len).join('|')).toString(36);
+export const VERSION = '0.2.0';
+export const DATA_VERSION = GEN_VERSION + '-' + hash32(ITEMS.map(i => i.id + i.price + i.shape + i.len).join('|') + JSON.stringify(MODELS)).toString(36);
 
 export const PLAYER = {
   radius: 0.35, height: 1.8, crouchHeight: 1.2, eye: 1.65, crouchEye: 1.1,

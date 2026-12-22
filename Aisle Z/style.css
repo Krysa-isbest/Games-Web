@@ -82,7 +82,7 @@ input { font: inherit; }
   box-shadow: 0 1.2rem 3rem rgba(0,0,0,0.6); transform: rotate(-0.6deg);
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 0.9rem 100%, conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 50% / 0.9rem 100%;
   -webkit-mask-composite: source-in; mask-composite: intersect; }
-.r-shop { text-align: center; font-family: var(--head); font-weight: 600; font-size: 1.5rem; letter-spacing: 0.1em; }
+.r-shop { text-align: center; font-family: var(--head); font-weight: 600; font-size: 1.5rem; letter-spacing: 0.1em; text-transform: uppercase; }
 .r-small { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: #666; text-align: center; margin-top: 0.4rem; }
 .r-code { display: flex; align-items: center; justify-content: center; gap: 0.8rem; margin: 0.3rem 0 0.2rem; }
 #lobbyCode { font-weight: 700; font-size: 2rem; letter-spacing: 0.08em; user-select: text; }

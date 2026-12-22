@@ -15,7 +15,7 @@ export function loadPhysics() {
 export const G = { WALL: 1, FIX: 2, PLAYER: 4, ITEM: 8, QUERY: 16 };
 export const groups = (member, filter) => (((member & 0xffff) << 16) | (filter & 0xffff)) >>> 0;
 const BOX_TRIS = [0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6];
-const GRAVITY = 9.81;
+const GRAVITY = 9.81, BOUNCE = 0.15;
 
 export class Physics {
   constructor(R) {
@@ -23,7 +23,8 @@ export class Physics {
     this.world = new R.World({ x: 0, y: -GRAVITY, z: 0 });
     this.world.timestep = 1 / 60;
     this.ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
-    this.items = new Map();          // oid -> {body, rest}
+    this.items = new Map();          // oid -> {body, col, rest, o, watch, v}
+    this.hits = [];                  // hard hits of watched items since the last take: {o, speed, dir}
     this.acc = 0;
     this.static = [];
   }
@@ -62,7 +63,7 @@ export class Physics {
     for (const c of this.static) this.world.removeCollider(c, false);
     this.static = [];
     for (const it of this.items.values()) this.world.removeRigidBody(it.body);
-    this.items.clear();
+    this.items.clear(); this.hits.length = 0;
   }
   // first wall/door along a ray (the interaction ray is blocked by walls only, not by shelves)
   castWalls(o, d, max) {
@@ -116,25 +117,50 @@ export class Physics {
   }
 
   // ---------- dropped and thrown items (host) ----------
-  addItem(o, ext, mass, vel) {
+  // watch = the hit speed (m/s) worth reporting in hits, 0 = none
+  addItem(o, ext, mass, vel, watch = 0) {
     const R = this.R;
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic()
       .setTranslation(o.x, o.y, o.z).setRotation({ x: o.q[0], y: o.q[1], z: o.q[2], w: o.q[3] })
       .setLinvel(vel?.[0] || 0, vel?.[1] || 0, vel?.[2] || 0)
       .setAngvel({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 6 })
       .setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.3));
-    const col = R.ColliderDesc.cuboid(Math.max(0.01, ext[0] / 2), Math.max(0.01, ext[1] / 2), Math.max(0.01, ext[2] / 2))
-      .setMass(Math.max(0.02, mass)).setFriction(0.7).setRestitution(0.15)
+    const col = this.world.createCollider(this.itemBox(ext, mass), body);
+    this.items.set(o.o, { body, col, rest: 0, o, watch, v: null });
+  }
+  itemBox(ext, mass) {
+    return this.R.ColliderDesc.cuboid(Math.max(0.01, ext[0] / 2), Math.max(0.01, ext[1] / 2), Math.max(0.01, ext[2] / 2))
+      .setMass(Math.max(0.02, mass)).setFriction(0.7).setRestitution(BOUNCE)
       .setCollisionGroups(groups(G.ITEM, G.WALL | G.FIX | G.ITEM));
-    this.world.createCollider(col, body);
-    this.items.set(o.o, { body, rest: 0, o });
+  }
+  // an item that changed its form (a popped bag): new size and mass, and it loses most of its speed
+  reshape(oid, ext, mass) {
+    const it = this.items.get(oid);
+    if (!it) return;                       // at rest already: only the picture changes
+    this.world.removeCollider(it.col, true);
+    it.col = this.world.createCollider(this.itemBox(ext, mass), it.body);
+    const v = it.body.linvel(), w = it.body.angvel();
+    it.body.setLinvel({ x: v.x * 0.35, y: v.y * 0.35, z: v.z * 0.35 }, true);
+    it.body.setAngvel({ x: w.x * 0.4, y: w.y * 0.4, z: w.z * 0.4 }, true);
+    it.watch = 0; it.rest = 0;
+  }
+  // a hit = the speed an item loses within one step (gravity taken out)
+  watchHits(before) {
+    for (const it of this.items.values()) {
+      if (!it.watch) continue;
+      const v = it.body.linvel();
+      if (before) { it.v = { x: v.x, y: v.y, z: v.z }; continue; }
+      const dx = v.x - it.v.x, dy = v.y - it.v.y + GRAVITY / 60, dz = v.z - it.v.z, d = Math.hypot(dx, dy, dz);
+      const speed = d / (1 + BOUNCE);
+      if (speed >= it.watch) { it.watch = 0; this.hits.push({ o: it.o.o, speed, dir: [dx / d, dy / d, dz / d] }); }
+    }
   }
   removeItem(oid) { const it = this.items.get(oid); if (it) { this.world.removeRigidBody(it.body); this.items.delete(oid); } }
   // fixed 60 Hz steps; returns the objects that moved this frame (for the snapshot), marks rested ones
   step(dt) {
     this.acc = Math.min(this.acc + dt, 0.1);
     let steps = 0;
-    while (this.acc >= 1 / 60) { this.world.step(); this.acc -= 1 / 60; steps++; }
+    while (this.acc >= 1 / 60) { this.watchHits(true); this.world.step(); this.watchHits(false); this.acc -= 1 / 60; steps++; }
     const moved = [];
     if (!steps) return moved;
     for (const [oid, it] of this.items) {

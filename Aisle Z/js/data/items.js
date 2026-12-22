@@ -196,7 +196,7 @@ glass_set|Sklenice, 6 ks|Drinking glass set|249|1.5|0.25|glass|appl|2|g`,
   snacks: `
 chips|Brambůrky|Potato chips|39|0.15|0.3|plastic|bag|4|f
 pretzel_sticks|Tyčinky|Pretzel sticks|25|0.1|0.2|organic|box|2|f
-chocolate|Čokoláda|Chocolate bar|35|0.1|0.2|organic|slim|2|f
+chocolate|Čokoláda|Chocolate bar|35|0.1|0.165|organic|slim|2|f
 chewing_gum|Žvýkačky|Chewing gum|19|0.03|0.08|organic|sbox|2|f
 gummy_bears|Gumoví medvídci|Gummy bears|35|0.2|0.2|organic|bag|2|f
 lollipop|Lízátko|Lollipop|9|0.02|0.12|organic|tube|2|f

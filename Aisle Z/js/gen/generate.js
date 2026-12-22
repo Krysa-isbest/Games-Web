@@ -12,7 +12,7 @@ import { FIX } from '../data/fixtures.js';
 import { SHAPES } from '../data/shapes.js';
 import { pileFor } from './pile.js';
 
-export const GEN_VERSION = 1;
+export const GEN_VERSION = 2;
 export const DX = [0, 1, 0, -1], DZ = [1, 0, -1, 0];            // quarter turns: 0 +z, 1 +x, 2 -z, 3 -x
 // local (lx, lz) -> world offset for a fixture facing `dir` (same as three.js rotation.y = dir * PI / 2)
 export function rot(dir, lx, lz) {
@@ -541,6 +541,10 @@ export function generate(seed, opts = {}) {
       f.kind = 'weaponrack'; f.weaponRack = true;
     }
   }
+
+  // walls are 15 cm thick, half of that inside the cell: what stands or hangs on a wall moves out by that half,
+  // else its back (pegboard, fridge inside) is buried in the wall
+  for (const f of fixtures) if (FIX[f.kind].mount === 'wall') { const [ox, oz] = rot(f.dir, 0, 0.075); f.cx += ox; f.cz += oz; }
 
   // ---- slots ----
   const slots = [];
