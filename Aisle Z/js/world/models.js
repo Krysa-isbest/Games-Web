@@ -1,5 +1,5 @@
 // Real models (design 27.1). One file per shop section, models/<section>.glb, loaded only when a shop has one of its
-// items, plus models/fixtures.glb for the furniture. If a file is missing the game keeps the simple shapes.
+// items, plus models/fixtures.glb and fixtures2.glb for the furniture. If a file is missing the game keeps the simple shapes.
 // The files are plain glTF 2.0 made by .blender/lib.py, so a small reader is enough (no GLTFLoader):
 //   items     uv = place in the item's label cell (packart.js), colour = (ambient light, roughness, metal)
 //   fixtures  each part names its material: a key of mats() in build.js; uv in metres
@@ -67,16 +67,18 @@ export const SOURCE = {
 
 // ---------- furniture ----------
 const fixtures = new Map();             // node -> [{ mat, geo }] (not indexed, ready to be merged with boxes)
+// two files; if one is missing or broken, only its own furniture keeps the simple shapes
 export async function loadFixtures() {
-  try {
-    for (const [name, prims] of parseGlb(await SOURCE.read('fixtures'))) {
-      fixtures.set(name, prims.map(p => { const g = toGeometry(p), geo = g.toNonIndexed(); g.dispose(); return { mat: p.mat, geo }; }));
-    }
-  } catch (e) { fixtures.clear(); console.warn('[models] furniture models not loaded, using simple shapes', e); }
+  await Promise.all(['fixtures', 'fixtures2'].map(async file => {
+    try {
+      const got = [...parseGlb(await SOURCE.read(file))].map(([name, prims]) =>
+        [name, prims.map(p => { const g = toGeometry(p), geo = g.toNonIndexed(); g.dispose(); return { mat: p.mat, geo }; })]);
+      for (const [name, parts] of got) fixtures.set(name, parts);
+    } catch (e) { console.warn('[models] ' + file + ' not loaded, using simple shapes', e); }
+  }));
   return fixtures.size > 0;
 }
 export const fixtureParts = name => fixtures.get(name) || null;
-export const hasFixtures = () => fixtures.size > 0;
 
 // ---------- items ----------
 const geos = new Map();                 // node name -> geometry

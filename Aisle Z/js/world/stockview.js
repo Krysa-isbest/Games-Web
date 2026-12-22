@@ -7,7 +7,7 @@ import { SHAPES, dimsOf } from '../data/shapes.js';
 import { pileFor, TRAY_T } from '../gen/pile.js';
 import { rot } from '../gen/generate.js';
 import { shapeGeometry, FINISH } from './shapes3d.js';
-import { modelLook, hasFixtures, packColors } from './models.js';
+import { modelLook, fixtureParts, packColors } from './models.js';
 import { cellUV, buildTagAtlas, buildCountAtlas } from './labels.js';
 
 // a material whose map is read from a per-instance atlas cell (aCell = u0, v0, du, dv)
@@ -259,9 +259,11 @@ const TAG = {
   bay: [0.08, -0.0125], cage: [-0.038, -0.0275], stand: [0.28, -0.0125], promo: [0.26, -0.0125], impulse: [0.32, -0.006],
   bigrack: [0.4, -0.05], pallet: [0.46, -0.03], boxes: [0.382, 0.1], case: [0.32, -0.035], weaponrack: [-0.46, 0.26],
 };
+// where a furniture model carries the tag somewhere else than its simple shape
+const TAG_MODEL = { bay: [0.0815, -0.028], cage: [-0.0365, -0.0255], stand: [0.285, -0.019], promo: [0.2606, -0.0325], pallet: [0.42, -0.03] };
 export function tagPlace(s, f) {
   const k = f.kind, front = (s.z - f.cz) * [1, 0, -1, 0][s.yaw] + (s.x - f.cx) * [0, 1, 0, -1][s.yaw];   // slot centre along its own front
-  const model = hasFixtures();
+  const model = !!fixtureParts(k);
   let x = -0.02, y, plane;
   if (s.kind === 'hook') { y = s.y + s.h + 0.03; plane = front + s.d / 2 + 0.0185; }
   else if (k === 'bin') { y = 0.69; plane = 0.31; }
@@ -269,7 +271,7 @@ export function tagPlace(s, f) {
   else if (k === 'chest') { y = front > 0 ? 0.74 : 0.785; plane = 0.42; }                         // both rows on the front of the chest
   else if (k === 'grill') { y = 0.925; plane = 0.13; x += (Math.round((front + 0.32) / 0.09) - 1.5) * 0.2; }
   else {
-    const t = TAG[k] || [front + s.d / 2 + 0.012, -0.035];
+    const t = model && TAG_MODEL[k] || TAG[k] || [front + s.d / 2 + 0.012, -0.035];
     y = s.y + t[1]; plane = t[0];
     if (k === 'gondola' && s.promo) plane = 0.488;                               // end cap
     if (k === 'impulse' && s.level === 0) { y = 0.925; plane = 0.35; }                            // on the edge of the counter
@@ -277,6 +279,7 @@ export function tagPlace(s, f) {
       x -= ((s.x - f.cx) * [1, 0, -1, 0][s.yaw] - (s.z - f.cz) * [0, 1, 0, -1][s.yaw]) * 0.03;      // clear of the door frame
       if (s.level === 0) { y = 0.168; plane = model ? 0.182 : 0.188; }                              // on the grille below the door
     }
+    if (k === 'promo' && model && s.level === 1) { y = s.y - 0.0155; plane = 0.26; }              // on the lip of the upper shelf
     if (k === 'case' && s.level === 1) { y = s.y - 0.012; plane = 0.3; }                          // on the glass shelf inside
     if (t[2]) plane += model ? 0.008 : 0.012;                                                      // in the groove of the rail | on the box rail
   }

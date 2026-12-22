@@ -107,6 +107,8 @@ function mats() {
     doorWood: std({ color: 0x8a6a4a, roughness: 0.6 }),
     doorFrame: std({ color: 0x2b2f33, roughness: 0.4, metalness: 0.5 }),
     night: new THREE.MeshBasicMaterial({ color: 0x0b1420 }),
+    mirror: std({ color: 0xdfe8ea, roughness: 0.06, metalness: 1 }),
+    green: new THREE.MeshBasicMaterial({ color: 0x35d25a }),
   };
   for (const [k, m] of Object.entries(M)) {
     m.name = k;
@@ -151,7 +153,7 @@ class Parts {
     if (f) { g.rotateY(f.dir * Math.PI / 2); g.translate(f.cx, 0, f.cz); }
     this.add(mat, g);
   }
-  // a furniture model (models/fixtures.glb) at a fixture, turned by extra quarter turns; false = not loaded
+  // a furniture model (models/fixtures*.glb) at a fixture, turned by extra quarter turns; false = not loaded
   model(M, f, name, turn = 0) {
     const parts = fixtureParts(name);
     if (!parts) return false;
@@ -361,7 +363,7 @@ export function buildShop(L, lang) {
   signMesh.frustumCulled = false;
   root.add(signMesh);
 
-  const shadowMats = new Set([M.metal, M.metalDark, M.panel, M.wood, M.woodDark, M.fridgeBody, M.counter, M.rackOrange, M.rackBlue, M.cardboard, M.locker, M.black, M.red, M.doorWood]);
+  const shadowMats = new Set([M.metal, M.metalDark, M.panel, M.wood, M.woodDark, M.fridgeBody, M.counter, M.rackOrange, M.rackBlue, M.cardboard, M.locker, M.black, M.red, M.doorWood, M.steel, M.ceramic]);
   for (const m of P.meshes(shadowMats)) root.add(m);
   for (const d of fridgeDoors) root.add(d);
   return { root, colliders, occluders, fridgeDoors, lights, signTex: signs.tex, mats: M };
@@ -382,9 +384,9 @@ function shelfUnit(P, M, f, { z0, z1, levels, top = 1.95, back = 'panel', boards
 const L4 = [0.1, 0.55, 1.0, 1.45];
 function buildFixture(P, M, f, L, fridgeDoors) {
   const k = f.kind;
-  if (k === 'shelf' && P.model(M, f, 'shelf')) return;
+  // the model has the name of the kind (coffee, grill and impulse include their counter, crate and boxes their crates)
+  if (k !== 'gondola' && k !== 'fridge' && k !== 'upright' && P.model(M, f, k)) return;
   if (k === 'gondola' && P.model(M, f, f.v.end ? 'gondola_end' : 'gondola', f.v.end < 0 ? 2 : 0)) return;
-  if (k === 'till' && P.model(M, f, 'till')) return;
   if (k === 'shelf') shelfUnit(P, M, f, { z0: -0.5, z1: 0.0, levels: L4 });
   else if (k === 'bay') shelfUnit(P, M, f, { z0: -0.5, z1: 0.08, levels: L4, top: 2.0, back: null, boards: 'wood', posts: 'rackBlue', rail: false });
   else if (k === 'bread') shelfUnit(P, M, f, { z0: -0.5, z1: 0, levels: [0.4, 0.82, 1.24], top: 1.6, back: 'wood', boards: 'wood', posts: 'woodDark', base: 0.3 });
