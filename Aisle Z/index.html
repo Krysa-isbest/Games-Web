@@ -154,12 +154,23 @@
 </section>
 <div id="dragGhost" hidden></div>
 
-<!-- the storage cabinets and selling at the till: js/ui/storebox.js fills the places -->
+<!-- the storage cabinets, selling at the till and the deconstructor: js/ui/storebox.js fills the places -->
 <section id="box" class="screen dim" hidden>
   <div id="cab">
     <div class="cab-head"><span id="boxTitle"></span><span id="boxCount"></span></div>
     <div id="boxGrid"></div>
+    <div class="mats" id="boxMats"></div>
     <div class="cab-foot"><span id="boxHint"></span><button class="mini" id="boxClose"></button></div>
+  </div>
+</section>
+
+<!-- the workbench: js/ui/bench.js pins the recipes -->
+<section id="bench" class="screen dim" hidden>
+  <div id="peg">
+    <div class="cab-head"><span data-t="bench.title"></span><span id="benchState"></span></div>
+    <div id="benchGrid"></div>
+    <div class="mats" id="benchMats"></div>
+    <div class="cab-foot"><span id="benchHint"></span><button class="mini" id="benchClose"></button></div>
   </div>
 </section>
 

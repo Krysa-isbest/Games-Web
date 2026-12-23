@@ -13,18 +13,18 @@ import { oriQuat } from './stockview.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-const HEAD = 'Oswald, Arial Narrow, sans-serif', MONO = '"IBM Plex Mono", Consolas, monospace';
-const LCD = '#B8F25A', LCD_DIM = '#6f8a5a', LCD_BG = '#0E140C', RED = '#ff6a55';
+export const HEAD = 'Oswald, Arial Narrow, sans-serif', MONO = '"IBM Plex Mono", Consolas, monospace';
+export const LCD = '#B8F25A', LCD_DIM = '#6f8a5a', LCD_BG = '#0E140C', RED = '#ff6a55';
 
 // text that gets smaller until it fits
-function fit(c, text, x, y, maxW, px, weight, family, color) {
+export function fit(c, text, x, y, maxW, px, weight, family, color) {
   c.fillStyle = color;
   do { c.font = `${weight} ${px}px ${family}`; } while (c.measureText(text).width > maxW && --px > 12);
   c.fillText(text, x, y);
 }
 
 // a flat sign: a picture that is drawn again only when what it says changes
-class Board {
+export class Board {
   constructor(w, h, px) {
     this.cv = document.createElement('canvas'); this.cv.width = px; this.cv.height = Math.round(px * h / w);
     this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;

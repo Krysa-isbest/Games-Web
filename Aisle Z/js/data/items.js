@@ -2,7 +2,7 @@
 //   id | name cs | name en | price Kč | mass kg | length m | material | shape (shapes.js) | weight | flags
 // weight: 1 rare-ish, 2 normal, 4 staple (7.5.2). Flags (letters, any order):
 //   r rare (left in 10% of shops)  t two-handed  c cutting  g glass, breakable (5.3)  m melee category
-//   f food  x heal  k roller grill only (hot dog)
+//   f food  x heal  k roller grill only (hot dog)  n the till does not buy it
 // Materials (9.2): wood steel scrap plastic rubber glass cloth electronics organic chemicals.
 // Items heavier than 12 kg are not pickable (design 4: push/drag only, not built yet).
 import { SHAPES } from './shapes.js';
@@ -335,6 +335,10 @@ baubles|Vánoční ozdoby|Christmas baubles|199|0.4|0.25|plastic|fbox|2|
 easter_eggs|Čokoládová vajíčka|Chocolate Easter eggs|59|0.1|0.1|organic|fruit|2|f
 pumpkin|Dýně|Pumpkin|99|4|0.3|organic|ball|2|f
 wrapping_paper|Balicí papír|Wrapping paper|49|0.2|0.7|organic|stick|2|`,
+  // made at the workbench (design 29). Never in a shop: generate.js leaves this section out. New sections go at the end,
+  // because the item numbers follow the order here
+  crafted: `
+shiv|Nůž ze šrotu|Shiv|20|0.12|0.22|scrap|blade|1|mcn`,
 };
 
 export const MAX_CARRY_KG = 12;
@@ -355,7 +359,7 @@ function build() {
         rare: f.includes('r'), twoHanded: f.includes('t'), cutting: f.includes('c'),
         breakable: f.includes('g'), grillOnly: f.includes('k'),
         category: f.includes('m') ? 'melee' : f.includes('x') ? 'heal' : f.includes('f') ? 'food' : 'misc',
-        pickable: mass <= MAX_CARRY_KG, sellable: true,
+        pickable: mass <= MAX_CARRY_KG, sellable: !f.includes('n'),
       };
       it.breakResult = it.breakable ? (shape === 'bottle' || shape === 'wine' ? 'broken_bottle' : 'shards') : null;
       it.durabilityMax = it.category === 'melee' ? (mass <= 0.5 ? 30 : mass <= 2 ? 60 : 90) : null;

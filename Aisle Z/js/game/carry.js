@@ -2,13 +2,17 @@
 // by a joined player to show a move at once (before the host answers), and by the backpack screen to colour the places
 // an item can go to.
 //   p.hands = [right, left]  a two-handed item is the same instance in both
-//   p.pack  = CARRY.packSlots places, null = empty: things stay where they were put
+//   p.pack  = slotsOf(p) places, null = empty: things stay where they were put
+//   p.up    = { slots, kg }: how many times the workbench made the backpack bigger and stronger (design 27.8)
 import { ITEMS } from '../data/items.js';
 import { reactOf } from '../data/models.js';
-import { CARRY, SELL_RATE } from '../config.js';
+import { CARRY, PLAYER, SELL_RATE } from '../config.js';
 
-export const emptyPack = () => new Array(CARRY.packSlots).fill(null);
-export const freeSlot = p => { for (let k = 0; k < CARRY.packSlots; k++) if (!p.pack[k]) return k; return -1; };
+export const slotsOf = p => CARRY.packSlots + CARRY.upSlots * (p?.up?.slots || 0);
+export const maxKgOf = p => CARRY.maxKg + CARRY.upKg * (p?.up?.kg || 0);
+export const sprintKgOf = p => PLAYER.sprintMaxKg + CARRY.upKg * (p?.up?.kg || 0);
+export const emptyPack = p => new Array(slotsOf(p)).fill(null);
+export const freeSlot = p => { for (let k = 0; k < slotsOf(p); k++) if (!p.pack[k]) return k; return -1; };
 export const isTwo = p => !!(p.hands[0] && p.hands[1] && p.hands[0].u === p.hands[1].u);
 const twoHanded = x => !!ITEMS[x.i].twoHanded;
 const no = why => ({ ok: false, why });
@@ -29,7 +33,7 @@ export function removeInst(p, u) {
 export function moveItem(p, u, to, at) {
   const f = findInst(p, u);
   if (!f) return no('deny.bad');
-  const x = f.inst, q = { hands: [...p.hands], pack: emptyPack().map((_, k) => p.pack[k] || null) };
+  const x = f.inst, q = { hands: [...p.hands], pack: emptyPack(p).map((_, k) => p.pack[k] || null), up: p.up };
   const stow = y => { const k = freeSlot(q); if (k < 0) return false; q.pack[k] = y; return true; };
   if (to === 'pack') {
     if (at === undefined || at === null) {
@@ -37,7 +41,7 @@ export function moveItem(p, u, to, at) {
       at = freeSlot(q);
       if (at < 0) return no('deny.packFull');
     }
-    if (!Number.isInteger(at) || at < 0 || at >= CARRY.packSlots) return no('deny.bad');
+    if (!Number.isInteger(at) || at < 0 || at >= slotsOf(p)) return no('deny.bad');
     const cur = q.pack[at];
     if (cur && cur.u === u) return { ok: true };
     removeInst(q, u);
@@ -77,7 +81,7 @@ export const ruined = (i, st) => !!st && reactOf(ITEMS[i])?.kind !== 'dent';
 export const sellPrice = x => { const it = ITEMS[x.i]; return it.sellable && !ruined(x.i, x.st) ? Math.max(1, Math.round(it.price * SELL_RATE)) : 0; };
 
 // would that move work? Changes nothing
-export const canMove = (p, u, to, at) => moveItem({ hands: p.hands, pack: p.pack }, u, to, at);
+export const canMove = (p, u, to, at) => moveItem({ hands: p.hands, pack: p.pack, up: p.up }, u, to, at);
 
 // one click: hand -> backpack, backpack -> a free hand, else it swaps with the right hand
 export function quickTarget(p, u) {
@@ -89,7 +93,7 @@ export function quickTarget(p, u) {
 // tidy: the same sections and the same things side by side, no gaps
 export function sortPack(p) {
   const list = p.pack.filter(Boolean).sort((a, b) => a.i - b.i || (a.st || 0) - (b.st || 0) || a.u - b.u);
-  p.pack = emptyPack().map((_, k) => list[k] || null);
+  p.pack = emptyPack(p).map((_, k) => list[k] || null);
   return { ok: true };
 }
 export function swapHands(p) {

@@ -5,10 +5,11 @@ import { SET } from '../core/settings.js';
 import { ITEMS } from '../data/items.js';
 import { massOf, reactOf } from '../data/models.js';
 import { SECTIONS } from '../data/sections.js';
-import { CARRY, PLAYER } from '../config.js';
-import { isTwo } from '../game/carry.js';
+import { CARRY } from '../config.js';
+import { isTwo, slotsOf, maxKgOf, sprintKgOf } from '../game/carry.js';
 import { Backpack, setPic } from './backpack.js';
 import { StoreBox } from './storebox.js';
+import { Bench } from './bench.js';
 
 const $ = id => document.getElementById(id);
 const KEYNAME = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'R-Shift', ControlLeft: 'Ctrl', ControlRight: 'R-Ctrl', AltLeft: 'Alt', Tab: 'Tab',
@@ -21,8 +22,8 @@ export function keyName(code) {
   if (code.startsWith('Numpad')) return 'Num' + code.slice(6);
   return code;
 }
-// the number keys 1 to 8 = the places of the backpack; -1 = another key
-export function slotKey(code) { const m = /^(?:Digit|Numpad)([1-9])$/.exec(code); return m && +m[1] <= CARRY.packSlots ? +m[1] - 1 : -1; }
+// the number keys 1 to 9 = the places of the backpack (a small one has only 8, a bigger one more than there are keys); -1 = another key
+export function slotKey(code) { const m = /^(?:Digit|Numpad)([1-9])$/.exec(code); return m ? +m[1] - 1 : -1; }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // name of one carried or lying piece, with what happened to it: "Potato chips (empty bag)"
 export const instName = x => itemName(ITEMS[x.i]) + (x.st ? ' (' + t('item.' + (reactOf(ITEMS[x.i])?.kind || 'pop')) + ')' : '');
@@ -34,7 +35,7 @@ export class Hud {
     this.root = $('hud');
     this.promptKey = '';
     this.slots = [];
-    for (let i = 0; i < CARRY.packSlots; i++) {
+    for (let i = 0; i < CARRY.mostSlots; i++) {
       const el = document.createElement('div'), img = document.createElement('img'), no = document.createElement('b');
       img.hidden = true; img.alt = ''; no.textContent = String(i + 1);
       el.append(img, no); $('packBar').append(el);
@@ -42,13 +43,18 @@ export class Hud {
     }
     for (const id of ['handMain', 'handOff']) { const img = document.createElement('img'); img.className = 'h-pic'; img.hidden = true; img.alt = ''; $(id).append(img); }
     this.bag = new Backpack({ ...actions, toast: key => this.toast(key) }, pics);     // actions: move(u, to, k), drop(u), sort(), swap(), close()
-    this.box = new StoreBox(actions, pics);                                           // actions: take(k, u), sell(k, u), close()
+    this.box = new StoreBox(actions, pics);                                           // actions: take(k, u), sell(k, u), decon(k, u), close()
+    this.bench = new Bench(actions, pics);                                            // actions: craft(k), close()
   }
-  get invOpen() { return this.bag.open || this.box.open; }        // a screen that needs the mouse: the backpack or the storage
+  get invOpen() { return this.bag.open || this.box.open || this.bench.open; }        // a screen that needs the mouse: the backpack, the storage or the workbench
   openInv(me, weight) { this.bag.show(me, weight); }
-  openBox(mode, store, wallet) { this.box.show(mode, store, wallet); }
-  closeInv() { this.bag.hide(); this.box.hide(); }
-  screenKey(code) { return this.box.open ? this.box.key(code) : this.bag.key(code); }
+  // mode: 'store' | 'sell' | 'decon' = the storage list, 'bench' = the workbench; S: the session (store, wallet, bins, jobs)
+  openBox(mode, S, me) { if (mode === 'bench') this.bench.show(S, me); else this.box.show(mode, S); }
+  // the storage, the bins or a machine changed
+  refreshBox(S, me) { if (this.box.open) this.box.update(S); if (this.bench.open) this.bench.update(S, me); }
+  tick() { if (this.box.open) this.box.tick(); if (this.bench.open) this.bench.tick(); }
+  closeInv() { this.bag.hide(); this.box.hide(); this.bench.hide(); }
+  screenKey(code) { return (this.box.open ? this.box : this.bench.open ? this.bench : this.bag).key(code); }
   show(v) { this.root.hidden = !v; if (!v) { this.setPrompt(null); $('toasts').textContent = ''; } }
   clickPlay(v) { $('clickPlay').hidden = !v; }
   setHelp(isHost) {
@@ -86,7 +92,8 @@ export class Hud {
     $('ptKeys').innerHTML = info.keys.map(x => `<span class="key${x.bad ? ' bad' : ''}">${x.k ? `<b>${esc(keyName(x.k))}</b>` : ''}${esc(x.label)}</span>`).join('');
   }
   toast(key, vars) {
-    if (this.box.open) { this.box.say(t(key, vars)); return; }       // the screen covers the messages
+    const over = this.box.open ? this.box : this.bench.open ? this.bench : null;
+    if (over) { over.say(t(key, vars)); return; }                    // the screen covers the messages
     const box = $('toasts');
     const el = document.createElement('div');
     el.className = 'lcd';
@@ -113,12 +120,13 @@ export class Hud {
     fill($('handOff'), two ? null : me.hands[1]);
     this.slots.forEach((s, i) => {
       const inst = me.pack[i];
+      s.el.hidden = i >= slotsOf(me);
       s.el.classList.toggle('f', !!inst);
       s.el.style.borderColor = inst ? secColor(ITEMS[inst.i]) : '';
       setPic(s.img, inst ? this.pics.get(inst.i, inst.st) : '');
     });
-    const slow = weight > PLAYER.sprintMaxKg;
-    $('weightTxt').textContent = `${kg(weight)} / ${kg(CARRY.maxKg)}` + (slow ? ' · ' + t('hud.noSprint') : '');
+    const slow = weight > sprintKgOf(me);
+    $('weightTxt').textContent = `${kg(weight)} / ${kg(maxKgOf(me))}` + (slow ? ' · ' + t('hud.noSprint') : '');
     $('weightTxt').classList.toggle('heavy', slow);
     if (this.bag.open) this.bag.update(me, weight);
   }

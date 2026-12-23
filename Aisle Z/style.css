@@ -223,7 +223,7 @@ input { font: inherit; }
 /* ---------- the storage cabinets, and selling at the till ---------- */
 #cab { width: min(80rem, 97vw); max-height: 94vh; overflow: auto; padding: 1rem 1.2rem; background: linear-gradient(#3f464b, #2b3034); color: var(--paper); border: 0.4rem solid #1c1e20; box-shadow: 0 1rem 3rem rgba(0,0,0,0.6); }
 .cab-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0 0.2rem 0.7rem; font-weight: 600; font-size: 1.5rem; text-transform: uppercase; letter-spacing: 0.04em; }
-#boxCount { padding: 0.1rem 0.6rem; background: var(--lcd-bg); color: var(--lcd); font-family: var(--mono); font-weight: 700; font-size: 1.1rem; letter-spacing: 0; text-transform: none; }
+#boxCount, #benchState { padding: 0.1rem 0.6rem; background: var(--lcd-bg); color: var(--lcd); font-family: var(--mono); font-weight: 700; font-size: 1.1rem; letter-spacing: 0; text-transform: none; }
 #boxGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 0.7rem repeat(4, minmax(0, 1fr)); gap: 0.9rem 0.4rem; }
 #boxGrid .card { cursor: pointer; }
 #boxGrid .card.empty { cursor: default; }
@@ -236,7 +236,41 @@ input { font: inherit; }
 #box.sell #cab { background: linear-gradient(#26302a, #1b221d); }
 .cab-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 0.9rem; font-family: var(--mono); font-size: 0.8rem; color: #dbe3d0; }
 .cab-foot .mini { flex: none; color: var(--paper); }
-#boxHint.bad { padding: 0.15rem 0.5rem; background: var(--lcd-bg); color: var(--lcd); font-weight: 700; }
+#boxHint.bad, #benchHint.bad { padding: 0.15rem 0.5rem; background: var(--lcd-bg); color: var(--lcd); font-weight: 700; }
+
+/* what a thing falls into, and the bins with materials */
+#box.decon #cab { background: linear-gradient(#4a4436, #2e2a22); border-color: #c9a21c; }
+.c-out, .s-need { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+.c-out:empty { display: none; }
+.c-out { margin-top: 0.15rem; padding-bottom: 0.15rem; }
+.mat { padding: 0 0.35rem 0 0.25rem; border-left: 0.5rem solid var(--m); background: rgba(0,0,0,0.1); font-family: var(--mono); font-weight: 700; font-size: 0.75rem; line-height: 1.5; }
+.mat.bad { background: var(--red); color: #fff; }
+.mats { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 0.35rem; margin-top: 0.9rem; }
+.bin { display: flex; flex-direction: column; align-items: center; padding: 0.25rem 0.1rem 0.3rem; background: #1c1f22; border-top: 0.35rem solid var(--m); color: var(--paper); text-align: center; }
+.bin b { font-family: var(--mono); font-weight: 700; font-size: 1.15rem; line-height: 1.2; }
+.bin span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.65rem; }
+.bin.none { opacity: 0.45; } .bin.full b { color: var(--yellow); }
+
+/* ---------- the workbench: a pegboard with pinned slips ---------- */
+#peg { width: min(72rem, 97vw); max-height: 94vh; overflow: auto; padding: 1rem 1.2rem; color: var(--paper); border: 0.4rem solid #3a2a1a; box-shadow: 0 1rem 3rem rgba(0,0,0,0.6);
+  background: radial-gradient(circle at center, #2c2118 0.12rem, transparent 0.14rem) 0 0 / 1.3rem 1.3rem, linear-gradient(#8a683f, #6e5130); }
+#peg .cab-head { text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+#benchGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.9rem; }
+.slip { position: relative; display: flex; flex-direction: column; gap: 0.3rem; min-height: 17rem; padding: 1.2rem 0.7rem 0.8rem; border: 0; background: var(--paper); color: var(--ink); text-align: left; box-shadow: 0 0.35rem 0.8rem rgba(0,0,0,0.4); }
+.slip:nth-child(odd) { transform: rotate(-0.7deg); } .slip:nth-child(even) { transform: rotate(0.5deg); }
+.slip:hover, .slip:focus-visible { outline: 0.2rem solid var(--yellow); outline-offset: 0.1rem; }
+.slip > * { pointer-events: none; }
+.s-pin { position: absolute; left: 50%; top: 0.35rem; width: 0.8rem; height: 0.8rem; margin-left: -0.4rem; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff8a80, var(--red) 55%); box-shadow: 0 0.2rem 0.2rem rgba(0,0,0,0.35); }
+.s-top { height: 6rem; display: flex; align-items: center; justify-content: center; }
+.s-pic { width: 6rem; height: 6rem; object-fit: contain; }
+.s-badge { font-family: var(--mono); font-weight: 700; font-size: 2.1rem; }
+.s-name { font-weight: 600; font-size: 1.1rem; line-height: 1.1; text-transform: uppercase; }
+.s-note { font-family: var(--mono); font-size: 0.7rem; color: #666; }
+.s-foot { margin-top: auto; padding-top: 0.4rem; border-top: 2px dashed #bbb; font-family: var(--mono); font-weight: 700; font-size: 0.85rem; }
+.slip.no { background: #cfc8ba; } .slip.no .s-top { opacity: 0.5; } .slip.no .s-foot { color: #8a1216; }
+.s-bar { position: absolute; left: 0; bottom: 0; width: 0; height: 0.4rem; background: #1f7a33; }
+.slip.on { outline: 0.2rem solid #9ccf5a; }
+@media (max-height: 640px) { .slip { min-height: 12rem; } .s-top { height: 3.6rem; } .s-pic { width: 3.6rem; height: 3.6rem; } }
 
 /* ---------- leaving the shop ---------- */
 #fade { background: #000; opacity: 0; pointer-events: none; transition: opacity 0.8s; }

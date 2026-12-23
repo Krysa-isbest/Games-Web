@@ -22,7 +22,7 @@ export class LocalPlayer {
     this.yaw = 0; this.pitch = 0; this.crouch = false; this.height = PLAYER.height; this.eye = PLAYER.eye;
     this.grounded = false; this.bobT = 0; this.bobA = 0; this.keys = new Set(); this.sprintOn = false; this.crouchOn = false;
     this.target = null; this.locked = false; this.enabled = false;
-    this.moving = 0;
+    this.moving = 0; this.slow = false;
   }
   // put the player somewhere at once (spawn, a correction from the host), with no slide from the old place
   place(pos) {
@@ -55,13 +55,14 @@ export class LocalPlayer {
   }
   held(K) { return this.keys.has(K); }
   // movement runs in fixed 1/60 s steps, so it is the same at every frame rate; the camera is drawn between two steps
-  update(dt, carriedKg) {
+  update(dt, carriedKg, sprintKg = PLAYER.sprintMaxKg) {
     if (!this.ph.player) return;
+    this.slow = carriedKg > sprintKg;            // too much on your back to sprint (a stronger backpack helps)
     this.acc = Math.min(this.acc + dt, 0.12);
-    while (this.acc >= STEP) { this.acc -= STEP; this.tick(carriedKg); }
+    while (this.acc >= STEP) { this.acc -= STEP; this.tick(); }
     this.updateCamera(dt);
   }
-  tick(carriedKg) {
+  tick() {
     const K = SET.keys, dt = STEP;
     const on = this.enabled && this.locked;
     this.prev.x = this.pos.x; this.prev.y = this.pos.y; this.prev.z = this.pos.z; this.prevOff = this.off;
@@ -82,7 +83,7 @@ export class LocalPlayer {
     if (len > 0) { fx /= len; fz /= len; }
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     const wx = fx * cos + fz * sin, wz = -fx * sin + fz * cos;
-    const sprint = on && (SET.toggleSprint ? this.sprintOn : this.held(K.sprint)) && fz < 0 && carriedKg <= PLAYER.sprintMaxKg && !this.crouch;
+    const sprint = on && (SET.toggleSprint ? this.sprintOn : this.held(K.sprint)) && fz < 0 && !this.slow && !this.crouch;
     const speed = this.crouch ? PLAYER.crouch : sprint ? PLAYER.sprint : PLAYER.walk;
     // in the air the run-up stays unless you steer against it
     const k = 1 - Math.exp(-dt * (this.grounded ? ACCEL : len > 0 ? ACCEL * PLAYER.airControl : 0.2));
@@ -131,7 +132,8 @@ export function slotGrid(L) {
   }
   return g;
 }
-// the till, the storage cabinets and the front door, as boxes to aim at: {type: 'till' | 'cabinet' | 'door', b}
+// the till, the storage cabinets, the two machines and the front door, as boxes to aim at:
+// {type: 'till' | 'cabinet' | 'decon' | 'bench' | 'door', b}
 export function thingsOf(L) {
   const out = [];
   const add = (type, f, [x0, x1, z0, z1], y0, y1) => {
@@ -141,6 +143,8 @@ export function thingsOf(L) {
   for (const f of L.fixtures) {
     if (f.kind === 'till') { add('till', f, FIX.till.body, 0, 0.95); add('till', f, [-0.3, 0.4, -0.3, 0.2], 0.95, 1.4); }      // the counter, the register on it
     else if (f.kind === 'cabinet') add('cabinet', f, FIX.cabinet.body, 0, 2);
+    else if (f.kind === 'decon') add('decon', f, FIX.decon.body, 0, 1.3);
+    else if (f.kind === 'workbench') { add('bench', f, FIX.workbench.body, 0, 0.95); add('bench', f, [-0.5, 0.5, -0.5, -0.3], 0.95, 2.75); }      // the bench, the board and the bins over it
   }
   for (const d of L.doors) if (d.kind === 'front') {
     const w = d.w / 2, v = d.axis === 'v';
@@ -162,7 +166,7 @@ function rayBox(o, d, b) {
   return t0;
 }
 const FRONT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-// returns {type: 'slot', slot, take, put, t} | {type: 'obj', o, t} | {type: 'player', pid, t} | {type: 'till' | 'cabinet' | 'door', t} | null
+// returns {type: 'slot', slot, take, put, t} | {type: 'obj', o, t} | {type: 'player', pid, t} | {type: the till and the others of thingsOf, t} | null
 // people = the other players you could hand something to
 export function findTarget(ctx) {
   const { cam, session, stock, grid, physics, objects, me, people = [], things = [], reach = PLAYER.reach } = ctx;

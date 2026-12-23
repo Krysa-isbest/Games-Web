@@ -586,7 +586,7 @@ export function generate(seed, opts = {}) {
   const candidates = {};
   for (const sec of secOrder) {
     let list = sec === 'backstock'
-      ? ITEMS.filter(it => it.section !== 'weapons' && it.section !== 'produce' && it.section !== 'frozen' && it.section !== 'dairy')
+      ? ITEMS.filter(it => it.section !== 'weapons' && it.section !== 'produce' && it.section !== 'frozen' && it.section !== 'dairy' && it.section !== 'crafted')
       : ITEMS.filter(it => it.section === sec);
     if (sec !== 'weapons') list = list.filter(it => !it.rare || !rItem.chance(0.9));
     const kinds = new Map();

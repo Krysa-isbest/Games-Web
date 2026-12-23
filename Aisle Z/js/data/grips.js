@@ -12,7 +12,7 @@ import { dimsOf } from './shapes.js';
 
 const GRIPS = {
   axe: { y: 0.13, x: -0.046, move: 'chop' }, fire_axe: { y: 0.11, up: 0.45, x: -0.01, move: 'chop' }, sledgehammer: { y: 0.12, up: 0.5, move: 'chop' },
-  machete: { y: 0.1, x: -0.006, move: 'slash' }, hunting_knife: { y: 0.06, move: 'stab' }, kitchen_knife: { y: 0.055, x: -0.008, move: 'stab' },
+  machete: { y: 0.1, x: -0.006, move: 'slash' }, hunting_knife: { y: 0.06, move: 'stab' }, shiv: { y: 0.045, move: 'stab' }, kitchen_knife: { y: 0.055, x: -0.008, move: 'stab' },
   crowbar: { y: 0.13, up: 0.34, free: 1, x: -0.044, move: 'chop' }, golf_club: { y: 0.09, up: 0.2, free: 1, x: -0.038, move: 'sweep' }, baseball_bat: { y: 0.07, up: 0.17, free: 1, move: 'sweep' },
   hammer: { y: 0.08, move: 'chop' }, saw: { y: 0.05, x: 0.021, move: 'slash' }, ruler: { y: 0.05, move: 'slash' }, plank: { y: 0.16, up: 0.52, face: 1, move: 'sweep' },
   bike_pump: { y: 0.12, move: 'chop' }, fishing_rod: { y: 0.09, up: 0.32, x: -0.026, move: 'sweep' }, shovel: { y: 0.14, up: 0.58, face: 1, move: 'sweep' }, rake: { y: 0.2, up: 0.7, x: -0.03, move: 'chop' },

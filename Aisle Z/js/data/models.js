@@ -154,6 +154,7 @@ crowbar|119 754 24|
 sledgehammer|180 900 68|
 hunting_knife|52 300 24|
 golf_club|104 952 92|
+shiv|30 220 21|
 nails_box|121 71.2 80|||46 107 46 card
 screws|121 71.2 80|||46 71 46 card
 adhesive_tape|105 150 27|||101 101 25 card
@@ -302,7 +303,7 @@ for (const row of ROWS.trim().split('\n')) {
   }
 }
 // sections whose models exist: models/<name>.glb is loaded only when a shop has one of its items
-export const MODEL_SECTIONS = ['snacks', 'pantry', 'dairy', 'drinks', 'spirits', 'frozen', 'bakery', 'produce', 'household', 'hygiene', 'pharmacy', 'weapons', 'hardware', 'sport', 'cooking', 'tech', 'toys', 'garden', 'auto', 'stationery', 'textile', 'pet', 'baby', 'seasonal'];
+export const MODEL_SECTIONS = ['snacks', 'pantry', 'dairy', 'drinks', 'spirits', 'frozen', 'bakery', 'produce', 'household', 'hygiene', 'pharmacy', 'weapons', 'hardware', 'sport', 'cooking', 'tech', 'toys', 'garden', 'auto', 'stationery', 'textile', 'pet', 'baby', 'seasonal', 'crafted'];
 // cordless tools: the node without packaging has no battery in it; "battery" (hardware) fits all of them, ".burnt" is the
 // tool with a dead motor and ".part1" to ".part3" are the pieces it falls into (design 27.12, used from slice 2 on)
 export const CORDLESS = ['cordless_drill', 'impact_driver', 'circular_saw', 'angle_grinder', 'jigsaw', 'orbital_sander', 'leaf_blower'];

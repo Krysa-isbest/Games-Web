@@ -3,18 +3,19 @@
 //
 // transport: { role: 'host'|'guest'|'solo', id, send(to, msg), broadcast(msg), on(type, fn) }
 // hooks (all optional): layout(L), stock(slot, count), inv(pid), objAdd(o, vel), objDel(o), objPose(o),
-//   store(), wallet(), out(), money(m) = somebody paid or sold, react(o, dir), act(pid, kind, hand, at, item), got(pid, instance), place(v), result(kind, ok, why, req), players(), state(), toast(key), spawn(pos, yaw), fix(pos), left(pid), hostLeft()
+//   store(), wallet(), out(), work() = the bins or the machines changed, made(m) = a machine is done, money(m) = somebody paid or sold, react(o, dir), act(pid, kind, hand, at, item), got(pid, instance), place(v), result(kind, ok, why, req), players(), state(), toast(key), spawn(pos, yaw), fix(pos), left(pid), hostLeft()
 // st on a floor item or a carried instance: 0 or missing = as new, 1 = after its reaction (popped, design 27.2)
 // pr on the same: what it costs at the till, 0 or missing = paid for (carry.js)
 // state: MENU | LOBBY | SHOP | TRANSITION (everybody left through the front door, the next shop is being built)
 import { generate, layoutDigest } from '../gen/generate.js';
-import { ITEMS } from '../data/items.js';
+import { ITEMS, ITEM } from '../data/items.js';
 import { reactOf, massOf } from '../data/models.js';
-import { VERSION, DATA_VERSION, CARRY, LIMITS, RATES, START_WALLET, STORE, RAID_PAY, LEAVE } from '../config.js';
+import { VERSION, DATA_VERSION, LIMITS, RATES, START_WALLET, STORE, RAID_PAY, LEAVE } from '../config.js';
 import { newSeed } from '../core/rng.js';
-import { emptyPack, freeSlot, findInst, removeInst, moveItem, sortPack, swapHands, cartOf, costOf, ruined, sellPrice, carried } from './carry.js';
+import { emptyPack, freeSlot, findInst, removeInst, moveItem, sortPack, swapHands, cartOf, costOf, ruined, sellPrice, carried, maxKgOf } from './carry.js';
+import { MATS, BIN, emptyBins, yieldOf, deconTime, RECIPES, UP_MAX, hasAll } from './craft.js';
 
-const REQS = ['GRAB', 'PUT', 'DROP', 'PICK', 'GIVE', 'MOVE', 'SWAP', 'SORT', 'PAY', 'SELL', 'STOW', 'TAKE', 'READY'];
+const REQS = ['GRAB', 'PUT', 'DROP', 'PICK', 'GIVE', 'MOVE', 'SWAP', 'SORT', 'PAY', 'SELL', 'STOW', 'TAKE', 'DECON', 'CRAFT', 'READY'];
 // movements the others see (design 27.0h), and the shortest time between two of the same one, ms
 const ACTS = { swing: 250, grab: 120, put: 120, throw: 150, give: 200, point: 450, wave: 450, thumb: 450 };
 export const BLOCKING = 1, LOOKING = 2;                  // p.fl: what a player holds on with a key
@@ -37,9 +38,13 @@ export class Session {
     this.round = 0; this.seed = 0; this.tier = null; this.L = null; this.counts = null;
     this.wallet = START_WALLET;
     this.store = new Array(STORE.places).fill(null);      // the team's things in the backroom cabinets (design 9.0), kept from shop to shop
+    this.bins = emptyBins();            // the team's materials (design 29): material -> number, kept from shop to shop
+    // what the machines do right now. decon: {p, i, st, t, d}, bench: {p, r = recipe number, t, d}; t of d seconds are done
+    this.jobs = { decon: null, bench: null };
+    this.ups = new Map();               // host: name -> upgrades of somebody who left, for when they come back
     this.log = { paid: 0, sold: 0 };    // this round's money, for the receipt at the door
     this.sum = null; this.leaveT = 0;   // TRANSITION: that receipt, and the seconds so far
-    this.spots = { till: null, cabs: [], door: null };
+    this.spots = { till: null, cabs: [], door: null, decon: null, bench: null };
     this.place = 'store';               // 'store': no bare fists at all | 'arena': you punch and block with them
     this.players = new Map();          // pid -> player
     this.objects = new Map();          // oid -> floor item {o, i, st, x, y, z, q:[x,y,z,w], moving}
@@ -75,6 +80,8 @@ export class Session {
     T.on('PLACE', m => { if (!this.isHost) this.setPlace(m.v); });
     T.on('GOT', m => this.call('got', m.p, { i: m.i, st: m.st || 0 }));
     T.on('STORE', m => { if (this.isHost) return; this.store = m.l.map(dec); this.wallet = m.w; this.call('store'); this.call('wallet'); });
+    T.on('WORK', m => { if (!this.isHost) this.setWork(m); });
+    T.on('MADE', m => { if (!this.isHost) this.call('made', m); });
     T.on('MONEY', m => { if (!this.isHost) this.call('money', m); });
     T.on('OUT', m => { if (this.isHost) return; for (const p of this.players.values()) p.out = m.l.includes(p.pid); this.call('out'); });
     T.on('TRANSITION', m => this.onTransition(m));
@@ -88,7 +95,7 @@ export class Session {
   // ---------- players and inventory ----------
   newPlayer(pid, name) {
     return { pid, name: String(name || pid).slice(0, 16), ready: false, out: false, ack: true, pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, crouch: 0, fl: 0,
-      hands: [null, null], pack: emptyPack(), lastIn: 0, inSeq: 0, spect: false };
+      hands: [null, null], pack: emptyPack(), up: { slots: 0, kg: 0 }, lastIn: 0, inSeq: 0, spect: false };
   }
   weight(p) {
     let w = 0; const seen = new Set();
@@ -115,7 +122,7 @@ export class Session {
     else p.pack[freeSlot(p)] = inst;
   }
   invMsg(p) {
-    return { t: 'INV', p: p.pid, h: [enc(p.hands[0]), enc(p.hands[1])], k: emptyPack().map((_, k) => enc(p.pack[k])) };
+    return { t: 'INV', p: p.pid, h: [enc(p.hands[0]), enc(p.hands[1])], k: emptyPack(p).map((_, k) => enc(p.pack[k])), b: [p.up.slots, p.up.kg] };
   }
 
   // ---------- host: rooms and rounds ----------
@@ -136,6 +143,7 @@ export class Session {
   allReady() { for (const p of this.players.values()) if (!p.ready && p.pid !== 'p0') return false; return true; }
   startRound(seed = newSeed()) {
     if (!this.isHost) return;
+    this.finishJobs();
     this.round++;
     this.seed = seed >>> 0;
     this.tier = TIER_OF[this.sizePick] || null;
@@ -158,10 +166,10 @@ export class Session {
     this.pending.clear(); this.pendingGrab.clear();
     // what is not paid for stays behind in the old shop, the team's own things come along
     const keep = x => (x && !x.pr ? x : null);
-    for (const p of this.players.values()) { p.hands = p.hands.map(keep); p.pack = emptyPack().map((_, k) => keep(p.pack[k])); p.out = false; }
+    for (const p of this.players.values()) { p.hands = p.hands.map(keep); p.pack = emptyPack(p).map((_, k) => keep(p.pack[k])); p.out = false; }
     this.log = { paid: 0, sold: 0 };
-    const at = f => ({ x: f.cx, z: f.cz }), till = this.L.fixtures.find(f => f.kind === 'till');
-    this.spots = { till: till ? at(till) : null, cabs: this.L.fixtures.filter(f => f.kind === 'cabinet').map(at), door: this.L.spawn.door };
+    const at = f => (f ? { x: f.cx, z: f.cz } : null), one = kind => at(this.L.fixtures.find(f => f.kind === kind));
+    this.spots = { till: one('till'), cabs: this.L.fixtures.filter(f => f.kind === 'cabinet').map(at), door: this.L.spawn.door, decon: one('decon'), bench: one('workbench') };
     this.call('layout', this.L);
   }
   // the shop or the arena (the raid); the host decides
@@ -183,6 +191,8 @@ export class Session {
     if (!this.isHost) return;
     if (m.v !== VERSION || m.dv !== DATA_VERSION) { this.net.send(from, { t: 'REJECT', why: 'net.version' }); return; }
     const p = this.newPlayer(from, m.name);
+    if (this.ups.has(p.name)) { p.up = this.ups.get(p.name); this.ups.delete(p.name); }       // back again: the bigger backpack too
+    p.pack = emptyPack(p);
     this.players.set(from, p);
     if (this.state === 'SHOP') this.spawnPlayer(p, this.players.size - 1);
     this.net.send(from, this.welcomeMsg(from));
@@ -193,7 +203,7 @@ export class Session {
   welcomeMsg(pid) {
     return {
       t: 'WELCOME', pid, st: this.state, rd: this.round, sd: this.seed, tier: this.tier, dg: this.digest, w: this.wallet,
-      c: this.counts ? Array.from(this.counts) : null, size: this.sizePick, pla: this.place, so: this.store.map(enc),
+      c: this.counts ? Array.from(this.counts) : null, size: this.sizePick, pla: this.place, so: this.store.map(enc), wk: this.workMsg(),
       pl: [...this.players.values()].map(p => [p.pid, p.name, p.ready ? 1 : 0, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.out ? 1 : 0]),
       ob: [...this.objects.values()].map(o => [o.o, o.i, o.x, o.y, o.z, ...o.q, o.st || 0, o.pr || 0]),
     };
@@ -209,6 +219,7 @@ export class Session {
         this.addObject(x.i, p.pos.x + (Math.random() - 0.5) * 0.4, (p.pos.y || 0) + 1.0, p.pos.z + (Math.random() - 0.5) * 0.4, [0, 0, 0], [0, 0, 0, 1], x.st, x.pr);
       }
     }
+    if (p.up.slots || p.up.kg) this.ups.set(p.name, p.up);
     this.players.delete(pid);
     this.net.broadcast({ t: 'LEFT', p: pid });
     this.call('left', pid);
@@ -222,6 +233,7 @@ export class Session {
     this.me = m.pid; this.net.id = m.pid;
     this.state = m.st; this.round = m.rd; this.seed = m.sd; this.tier = m.tier; this.wallet = m.w; this.sizePick = m.size;
     this.store = (m.so || []).map(dec);
+    if (m.wk) this.setWork(m.wk);
     this.players.clear();
     for (const [pid, name, ready, x, y, z, yaw] of m.pl) { const p = this.newPlayer(pid, name); p.ready = !!ready; p.pos = { x, y, z }; p.yaw = yaw; this.players.set(pid, p); }
     if (m.st === 'SHOP') {
@@ -275,6 +287,7 @@ export class Session {
   onState(m) {
     if (this.isHost) return;
     if (this.wallet !== m.w) { this.wallet = m.w; this.call('wallet'); }
+    if (m.wk) this.setWork(m.wk);
     if (m.rd !== this.round || m.sd !== this.seed) return;          // a round change is on its way
     if (m.c && this.counts && m.c.length === this.counts.length) {
       for (let s = 0; s < m.c.length; s++) if (this.counts[s] !== m.c[s]) { this.counts[s] = m.c[s]; this.call('stock', s, this.shownCount(s)); }
@@ -285,6 +298,7 @@ export class Session {
     if (!p) { p = this.newPlayer(m.p, m.p); this.players.set(m.p, p); }
     p.hands = [dec(m.h[0]), dec(m.h[1])];
     if (p.hands[0] && p.hands[1] && p.hands[0].u === p.hands[1].u) p.hands[1] = p.hands[0];
+    if (m.b) p.up = { slots: m.b[0], kg: m.b[1] };
     p.pack = m.k.map(dec);
     // this answer may be older than moves still on their way to the host: keep showing those
     if (m.p === this.me) for (const r of this.pending.values()) if (r.t === 'MOVE' || r.t === 'SORT') OWN[r.t](p, r.m);
@@ -392,7 +406,7 @@ export class Session {
       const it = ITEMS[s.it];
       if (!it.pickable) return { ok: false, why: 'deny.heavy' };
       if (!near(s.x, s.z, LIMITS.grabDist)) return { ok: false, why: 'deny.far' };
-      if (this.weight(p) + it.mass > CARRY.maxKg) return { ok: false, why: 'deny.weight' };
+      if (this.weight(p) + it.mass > maxKgOf(p)) return { ok: false, why: 'deny.weight', n: maxKgOf(p) };
       const where = this.placeFor(p, it);
       if (!where) return { ok: false, why: 'deny.full' };
       this.counts[m.s]--;
@@ -440,7 +454,7 @@ export class Session {
       const it = ITEMS[ob.i];
       if (!it.pickable) return { ok: false, why: 'deny.heavy' };
       if (!near(ob.x, ob.z, LIMITS.grabDist)) return { ok: false, why: 'deny.far' };
-      if (this.weight(p) + massOf(it, ob.st) > CARRY.maxKg) return { ok: false, why: 'deny.weight' };
+      if (this.weight(p) + massOf(it, ob.st) > maxKgOf(p)) return { ok: false, why: 'deny.weight', n: maxKgOf(p) };
       const where = this.placeFor(p, it);
       if (!where) return { ok: false, why: 'deny.full' };
       this.objects.delete(m.o);
@@ -456,7 +470,7 @@ export class Session {
       if (!q || q === p || !f || f.where !== 'h') return { ok: false, why: 'deny.bad' };
       if (!near(q.pos.x, q.pos.z, LIMITS.giveDist)) return { ok: false, why: 'deny.far' };
       const it = ITEMS[f.inst.i], where = this.placeFor(q, it);
-      if (this.weight(q) + massOf(it, f.inst.st) > CARRY.maxKg) return { ok: false, why: 'deny.theirWeight' };
+      if (this.weight(q) + massOf(it, f.inst.st) > maxKgOf(q)) return { ok: false, why: 'deny.theirWeight' };
       if (!where) return { ok: false, why: 'deny.theirFull' };
       this.removeInst(p, m.u);
       this.put(q, f.inst, where);
@@ -471,7 +485,7 @@ export class Session {
       if (!till || !near(till.x, till.z, LIMITS.grabDist)) return { ok: false, why: 'deny.far' };
       if (!cart.length) return { ok: false, why: 'deny.noCart' };
       if (n > this.wallet) return { ok: false, why: 'deny.money', n: n - this.wallet };
-      if (this.store.filter(x => !x).length < cart.length) return { ok: false, why: 'deny.storeFull' };
+      if (this.room() < cart.length) return { ok: false, why: 'deny.storeFull' };
       for (const x of cart) { this.removeInst(p, x.u); this.store[this.store.indexOf(null)] = { u: x.u, i: x.i, st: x.st || 0, pr: 0 }; }
       this.wallet -= n; this.log.paid += n;
       this.sendInv(p); this.sendStore();
@@ -491,7 +505,7 @@ export class Session {
         this.tellMoney({ k: 'sold', p: p.pid, n, i: x.i });
         return { ok: true, n };
       }
-      if (this.weight(p) + massOf(it, x.st) > CARRY.maxKg) return { ok: false, why: 'deny.weight' };
+      if (this.weight(p) + massOf(it, x.st) > maxKgOf(p)) return { ok: false, why: 'deny.weight', n: maxKgOf(p) };
       const where = this.placeFor(p, it);
       if (!where) return { ok: false, why: 'deny.full' };
       this.store[m.k] = null;
@@ -504,10 +518,38 @@ export class Session {
       if (!f) return { ok: false, why: 'deny.bad' };
       if (!this.nearCabinet(near)) return { ok: false, why: 'deny.far' };
       if (f.inst.pr) return { ok: false, why: 'deny.notPaid' };
-      if (k < 0) return { ok: false, why: 'deny.storeFull' };
+      if (this.room() < 1) return { ok: false, why: 'deny.storeFull' };
       this.removeInst(p, m.u);
       this.store[k] = f.inst;
       this.sendInv(p); this.sendStore();
+      return { ok: true };
+    }
+    if (t === 'DECON') {          // {u}: from your hands or backpack, or {k, u}: place in the storage. It starts at once and cannot be stopped (9.1)
+      const at = this.spots.decon, own = Number.isInteger(m.k) ? null : this.findInst(p, m.u), x = own ? own.inst : this.store[m.k];
+      if (!at || !near(at.x, at.z, LIMITS.grabDist)) return { ok: false, why: 'deny.far' };
+      if (this.jobs.decon) return { ok: false, why: 'deny.busy' };
+      if (!x || x.u !== m.u) return { ok: false, why: 'deny.gone' };
+      if (x.pr) return { ok: false, why: 'deny.notPaid' };
+      const out = Object.keys(yieldOf(x));
+      if (!out.length) return { ok: false, why: 'deny.noParts' };
+      if (out.every(q => this.bins[q] >= BIN)) return { ok: false, why: 'deny.binsFull' };
+      if (own) { this.removeInst(p, m.u); this.sendInv(p); } else { this.store[m.k] = null; this.sendStore(); }
+      this.jobs.decon = { p: p.pid, i: x.i, st: x.st || 0, t: 0, d: deconTime(massOf(ITEMS[x.i], x.st)) };
+      this.sendWork();
+      return { ok: true };
+    }
+    if (t === 'CRAFT') {          // {k: recipe number}: the bench takes the materials from the bins right away (9.0, connected storage)
+      const at = this.spots.bench, r = RECIPES[m.k];
+      if (!r) return { ok: false, why: 'deny.bad' };
+      if (!at || !near(at.x, at.z, LIMITS.grabDist)) return { ok: false, why: 'deny.far' };
+      if (this.jobs.bench) return { ok: false, why: 'deny.busy' };
+      if (r.up && p.up[r.up] >= UP_MAX) return { ok: false, why: 'deny.upMax' };
+      if (!hasAll(this.bins, r.need)) return { ok: false, why: 'deny.noMats' };
+      if (r.item && this.room() < 1) return { ok: false, why: 'deny.storeFull' };
+      if (r.mat && this.bins[r.mat] >= BIN) return { ok: false, why: 'deny.binsFull' };
+      for (const [q, n] of Object.entries(r.need)) this.bins[q] -= n;
+      this.jobs.bench = { p: p.pid, name: p.name, r: m.k, t: 0, d: r.time };
+      this.sendWork();
       return { ok: true };
     }
     if (t === 'READY') {          // {v}: at the front door, ready to go or not after all (10.3)
@@ -527,6 +569,55 @@ export class Session {
   }
   nearCabinet(near) { return this.spots.cabs.some(c => near(c.x, c.z, LIMITS.grabDist)); }
   sendStore() { this.net.broadcast({ t: 'STORE', l: this.store.map(enc), w: this.wallet }); this.call('store'); this.call('wallet'); }
+  // free places in the storage. What the bench is making has its place already, so nobody can fill it meanwhile
+  room() { const j = this.jobs.bench; return this.store.filter(x => !x).length - (j && RECIPES[j.r].item ? 1 : 0); }
+
+  // ---------- the deconstructor and the workbench (design 9 and 29) ----------
+  workMsg() {
+    const { decon: a, bench: b } = this.jobs;
+    return { t: 'WORK', b: MATS.map(q => this.bins[q]), d: a ? [a.p, a.i, a.st, r3(a.t), a.d] : 0, w: b ? [b.p, b.r, r3(b.t), b.d] : 0 };
+  }
+  sendWork() { this.net.broadcast(this.workMsg()); this.call('work'); }
+  setWork(m) {                  // client
+    const look = () => JSON.stringify([this.bins, this.jobs.decon && [this.jobs.decon.p, this.jobs.decon.i], this.jobs.bench && [this.jobs.bench.p, this.jobs.bench.r]]), was = look();
+    MATS.forEach((q, k) => { this.bins[q] = m.b[k] || 0; });
+    this.jobs.decon = m.d ? { p: m.d[0], i: m.d[1], st: m.d[2], t: m.d[3], d: m.d[4] } : null;
+    this.jobs.bench = m.w ? { p: m.w[0], r: m.w[1], t: m.w[2], d: m.w[3] } : null;
+    if (look() !== was) this.call('work');
+  }
+  // every machine, every frame in the shop: the clocks run everywhere (for the pictures), only the host ends a job
+  workTick(dt) {
+    for (const k of ['decon', 'bench']) {
+      const j = this.jobs[k];
+      if (!j) continue;
+      j.t = Math.min(j.d, j.t + dt);
+      if (this.isHost && j.t >= j.d) this.finishJob(k);
+    }
+  }
+  finishJob(k) {
+    const j = this.jobs[k], add = (q, n) => { const was = this.bins[q]; this.bins[q] = Math.min(BIN, was + n); return this.bins[q] - was; };
+    if (!this.isHost || !j) return;
+    this.jobs[k] = null;
+    const m = { k, p: j.p };
+    if (k === 'decon') {        // what does not fit into a full bin is thrown away
+      m.i = j.i; m.o = Object.entries(yieldOf(j)).map(([q, n]) => [q, add(q, n)]).filter(e => e[1] > 0);
+    } else {
+      const r = RECIPES[j.r]; m.r = j.r;
+      if (r.item) { this.store[this.store.indexOf(null)] = { u: this.uid++, i: ITEM[r.item].idx, st: 0, pr: 0 }; this.sendStore(); }
+      else if (r.mat) add(r.mat, r.n);
+      else this.upgrade(j, r.up);
+    }
+    this.sendWork();
+    this.net.broadcast({ t: 'MADE', ...m }); this.call('made', m);
+  }
+  finishJobs() { this.finishJob('decon'); this.finishJob('bench'); }
+  upgrade(j, what) {            // a bigger or stronger backpack for the player who made it, for the whole session (27.8)
+    const p = this.players.get(j.p);
+    if (p && p.name === j.name) { p.up[what] = Math.min(UP_MAX, p.up[what] + 1); p.pack = emptyPack(p).map((_, k) => p.pack[k] || null); this.sendInv(p); return; }
+    const up = this.ups.get(j.name) || { slots: 0, kg: 0 };                   // left meanwhile: it waits for them
+    up[what] = Math.min(UP_MAX, up[what] + 1); this.ups.set(j.name, up);
+  }
+
   tellMoney(m) { this.net.broadcast({ t: 'MONEY', ...m }); this.call('money', m); }
 
   // ---------- leaving through the front door (design 10.3, 11) ----------
@@ -539,6 +630,7 @@ export class Session {
   }
   leave() {
     if (!this.isHost || this.state !== 'SHOP') return;
+    this.finishJobs();
     let lost = 0, forgot = 0;
     for (const p of this.players.values()) { lost += cartOf(p).length; p.ack = p.pid === this.me; }
     for (const o of this.objects.values()) if (o.pr) lost++; else if (!ruined(o.i, o.st)) forgot++;
@@ -625,7 +717,7 @@ export class Session {
     }
     if (this.fullT >= RATES.fullState && this.state === 'SHOP') {
       this.fullT = 0;
-      this.net.broadcast({ t: 'STATE', st: this.state, rd: this.round, sd: this.seed, w: this.wallet, c: Array.from(this.counts) });
+      this.net.broadcast({ t: 'STATE', st: this.state, rd: this.round, sd: this.seed, w: this.wallet, c: Array.from(this.counts), wk: this.workMsg() });
     }
   }
   onSnap(m) {

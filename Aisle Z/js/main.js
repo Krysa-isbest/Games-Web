@@ -1,13 +1,14 @@
-// Slices 1 and 2 (design 23): the shop, stock you can take and put back, dropped and thrown items, two to four players
-// over PeerJS; paying at the till, the team's storage, selling, and leaving together through the front door. This file connects the parts: session (rules and sync) -> world views (shop, stock, loose items, other
-// players, your arms), input, menus, and the frame loop.
+// Slices 1 to 3 (design 23): the shop, stock you can take and put back, dropped and thrown items, two to four players
+// over PeerJS; paying at the till, the team's storage, selling, and leaving together through the front door; the
+// deconstructor and the workbench in the backroom. This file connects the parts: session (rules and sync) -> world views
+// (shop, stock, loose items, other players, your arms), input, menus, and the frame loop.
 import * as THREE from 'three';
-import { RATES, STORE, slotOf } from './config.js';
+import { RATES, STORE, CARRY, slotOf } from './config.js';
 import { SET, loadSettings } from './core/settings.js';
 import { t, setLang, defaultLang, applyDom, itemName, kg, money, getLang } from './core/i18n.js';
 import { newSeed } from './core/rng.js';
 import { generate } from './gen/generate.js';
-import { ITEMS } from './data/items.js';
+import { ITEMS, ITEM } from './data/items.js';
 import { MOODS } from './data/sections.js';
 import { dimsOf } from './data/shapes.js';
 import { reactOf, massOf } from './data/models.js';
@@ -15,7 +16,8 @@ import { NET, on, send, broadcast, hostRoom, joinRoom, leaveNet } from './net/ne
 import { Session, throwSpeed, BLOCKING, LOOKING } from './game/session.js';
 import { loadPhysics, Physics } from './game/physics.js';
 import { LocalPlayer, slotGrid, thingsOf, findTarget } from './game/player.js';
-import { cartOf, costOf, carried } from './game/carry.js';
+import { cartOf, costOf, carried, slotsOf, sprintKgOf } from './game/carry.js';
+import { MATERIALS, RECIPES, emptyBins, yieldOf } from './game/craft.js';
 import { ViewModel } from './game/viewmodel.js';
 import { Avatars } from './game/avatars.js';
 import { buildShop } from './world/build.js';
@@ -25,9 +27,11 @@ import { loadFixtures, loadItems, redrawLabels } from './world/models.js';
 import { Effects } from './world/effects.js';
 import { Marks } from './world/marks.js';
 import { Counter } from './world/counter.js';
+import { Backroom } from './world/backroom.js';
 import { ItemPics } from './world/itempics.js';
 import { makeRenderer, applyScale, Lights } from './world/env.js';
 import { Hud, instName, slotKey } from './ui/hud.js';
+import { matText, recipeName } from './ui/bench.js';
 import { Menu, SettingsBoard } from './ui/menu.js';
 import { LeaveScreen } from './ui/leave.js';
 
@@ -35,10 +39,10 @@ const $ = id => document.getElementById(id);
 const Y = new THREE.Vector3(0, 1, 0);
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _m = new THREE.Matrix4(), _f = new THREE.Vector3();
 
-let renderer, scene, camera, lights, atlas, pmats, stock, pool, fx, vm, avatars, physics, player, hud, menu, board, canvas, pics, marks, counter, leaving;
+let renderer, scene, camera, lights, atlas, pmats, stock, pool, fx, vm, avatars, physics, player, hud, menu, board, canvas, pics, marks, counter, backroom, leaving;
 let session = null, L = null, shop = null, grid = null, shownFn = () => 0;
 let mode = 'menu';                 // 'menu' (menu, lobby) | 'game' (in the shop)
-let things = [], unpaidAt = -1e9;   // the till, cabinets and front door to aim at | when the door last warned about unpaid things
+let things = [], unpaidAt = -1e9;   // the till, cabinets, machines and front door to aim at | when the door last warned about unpaid things
 let target = null, menuT = 0, suppressPause = false, joinTimer = 0;
 const floor = new Map();           // oid -> {h, settled}
 const names = new Map();           // pid -> name, for "joined" / "left" messages
@@ -60,6 +64,7 @@ function buildVisuals() {
   stock.build(L, shownFn, getLang());
   counter.build(shop, L);
   counter.setStore(session ? session.store : []);
+  backroom.build(L, session ? session.bins : emptyBins());
   refreshTill(); refreshOut();
 }
 // real models of the sections this shop sells: until a file is here its items are simple shapes
@@ -93,7 +98,7 @@ const transport = () => ({
   send: (to, m) => send(to, m), broadcast: m => broadcast(m), on: (type, fn) => on(type, fn),
 });
 const me = () => session?.players.get(session.me) || null;
-function refreshCarry() { const m = me(); if (m) hud.setCarry(m, session.weight(m)); }
+function refreshCarry() { const m = me(); if (m) { hud.setCarry(m, session.weight(m)); hud.refreshBox(session, m); } }
 // your unpaid things on the till's display and in the HUD, and what the whole team still has to pay
 function refreshTill() {
   if (!session) { counter.setTill({ cart: 0, n: 0, team: 0, wallet: 0 }); return; }
@@ -119,8 +124,22 @@ const hooks = {
     hud.setRound(session.round, layout.tier, moodName());
   },
   stock: (s, c) => stock.setCount(s, c),
-  store: () => { fetchFor(session.store); counter.setStore(session.store); if (hud.box.open) hud.box.update(session.store, session.wallet); },
+  store: () => { fetchFor(session.store); counter.setStore(session.store); hud.refreshBox(session, me()); },
   wallet: () => refreshTill(),
+  // the bins changed, or a machine starts or stops
+  work: () => {
+    const { decon: d, bench: b } = session.jobs;
+    fetchFor([d, b && RECIPES[b.r].item && { i: ITEM[RECIPES[b.r].item].idx }]);
+    backroom.setBins(session.bins); hud.refreshBox(session, me());
+  },
+  // a machine is done: k 'decon' {i, o: [[material, n], ...]} or 'bench' {r}
+  made: m => {
+    const mine = m.p === session.me, name = session.players.get(m.p)?.name || '?', r = m.k === 'bench' ? RECIPES[m.r] : null;
+    const what = r ? recipeName(r) + (r.mat ? ' ' + r.n + '×' : '') : m.o.length ? matText(m.o) : t('deny.binsFull');
+    if (mine) message(r ? (r.up ? 'bench.doneUp' : 'bench.done') : 'decon.done', { what });
+    else message(r ? 'bench.doneBy' : 'decon.doneBy', { name, what });
+    backroom.done(m.k, what, r ? [MATERIALS[Object.keys(r.need)[0]]] : m.o.map(e => MATERIALS[e[0]]));
+  },
   // somebody paid or sold something
   money: m => {
     const mine = m.p === session.me, name = session.players.get(m.p)?.name || '?', n = money(m.n);
@@ -158,7 +177,7 @@ const hooks = {
     if (session.isHost) physics.removeItem(o.o);
   },
   result: (kind, ok, why, req, m) => {
-    if (!ok && why) hud.toast(why, { n: money(m.n || 0) });
+    if (!ok && why) hud.toast(why, { n: why === 'deny.weight' ? kg(m.n || CARRY.maxKg) : money(m.n || 0) });
     if (!ok && kind === 'PAY') counter.flash(t(why, { n: money(m.n || 0) }), true);
     if (ok && (kind === 'PUT' || kind === 'STOW')) play('put');
     if (ok && kind === 'TAKE') vm.play('grab', 0);
@@ -304,7 +323,15 @@ function doUse() {
   } else if (target.type === 'cabinet') {
     const x = ownHeld();
     if (x) session.request('STOW', { u: x.u }); else openBox('store');
-  } else if (target.type === 'door') {
+  } else if (target.type === 'decon') {
+    const x = ownHeld();
+    if (!x) { openBox('decon'); return; }
+    if (session.jobs.decon) { hud.toast('deny.busy'); return; }
+    if (!Object.keys(yieldOf(x)).length) { hud.toast('deny.noParts'); return; }
+    play('put', me().hands[0]?.u === x.u ? 0 : 1);
+    session.request('DECON', { u: x.u });
+  } else if (target.type === 'bench') openBox('bench');
+  else if (target.type === 'door') {
     const go = !me().out, sum = costOf(cartOf(me())), t0 = performance.now();
     if (go && sum && t0 - unpaidAt > 6000) { unpaidAt = t0; hud.toast('door.unpaid', { n: money(sum) }); return; }        // the second press goes without it
     unpaidAt = -1e9;
@@ -314,15 +341,17 @@ function doUse() {
 }
 // something in your hands that is paid for and can go into the cabinet
 const ownHeld = () => me()?.hands.find(x => x && !x.pr) || null;
-// the storage list (mode 'store') or selling at the till ('sell'): the mouse is needed
+// the storage list ('store'), selling at the till ('sell'), the list at the deconstructor ('decon') or the workbench: the mouse is needed
 function openBox(how) {
   if (!player.locked) return;
   suppressPause = true;
   document.exitPointerLock();
-  hud.openBox(how, session.store, session.wallet);
+  if (how === 'bench') fetchFor(RECIPES.filter(r => r.item).map(r => ({ i: ITEM[r.item].idx })));       // pictures on the slips
+  hud.openBox(how, session, me());
 }
 function doPutBack() {
   if (target?.type === 'cabinet') { openBox('store'); return; }
+  if (target?.type === 'decon') { openBox('decon'); return; }
   const inst = me()?.hands[0];
   if (!inst || !target || target.type !== 'slot') return;
   if (target.put) { session.request('PUT', { s: target.slot, u: inst.u }); return; }
@@ -348,6 +377,7 @@ function doDrop(inst, throwIt) {
 // number keys: the thing in that place of the backpack and the thing in your hand change places
 function useSlot(k) {
   const m = me(), x = m?.pack[k], held = m?.hands[0] || m?.hands[1];
+  if (!m || k >= slotsOf(m)) return;
   if (x) session.request('MOVE', { u: x.u, dst: 'main' });
   else if (held) session.request('MOVE', { u: held.u, dst: 'pack', k });
   else return;
@@ -456,7 +486,8 @@ function step(dt) {
   if (mode === 'game' && session && session.state === 'SHOP' && L) {
     const m = me();
     player.enabled = !hud.invOpen && !board.open;
-    player.update(dt, m ? session.weight(m) : 0);
+    player.update(dt, m ? session.weight(m) : 0, sprintKgOf(m));
+    session.workTick(dt);
     const keys = player.enabled && player.locked;
     vm.wantBlock = keys && player.held(SET.keys.block); vm.wantLook = keys && player.held(SET.keys.look);
     session.localMove(player.pos, player.yaw, player.pitch, player.crouch, (vm.blocking ? BLOCKING : 0) | (vm.looking ? LOOKING : 0));
@@ -499,13 +530,23 @@ function updateTarget() {
     hud.setPrompt({ name: session.players.get(target.pid)?.name || '?', price: null, meta: instName(m.hands[0] || m.hands[1]), keys: [{ k: K.use, label: t('hud.give') }] });
   } else if (target?.type === 'till') {
     stock.hideOutline();
-    const cart = cartOf(m), sum = costOf(cart), short = sum - session.wallet, free = STORE.places - session.store.filter(Boolean).length;
+    const cart = cartOf(m), sum = costOf(cart), short = sum - session.wallet, free = session.room();
     if (!cart.length) hud.setPrompt({ name: t('till.name'), price: null, meta: t('till.nothing'), keys: [{ k: K.use, label: t('till.sell') }] });
     else hud.setPrompt({ name: t('till.name'), price: sum, meta: t('till.pieces', { n: cart.length }), keys: [short > 0 ? { label: t('deny.money', { n: money(short) }), bad: true } : free < cart.length ? { label: t('deny.storeFull'), bad: true } : { k: K.use, label: t('till.pay') }] });
   } else if (target?.type === 'cabinet') {
     stock.hideOutline();
     const own = ownHeld(), n = session.store.filter(Boolean).length;
     hud.setPrompt({ name: t('store.title'), price: null, meta: n + '/' + STORE.places, keys: own ? [{ k: K.use, label: t('store.put', { item: instName(own) }) }, { k: K.putBack, label: t('store.open') }] : [{ k: K.use, label: t('store.open') }] });
+  } else if (target?.type === 'decon') {
+    stock.hideOutline();
+    const own = ownHeld(), j = session.jobs.decon, out = own ? Object.entries(yieldOf(own)) : [], list = { k: K.putBack, label: t('decon.list') };
+    if (j) hud.setPrompt({ name: t('decon.title'), price: null, meta: itemName(ITEMS[j.i]), keys: [{ label: t('decon.working'), bad: true }] });
+    else if (own) hud.setPrompt({ name: t('decon.title'), price: null, meta: out.length ? '→ ' + matText(out) : '', keys: [out.length ? { k: K.use, label: t('decon.put', { item: instName(own) }) } : { label: t('deny.noParts'), bad: true }, list] });
+    else hud.setPrompt({ name: t('decon.title'), price: null, meta: m?.hands[0] || m?.hands[1] ? t('deny.notPaid') : t('decon.hint'), keys: [{ k: K.use, label: t('decon.list') }] });
+  } else if (target?.type === 'bench') {
+    stock.hideOutline();
+    const j = session.jobs.bench;
+    hud.setPrompt({ name: t('bench.title'), price: null, meta: j ? t('bench.working') + ' ' + recipeName(RECIPES[j.r]) : t('bench.hint'), keys: [{ k: K.use, label: t('bench.open') }] });
   } else if (target?.type === 'door') {
     stock.hideOutline();
     const names = [...session.players.values()].filter(p => !p.out).map(p => p.name).join(', ');
@@ -556,6 +597,8 @@ function draw(dt) {
     fx.update(dt);
     marks.update(dt);
     counter.update(dt);
+    backroom.update(dt, session.jobs);
+    hud.tick();
     avatars.update(dt, session);
     vm.update(dt, player.moving, camera);
   } else if (mode === 'game' && session?.state === 'TRANSITION') counter.update(dt);
@@ -617,6 +660,7 @@ async function boot() {
   fx = new Effects(scene, camera);
   marks = new Marks(scene, camera);
   counter = new Counter(scene, pool);
+  backroom = new Backroom(scene, pool, fx);
   leaving = new LeaveScreen();
   vm = new ViewModel(pmats); vm.setEnv(lights.env);
   // your own swing: the others see it, it whooshes, and a wall or a shelf stops it
@@ -642,6 +686,8 @@ async function boot() {
     close: () => toggleInv(),
     take: (k, u) => session?.request('TAKE', { k, u }),
     sell: (k, u) => session?.request('SELL', { k, u }),
+    decon: (k, u) => session?.request('DECON', { k, u }),
+    craft: k => session?.request('CRAFT', { k }),
   }, pics);
   menu = new Menu({
     host: hostGame, join: joinGame, solo: soloGame,

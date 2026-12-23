@@ -1,4 +1,4 @@
-// The backpack screen (design 26.8): two hands and eight places. Everything can be done by dragging, by clicking, and by
+// The backpack screen (design 26.8): two hands and eight places, up to twelve with upgrades from the workbench. Everything can be done by dragging, by clicking, and by
 // keys. Drag an item to a hand or a place (what is there swaps), or out of the backpack to put it on the floor. While
 // you drag, places that can take the item are green, others are dark and say why. The rules are carry.js.
 import { t, kg, money, getLang } from '../core/i18n.js';
@@ -6,8 +6,8 @@ import { SET } from '../core/settings.js';
 import { ITEMS } from '../data/items.js';
 import { SECTIONS } from '../data/sections.js';
 import { massOf } from '../data/models.js';
-import { CARRY, PLAYER } from '../config.js';
-import { canMove, quickTarget, isTwo, ruined } from '../game/carry.js';
+import { CARRY } from '../config.js';
+import { canMove, quickTarget, isTwo, ruined, slotsOf, maxKgOf, sprintKgOf } from '../game/carry.js';
 import { instName, keyName, slotKey } from './hud.js';
 
 const $ = id => document.getElementById(id);
@@ -29,7 +29,7 @@ export class Backpack {
     this.hover = null;                // the cell under the mouse
     this.press = null; this.drag = null; this.noClick = false;
     this.cells = [{ kind: 'off' }, { kind: 'main' }];
-    for (let k = 0; k < CARRY.packSlots; k++) this.cells.push({ kind: 'pack', k });
+    for (let k = 0; k < CARRY.mostSlots; k++) this.cells.push({ kind: 'pack', k });
     this.cells.forEach((c, n) => this.makeCell(c, n));
     this.ghost = $('dragGhost');
     this.gPic = el('img', 'c-pic', this.ghost); this.gName = el('span', 'c-name', this.ghost);
@@ -94,8 +94,9 @@ export class Backpack {
     this.me = me;
     if (this.sel && !this.find(this.sel)) this.sel = 0;
     if (this.drag && !this.find(this.drag.u)) this.cancel();       // taken away meanwhile
-    const two = isTwo(me);
+    const two = isTwo(me), most = maxKgOf(me), sprint = sprintKgOf(me);
     for (const c of this.cells) {
+      c.el.hidden = c.kind === 'pack' && c.k >= slotsOf(me);
       const x = this.inst(c), it = x ? ITEMS[x.i] : null, held = !!(two && c.kind === 'off');
       c.el.classList.toggle('empty', !x);
       c.el.classList.toggle('both', held);
@@ -109,12 +110,12 @@ export class Backpack {
       c.u = u;
     }
     const n = me.pack.filter(Boolean).length;
-    setText($('invCount'), `${n}/${CARRY.packSlots}`);
-    setText($('invWeight'), `${kg(weight)} / ${kg(CARRY.maxKg)}`);
-    $('invBar').style.width = Math.min(100, weight / CARRY.maxKg * 100) + '%';
-    $('invTick').style.left = PLAYER.sprintMaxKg / CARRY.maxKg * 100 + '%';
-    $('invMeter').classList.toggle('slow', weight > PLAYER.sprintMaxKg);
-    setText($('invSlow'), weight > PLAYER.sprintMaxKg ? t('hud.noSprint') : '');
+    setText($('invCount'), `${n}/${slotsOf(me)}`);
+    setText($('invWeight'), `${kg(weight)} / ${kg(most)}`);
+    $('invBar').style.width = Math.min(100, weight / most * 100) + '%';
+    $('invTick').style.left = sprint / most * 100 + '%';
+    $('invMeter').classList.toggle('slow', weight > sprint);
+    setText($('invSlow'), weight > sprint ? t('hud.noSprint') : '');
     $('invSort').disabled = n < 1;
     this.paint();
   }
@@ -212,7 +213,7 @@ export class Backpack {
     else if (code === K.use) { if (x) this.quick(x.u); }
     else if (n >= 0) { if (x) this.go(x.u, 'pack', n); }
     else if (code.startsWith('Arrow')) {
-      const now = document.activeElement?.dataset?.cell, i = now === undefined ? -1 : +now, last = this.cells.length - 1;
+      const now = document.activeElement?.dataset?.cell, i = now === undefined ? -1 : +now, last = 1 + slotsOf(this.me);
       let to = i < 0 ? 2 : i;
       if (i >= 0) {
         if (code === 'ArrowLeft') to = Math.max(0, i - 1);

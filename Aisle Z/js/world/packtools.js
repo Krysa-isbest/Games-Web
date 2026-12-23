@@ -25,6 +25,16 @@ own('machete', 40, 134, '', ['#3c5a34', '#22262a', '#8a9098', '#c4cad0'], plain(
 own('crowbar', 40, 700, '', ['#1f5fa8', '#24282e', '#c4cad0', '#8a9098'], plain('#1f5fa8'), plain('#c4cad0'));
 own('sledgehammer', 44, 890, '', ['#3a4048', '#f2b01c', '#e6c48c', '#efd6a4'], woodSkin(ASH), plain('#3a4048'));
 own('hunting_knife', 28, 116, '', ['#5a3a20', '#24282e', '#7a4a26', '#c4a070'], woodSkin(DARKWOOD), blade(0.62, null, (c, W, H) => rect(c, 'rgba(40,50,60,0.45)', W * 0.3, H * 0.3, W * 0.09, H * 0.6)), { BW: 33, BH: 174 });
+// from the workbench: a strip of old steel with rust and file marks, the handle is wound with cloth
+own('shiv', 24, 90, '', ['#b8a88c', '#6a3f22', '#cbbda2', '#8f8168'], (c, W, H, n, L, rnd) => {
+  rect(c, '#bcae92', 0, 0, W, H);
+  for (let i = -3; i < 16; i++) { const y = i * H / 13; poly(c, i % 2 ? '#c9bca2' : '#a99a7e', [[0, y + H * 0.05], [W, y], [W, y + H * 0.062], [0, y + H * 0.112]]); line(c, 'rgba(60,45,25,0.55)', W * 0.03, [[0, y + H * 0.05], [W, y]]); }
+  for (let i = 0; i < 60; i++) rect(c, i % 3 ? 'rgba(255,250,235,0.2)' : 'rgba(70,50,30,0.2)', rnd() * W, rnd() * H, W * 0.09, H * 0.004);
+  disc(c, 'rgba(90,25,18,0.45)', W * 0.62, H * 0.3, W * 0.2, H * 0.06);
+}, blade(0.7, null, (c, W, H, L, rnd) => {
+  for (let i = 0; i < 26; i++) disc(c, i % 3 ? 'rgba(130,70,30,0.4)' : 'rgba(80,42,20,0.5)', rnd() * W * 0.7, H * (0.25 + rnd() * 0.75), W * (0.02 + rnd() * 0.07), H * (0.004 + rnd() * 0.02));
+  for (let i = 0; i < 18; i++) { const y = H * (0.05 + rnd() * 0.9); line(c, 'rgba(255,255,255,0.5)', W * 0.012, [[W * 0.72, y], [W, y - H * 0.02]]); }
+}), { BW: 25, BH: 136 });
 own('golf_club', 40, 900, '', ['#1c2a4a', '#c4202c', '#c4cad0', '#f4f4f0'], plain('#1c2a4a'), plain('#c4cad0'));
 
 // ---------- hand tools ----------

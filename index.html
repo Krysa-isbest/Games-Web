@@ -184,9 +184,17 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
 const GAMES = [
   {
     file: 'Aisle Z/index.html', title: 'Aisle Z', subtitle: 'Open 24/7', art: 'aislez',
-    desc: 'A first-person co-op game in a corner shop that is different every round: its size, rooms and stock all change. Every one of about 300 products on the shelves can be taken, carried, put back, dropped or thrown, and everyone sees the same stock. Pay at the till with the team\'s money, fill the storage in the backroom, and leave through the front door together. Later parts add a workshop where you break things down and craft weapons, and zombie raids outside. These are parts 1 and 2 of 7.',
+    desc: 'A first-person co-op game in a corner shop that is different every round: its size, rooms and stock all change. Every one of about 300 products on the shelves can be taken, carried, put back, dropped or thrown, and everyone sees the same stock. Pay at the till with the team\'s money, fill the storage in the backroom, take things apart for materials, make new ones at the workbench, and leave through the front door together. Later parts add zombie raids outside. These are parts 1 to 3 of 7.',
     mp: 'Online co-op · up to 4', mpNote: 'Online with up to 4 players: one creates a room and friends join with its ZS- code.', lang: 'Czech · English', genre: 'Co-op survival · First person',
     updating: true, changelog: [
+      { version: '0.11.0', date: '2026-12-23', notes: [
+        'The deconstructor in the backroom works: put in anything you have paid for and it falls apart into wood, steel, scrap, plastic, cloth and other materials. Small things are pressed, bigger ones sawn, heavy ones ground up with sparks.',
+        'Materials go through pipes into bins over the workbench. The whole team shares them and they come along to the next shop.',
+        'The workbench: make bandages, a shiv and nails. It takes the materials straight from the bins and puts the result into the storage.',
+        'Backpack upgrades for yourself: 2 more places or 3 more kilograms, each up to two times.',
+        'Signs over both machines show what is being made and how far it is.',
+        'Fixed: pictures in the storage list could stay empty the first time you opened it.'
+      ] },
       { version: '0.10.0', date: '2026-12-23', notes: [
         'The till works: press E to pay for everything you carry from the shared wallet. The display shows your cart, the whole team\'s and the money left.',
         'Paid things go to the storage in the backroom, where you see them standing in two cabinets with 24 places. Take them out or put them back any time.',

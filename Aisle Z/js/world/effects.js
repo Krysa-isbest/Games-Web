@@ -201,7 +201,14 @@ export class Effects {
         low += (noise - low) * 0.22; v = Math.sin(T * (120 * s + 3.5 * (1 - Math.exp(-s * 40)))) * Math.exp(-s * 30) * 0.75 + low * Math.exp(-s * 75) * 1.6;
       } else if (kind === 'glass') v += noise * (Math.exp(-s * 60) * 0.7 + Math.exp(-s * 9) * 0.05);
       else if (kind === 'till') v += noise * Math.exp(-s * 70) * 0.35;                                  // the drawer jumps out and the bell rings
-      else if (kind === 'beep') v = s < 0.09 ? Math.sin(T * 1320 * s) * 0.3 * Math.min(1, s * 300, (0.09 - s) * 300) : 0;
+      else if (kind === 'saw') {                                   // a blade running through something: a rough buzz
+        low += (noise - low) * 0.4; v = ((s * 118 % 1) * 2 - 1) * 0.2 * (0.75 + 0.25 * Math.sin(T * 21 * s)) + low * 0.22; v *= Math.min(1, s * 25, (len / sr - s) * 14);
+      } else if (kind === 'grind') {                               // steel rollers: a low growl with crunching
+        if (Math.random() < 0.004) crack = 0.6 + Math.random() * 0.4;
+        crack *= 0.985; low += (noise - low) * 0.3; v = Math.sin(T * 64 * s) * 0.16 + low * (0.35 + 0.35 * Math.sin(T * 38 * s)) * 0.7 + low * crack * 0.9; v *= Math.min(1, s * 25, (len / sr - s) * 14);
+      } else if (kind === 'press') {                               // the piston hisses down and hits
+        const u = s - 0.3; low += (noise - low) * 0.5; v = u < 0 ? low * 0.16 * Math.min(1, s * 12) : Math.sin(T * 78 * u) * Math.exp(-u * 24) * 0.85 + low * Math.exp(-u * 38) * 0.7;
+      } else if (kind === 'beep') v = s < 0.09 ? Math.sin(T * 1320 * s) * 0.3 * Math.min(1, s * 300, (0.09 - s) * 300) : 0;
       else if (kind === 'dent') v += noise * Math.exp(-s * 130) * 0.6;
       else {                                                       // dust: soft thump and hiss; splat and splash: a wet slap
         const wet = kind !== 'dust', k = wet ? 0.1 + 0.12 * Math.exp(-s * 30) : 0.05;

@@ -27,7 +27,7 @@ const LOOK = {
   cake_slice: ['#f4e1c8', '#7a3b2a', 'bread'], hot_dog: ['#d8a35c', '#b5462f', 'bread'], salami: ['#9a3b35', '#e8d0c0', 'bread'],
   cooked_ham: ['#e8a0a0', '#f4f1ea', 'bread'], potatoes: ['#b58e5a', '#e8d5b0', 'sack'],
   frying_pan: ['#26282b', '#3a3d42', 'metal'], pot: ['#b8bcc2', '#26282b', 'metal'], pressure_cooker: ['#c2c6cc', '#26282b', 'metal'],
-  kitchen_knife: ['#26282b', '#d8dce0', 'tool'], hunting_knife: ['#5a3b22', '#c8ccd0', 'tool'], machete: ['#26282b', '#b8bcc2', 'tool'],
+  kitchen_knife: ['#26282b', '#d8dce0', 'tool'], hunting_knife: ['#5a3b22', '#c8ccd0', 'tool'], shiv: ['#b8a88c', '#9aa0a6', 'tool'], machete: ['#26282b', '#b8bcc2', 'tool'],
   hammer: ['#c8a060', '#5a5f66', 'tool'], saw: ['#d8322a', '#c8ccd0', 'tool'], screwdriver: ['#f2c22a', '#c8ccd0', 'tool'],
   axe: ['#b58a55', '#5a5f66', 'tool'], fire_axe: ['#c9302a', '#d8322a', 'tool'], crowbar: ['#c9302a', '#2b2d30', 'tool'],
   sledgehammer: ['#b58a55', '#3a3d42', 'tool'], golf_club: ['#26282b', '#c8ccd0', 'tool'], shovel: ['#b58a55', '#5a5f66', 'tool'],

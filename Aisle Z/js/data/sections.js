@@ -26,6 +26,7 @@ export const SECTIONS = {
   baby:       { cs: 'Dětské', en: 'Baby', color: '#6fa8d0', floor: 0.6 },
   seasonal:   { cs: 'Sezóna', en: 'Seasonal', color: '#c4302b', floor: 0.6 },
   backstock:  { cs: 'Sklad', en: 'Backstock', color: '#6b6b6b', floor: 0 },
+  crafted:    { cs: 'Vyrobené', en: 'Home-made', color: '#8a6a3a', floor: 0 },      // from the workbench, never on a shelf
 };
 
 // moods (design 7.1): multipliers on section weights
