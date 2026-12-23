@@ -184,9 +184,46 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
 const GAMES = [
   {
     file: 'Aisle Z/index.html', title: 'Aisle Z', subtitle: 'Open 24/7', art: 'aislez',
-    desc: 'A first-person co-op game in a corner shop that is different every round: its size, rooms and stock all change. Every one of about 300 products on the shelves can be taken, carried, put back, dropped or thrown, and everyone sees the same stock. Pay at the till with the team\'s money, fill the storage in the backroom, take things apart for materials, make new ones at the workbench, and leave through the front door together. Later parts add zombie raids outside. These are parts 1 to 3 of 7.',
+    desc: 'A first-person co-op game in a corner shop that is different every round: its size, rooms and stock all change. Every one of about 300 products on the shelves can be taken, carried, put back, dropped or thrown, and everyone sees the same stock. Pay at the till with the team\'s money, fill the storage in the backroom, take things apart for materials, make new ones at the workbench, then leave through the front door together and get your weapons ready in the entrance hall. Outside it is night and the zombies come in three waves. Whoever survives brings the loot home, and the next shop opens. These are parts 1 to 6 of 7.',
     mp: 'Online co-op · up to 4', mpNote: 'Online with up to 4 players: one creates a room and friends join with its ZS- code.', lang: 'Czech · English', genre: 'Co-op survival · First person',
     updating: true, changelog: [
+      { version: '0.14.0', date: '2026-12-23', notes: [
+        'Two new kinds of zombies: fast Runners, and big Brutes that throw you back.',
+        'All zombies have new models and new movements: they walk, reach for you, stumble, fall and get up again.',
+        'Zombies now fall as loose bodies, in the direction you hit them.',
+        'Hit a leg often enough and the zombie limps. Blades and axes can cut arms and legs off, and a zombie without a leg crawls after you.',
+        'Harder hits do more: small ones only make a zombie jerk, big ones knock it down.',
+        'The results also count Runners and Brutes.'
+      ] },
+      { version: '0.13.2', date: '2026-12-23', notes: [
+        'Zombies have less than half the health they had. In the first round a hammer needs 4 to 8 hits instead of 10 to 20.'
+      ] },
+      { version: '0.13.1', date: '2026-12-23', notes: [
+        'When a player closes the game, the others notice right away. Before, everybody could be stuck waiting for them.',
+        'A player whose connection breaks is dropped after about 15 seconds, and their things stay on the floor for the others.',
+        'The text that says who you are watching is no longer hidden behind the health box.',
+        'The cardboard zombie in the entrance hall now behaves like a real one: you reach it from the same distance, and the same throw always hurts the same.',
+        'Fixed the game slowly using more and more graphics memory with every new shop.'
+      ] },
+      { version: '0.13.0', date: '2026-12-23', notes: [
+        'The night outside is here. The street door leads to a dark street with houses, a parking lot and a bus stop, and zombies come in three waves.',
+        'The zombies used to be neighbours, police officers, firefighters, taxi drivers and couriers. They see, hear, search for you and hunt together. Small teams meet fewer of them, later rounds bring more.',
+        'Hit them with anything, throw things at them, or use your fists. The head counts double, and blocking with R takes most of a bite.',
+        'Weapons wear out and break. Half of the material of a broken one goes into the bins.',
+        'You have health now. Hold B with a bandage, plasters or painkillers in your hand to heal. Everybody still standing is healed after each wave.',
+        'Zombies drop coins, sometimes materials, and now and then something from their old job. Each cleared wave pays 100 Kč. This replaces the fixed pay for the night.',
+        'If you die, your things fall to the ground for the others, and you watch until the next shop. If everybody dies, everything you carried is lost.',
+        'After the last wave you have 30 seconds to gather things. Then a receipt shows how everybody did.'
+      ] },
+      { version: '0.12.0', date: '2026-12-23', notes: [
+        'New room between the shop and the street: the entrance hall. The front door leads there, and the street door leads on to the next shop once everybody is ready.',
+        'The wall board shows everything from the team\'s storage. Take things straight from the wall or hang them back up.',
+        'Every item has weapon numbers now: damage, throw damage, swing speed and reach. You see them on the wall, in the backpack and in the storage list.',
+        'A cardboard zombie to practise on. Hit it or throw things at it and the damage pops up. The head counts double.',
+        'Everyone has a locker in their shirt colour that shows what they carry and whether they have a weapon.',
+        'Boxed things have to be unpacked before you can hit with them: hold B in the entrance hall, or throw them hard. Unpacking by hand puts the cardboard into a new bin.',
+        'The pay for the night now comes when you leave the entrance hall. There are no zombies yet.'
+      ] },
       { version: '0.11.0', date: '2026-12-23', notes: [
         'The deconstructor in the backroom works: put in anything you have paid for and it falls apart into wood, steel, scrap, plastic, cloth and other materials. Small things are pressed, bigger ones sawn, heavy ones ground up with sparks.',
         'Materials go through pipes into bins over the workbench. The whole team shares them and they come along to the next shop.',
