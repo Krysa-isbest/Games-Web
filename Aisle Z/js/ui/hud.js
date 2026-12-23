@@ -1,11 +1,14 @@
 // In-shop HUD (design 19.2, 19.3): crosshair, the price tag of what you aim at with its keys, the wallet on the till
-// display, hands and backpack, weight, messages on the till display, FPS. And the backpack screen (Tab).
+// display, hands and backpack, weight, messages on the till display, FPS. The backpack screen (Tab) is backpack.js.
 import { t, itemName, money, kg } from '../core/i18n.js';
 import { SET } from '../core/settings.js';
 import { ITEMS } from '../data/items.js';
 import { massOf, reactOf } from '../data/models.js';
 import { SECTIONS } from '../data/sections.js';
-import { CARRY } from '../config.js';
+import { CARRY, PLAYER } from '../config.js';
+import { isTwo } from '../game/carry.js';
+import { Backpack, setPic } from './backpack.js';
+import { StoreBox } from './storebox.js';
 
 const $ = id => document.getElementById(id);
 const KEYNAME = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'R-Shift', ControlLeft: 'Ctrl', ControlRight: 'R-Ctrl', AltLeft: 'Alt', Tab: 'Tab',
@@ -18,25 +21,34 @@ export function keyName(code) {
   if (code.startsWith('Numpad')) return 'Num' + code.slice(6);
   return code;
 }
+// the number keys 1 to 8 = the places of the backpack; -1 = another key
+export function slotKey(code) { const m = /^(?:Digit|Numpad)([1-9])$/.exec(code); return m && +m[1] <= CARRY.packSlots ? +m[1] - 1 : -1; }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // name of one carried or lying piece, with what happened to it: "Potato chips (empty bag)"
 export const instName = x => itemName(ITEMS[x.i]) + (x.st ? ' (' + t('item.' + (reactOf(ITEMS[x.i])?.kind || 'pop')) + ')' : '');
 const secColor = it => SECTIONS[it.section]?.color || '#999';
 
 export class Hud {
-  constructor(actions) {
-    this.a = actions;              // { move(u, to), drop(u), closeInv() }
+  constructor(actions, pics) {
+    this.pics = pics;
     this.root = $('hud');
     this.promptKey = '';
-    this.sel = null;               // selected instance in the backpack screen
-    this.invOpen = false;
-    for (let i = 0; i < CARRY.packSlots; i++) $('packBar').append(document.createElement('i'));
-    $('invMain').onclick = () => this.sel && this.a.move(this.sel, 'main');
-    $('invOff').onclick = () => this.sel && this.a.move(this.sel, 'off');
-    $('invPackBtn').onclick = () => this.sel && this.a.move(this.sel, 'pack');
-    $('invDrop').onclick = () => { if (this.sel) { this.a.drop(this.sel); this.sel = null; } };
-    $('invClose').onclick = () => this.a.closeInv();
+    this.slots = [];
+    for (let i = 0; i < CARRY.packSlots; i++) {
+      const el = document.createElement('div'), img = document.createElement('img'), no = document.createElement('b');
+      img.hidden = true; img.alt = ''; no.textContent = String(i + 1);
+      el.append(img, no); $('packBar').append(el);
+      this.slots.push({ el, img });
+    }
+    for (const id of ['handMain', 'handOff']) { const img = document.createElement('img'); img.className = 'h-pic'; img.hidden = true; img.alt = ''; $(id).append(img); }
+    this.bag = new Backpack({ ...actions, toast: key => this.toast(key) }, pics);     // actions: move(u, to, k), drop(u), sort(), swap(), close()
+    this.box = new StoreBox(actions, pics);                                           // actions: take(k, u), sell(k, u), close()
   }
+  get invOpen() { return this.bag.open || this.box.open; }        // a screen that needs the mouse: the backpack or the storage
+  openInv(me, weight) { this.bag.show(me, weight); }
+  openBox(mode, store, wallet) { this.box.show(mode, store, wallet); }
+  closeInv() { this.bag.hide(); this.box.hide(); }
+  screenKey(code) { return this.box.open ? this.box.key(code) : this.bag.key(code); }
   show(v) { this.root.hidden = !v; if (!v) { this.setPrompt(null); $('toasts').textContent = ''; } }
   clickPlay(v) { $('clickPlay').hidden = !v; }
   setHelp(isHost) {
@@ -44,12 +56,14 @@ export class Hud {
     const parts = [
       `${k(K.forward)}${k(K.left)}${k(K.back)}${k(K.right)}`, `${k(K.sprint)} ${esc(t('key.sprint'))}`, `${k(K.crouch)} ${esc(t('key.crouch'))}`,
       `${k(K.jump)} ${esc(t('key.jump'))}`, `${k(K.use)} ${esc(t('hud.take'))}`, `${k(K.putBack)} ${esc(t('hud.put'))}`, `${k(K.drop)} ${esc(t('key.drop'))}`,
-      `<b>RMB</b> ${esc(t('hud.throw'))}`, `${k(K.swap)} ${esc(t('key.swap'))}`, `${k(K.inventory)} ${esc(t('key.inventory'))}`, `<b>Esc</b> ${esc(t('set.title'))}`,
+      `<b>RMB</b> ${esc(t('hud.throw'))}`, `${k(K.swap)} ${esc(t('key.swap'))}`, `${k(K.block)} ${esc(t('key.block'))}`, `${k(K.look)} ${esc(t('key.look'))}`, `${k(K.point)}${k(K.wave)}${k(K.thumb)} ${esc(t('hud.gestures'))}`, `${k(K.inventory)} ${esc(t('key.inventory'))}`, `<b>1–${CARRY.packSlots}</b> ${esc(t('hud.slots'))}`, `<b>Esc</b> ${esc(t('set.title'))}`,
     ];
-    if (isHost) parts.push(`<b>F8</b> ${esc(t('hud.hostNext'))}`);
+    if (isHost) parts.push(`<b>F8</b> ${esc(t('hud.hostNext'))}`, `<b>F7</b> ${esc(t('hud.hostFists'))}`);
     $('help').innerHTML = parts.join(' · ');
   }
   setWallet(v) { $('walletV').textContent = money(v); }
+  setCart(n, total) { $('cartTxt').hidden = !n; if (n) $('cartTxt').textContent = t('hud.cart', { n, sum: money(total) }); }
+  setOut(text) { $('outInfo').hidden = !text; $('outInfo').textContent = text || ''; }
   setRound(n, tier, mood) {
     const sz = tier ? t('size.' + tier) : '';
     $('roundInfo').textContent = [t('hud.round', { n }), sz, mood].filter(Boolean).join(' · ');
@@ -72,6 +86,7 @@ export class Hud {
     $('ptKeys').innerHTML = info.keys.map(x => `<span class="key${x.bad ? ' bad' : ''}">${x.k ? `<b>${esc(keyName(x.k))}</b>` : ''}${esc(x.label)}</span>`).join('');
   }
   toast(key, vars) {
+    if (this.box.open) { this.box.say(t(key, vars)); return; }       // the screen covers the messages
     const box = $('toasts');
     const el = document.createElement('div');
     el.className = 'lcd';
@@ -85,51 +100,26 @@ export class Hud {
   }
   setCarry(me, weight) {
     if (!me) return;
-    const two = me.hands[0] && me.hands[1] && me.hands[0].u === me.hands[1].u;
+    const two = isTwo(me);
     const fill = (el, inst, extra) => {
       const it = inst ? ITEMS[inst.i] : null;
       const sp = el.querySelector('.h-item');
       sp.textContent = it ? instName(inst) + (extra || '') : t('hud.empty');
       sp.classList.toggle('empty', !it);
       el.style.borderTopColor = it ? secColor(it) : '';
+      setPic(el.querySelector('.h-pic'), it ? this.pics.get(inst.i, inst.st) : '');
     };
     fill($('handMain'), me.hands[0], two ? ' ×2' : '');
     fill($('handOff'), two ? null : me.hands[1]);
-    const cells = $('packBar').children;
-    for (let i = 0; i < cells.length; i++) {
+    this.slots.forEach((s, i) => {
       const inst = me.pack[i];
-      cells[i].classList.toggle('f', !!inst);
-      cells[i].style.background = inst ? secColor(ITEMS[inst.i]) : '';
-    }
-    $('weightTxt').textContent = `${kg(weight)} / ${kg(CARRY.maxKg)}`;
-    $('weightTxt').classList.toggle('heavy', weight > CARRY.maxKg * 0.8);
-    if (this.invOpen) this.renderInv(me, weight);
-  }
-
-  // ---------- backpack screen ----------
-  openInv(me, weight) { this.invOpen = true; $('inv').hidden = false; this.sel = null; this.renderInv(me, weight); }
-  closeInv() { this.invOpen = false; $('inv').hidden = true; this.sel = null; }
-  renderInv(me, weight) {
-    const two = me.hands[0] && me.hands[1] && me.hands[0].u === me.hands[1].u;
-    const all = [...me.hands, ...me.pack].filter(Boolean);
-    if (this.sel && !all.some(x => x.u === this.sel)) this.sel = null;
-    const card = (inst, lab) => {
-      const b = document.createElement('button');
-      b.className = 'card';
-      if (!inst) { b.classList.add('empty'); b.innerHTML = `<span class="c-lab">${esc(lab || '')}</span><span class="c-name">—</span>`; return b; }
-      const it = ITEMS[inst.i];
-      b.style.setProperty('--c', secColor(it));
-      b.innerHTML = `<span class="c-lab">${esc(lab || '')}</span><span class="c-name">${esc(instName(inst))}</span><span class="c-meta">${esc(kg(massOf(it, inst.st)))}${it.twoHanded ? ' · 2×' : ''}</span>`;
-      if (this.sel === inst.u) b.classList.add('sel');
-      b.onclick = () => { this.sel = this.sel === inst.u ? null : inst.u; this.renderInv(me, weight); };
-      return b;
-    };
-    const hands = $('invHands'); hands.textContent = '';
-    hands.append(card(me.hands[0], t('hud.main')), card(two ? null : me.hands[1], t('hud.off')));
-    const pack = $('invPack'); pack.textContent = '';
-    for (let i = 0; i < CARRY.packSlots; i++) pack.append(card(me.pack[i] || null, String(i + 1)));
-    $('invWeight').textContent = `${kg(weight)} / ${kg(CARRY.maxKg)}`;
-    for (const id of ['invMain', 'invOff', 'invPackBtn', 'invDrop']) $(id).disabled = !this.sel;
-    $('invPick').textContent = this.sel ? instName(all.find(x => x.u === this.sel)) : t('inv.pick');
+      s.el.classList.toggle('f', !!inst);
+      s.el.style.borderColor = inst ? secColor(ITEMS[inst.i]) : '';
+      setPic(s.img, inst ? this.pics.get(inst.i, inst.st) : '');
+    });
+    const slow = weight > PLAYER.sprintMaxKg;
+    $('weightTxt').textContent = `${kg(weight)} / ${kg(CARRY.maxKg)}` + (slow ? ' · ' + t('hud.noSprint') : '');
+    $('weightTxt').classList.toggle('heavy', slow);
+    if (this.bag.open) this.bag.update(me, weight);
   }
 }

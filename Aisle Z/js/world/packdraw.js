@@ -95,10 +95,12 @@ export function leaf(c, x, y, r, rot, col) {
 }
 
 // texts that several packs use
-export const G = lang => (lang === 'cs' ? { lang, salted: 'SOLENÉ', mint: 'MÁTA', roasted: 'PRAŽENÉ A SOLENÉ', butter: 'S MÁSLEM', milk: 'MLÉČNÁ', fruit: 'OVOCNÁ PŘÍCHUŤ', oven: 'KŘUPAVÉ Z PECE', hazel: 'S OŘÍŠKY', by: 'Vyrobeno pro večerku', info: 'VÝŽIVOVÉ ÚDAJE', rows: ['Energie', 'Tuky', 'Sacharidy', 'Bílkoviny', 'Sůl'] }
-  : { lang, salted: 'SALTED', mint: 'MINT', roasted: 'ROASTED & SALTED', butter: 'BUTTERED', milk: 'MILK', fruit: 'FRUIT FLAVOUR', oven: 'OVEN BAKED', hazel: 'WITH HAZELNUTS', by: 'Made for the corner shop', info: 'NUTRITION FACTS', rows: ['Energy', 'Fat', 'Carbohydrates', 'Protein', 'Salt'] });
+export const G = lang => (lang === 'cs' ? { lang, salted: 'SOLENÉ', mint: 'MÁTA', roasted: 'PRAŽENÉ A SOLENÉ', butter: 'S MÁSLEM', milk: 'MLÉČNÁ', fruit: 'OVOCNÁ PŘÍCHUŤ', oven: 'KŘUPAVÉ Z PECE', hazel: 'S OŘÍŠKY', by: 'Vyrobeno pro večerku', info: 'VÝŽIVOVÉ ÚDAJE', rows: ['Energie', 'Tuky', 'Sacharidy', 'Bílkoviny', 'Sůl'],
+  use: { clean: ['POUŽITÍ', 'Řeďte podle návodu', 'Používejte rukavice', 'Nemíchejte s jinými čističi', 'Uchovávejte mimo dosah dětí'], care: ['POUŽITÍ', 'Pro každodenní péči', 'Dermatologicky testováno', 'Jen k vnějšímu použití', 'Skladujte v suchu'], med: ['INFORMACE', 'Čtěte příbalový leták', 'Skladujte do 25 °C', 'Uchovávejte mimo dosah dětí', 'Poraďte se s lékárníkem'], home: ['INFORMACE', 'Pro domácnost', 'Skladujte v suchu', 'Chraňte před ohněm', 'Obal vraťte k recyklaci'], tool: ['POZOR', 'Noste ochranné brýle', 'Čtěte návod k použití', 'Držte mimo dosah dětí', 'Baterii neházejte do ohně'], elec: ['NÁVOD', 'Chraňte před vodou', 'Záruka 2 roky', 'Nevhazujte do popelnice', 'Jen pro domácí použití'], toy: ['UPOZORNĚNÍ', 'Vhodné od 3 let', 'Obsahuje malé části', 'Hrajte si pod dohledem', 'Obal vraťte k recyklaci'] } }
+  : { lang, salted: 'SALTED', mint: 'MINT', roasted: 'ROASTED & SALTED', butter: 'BUTTERED', milk: 'MILK', fruit: 'FRUIT FLAVOUR', oven: 'OVEN BAKED', hazel: 'WITH HAZELNUTS', by: 'Made for the corner shop', info: 'NUTRITION FACTS', rows: ['Energy', 'Fat', 'Carbohydrates', 'Protein', 'Salt'],
+  use: { clean: ['HOW TO USE', 'Dilute as directed', 'Wear gloves', 'Do not mix with other cleaners', 'Keep away from children'], care: ['HOW TO USE', 'For daily care', 'Dermatologically tested', 'For external use only', 'Store in a dry place'], med: ['INFORMATION', 'Read the leaflet', 'Store below 25 °C', 'Keep away from children', 'Ask your pharmacist'], home: ['INFORMATION', 'For household use', 'Store in a dry place', 'Keep away from fire', 'Please recycle the pack'], tool: ['WARNING', 'Wear safety glasses', 'Read the manual', 'Keep away from children', 'Keep batteries out of fire'], elec: ['INSTRUCTIONS', 'Keep away from water', '2-year warranty', 'Do not throw in the bin', 'For home use only'], toy: ['PLEASE NOTE', 'For ages 3 and up', 'Contains small parts', 'Play with an adult near', 'Please recycle the pack'] } });
 
-// the standard back of a pack: name, nutrition table, barcode
+// the standard back of a pack: name, nutrition table (or directions, P.use = clean, care, med, home, tool, elec, toy), barcode
 export function backPanel(c, P, W, H, name, L, rnd) {
   rect(c, P.col[0], 0, 0, W, H);
   rect(c, 'rgba(0,0,0,0.12)', 0, H * 0.5, W, H * 0.5);
@@ -109,8 +111,10 @@ export function backPanel(c, P, W, H, name, L, rnd) {
   const tx = land ? W * 0.4 : m, ty = land ? H * 0.22 : H * 0.28, tw = land ? W * 0.3 : W - 2 * m, th = land ? H * 0.56 : H * 0.3;
   rect(c, '#f7f4ea', tx, ty, tw, th);
   const r = th / 6.4;
-  small(c, L.info, tx + tw / 2, ty + r * 0.75, r * 0.72, '#141414');
-  L.rows.forEach((s, i) => {
+  const use = P.use && L.use[P.use];
+  small(c, use ? use[0] : L.info, tx + tw / 2, ty + r * 0.75, r * 0.72, '#141414');
+  if (use) use.slice(1).forEach((s, i) => { const y = ty + r * (1.95 + i * 1.12); rect(c, 'rgba(0,0,0,0.35)', tx + tw * 0.04, y - r * 0.56, tw * 0.92, r * 0.05); small(c, s, tx + tw * 0.06, y, Math.min(r * 0.62, tw * 0.88 / (s.length * 0.5)), '#222', 'left'); });
+  else L.rows.forEach((s, i) => {
     const y = ty + r * (1.7 + i * 0.93);
     rect(c, 'rgba(0,0,0,0.35)', tx + tw * 0.04, y - r * 0.5, tw * 0.92, r * 0.05);
     small(c, s, tx + tw * 0.06, y, r * 0.58, '#222', 'left');

@@ -65,6 +65,12 @@ export class Physics {
     for (const it of this.items.values()) this.world.removeRigidBody(it.body);
     this.items.clear(); this.hits.length = 0;
   }
+  // the same, but shelves and other furniture stop it too (pointing at things)
+  castSolid(o, d, max) {
+    this.ray.origin = o; this.ray.dir = d;
+    const h = this.world.castRay(this.ray, max, true, undefined, groups(G.QUERY, G.WALL | G.FIX));
+    return h ? h.timeOfImpact : max;
+  }
   // first wall/door along a ray (the interaction ray is blocked by walls only, not by shelves)
   castWalls(o, d, max) {
     this.ray.origin = o; this.ray.dir = d;
@@ -88,10 +94,12 @@ export class Physics {
     this.player = { body, col, ctl, radius, height, half };
     return this.player;
   }
-  setPlayerHeight(h) {
+  // the feet stay where they are, so the middle of the capsule moves too
+  setPlayerHeight(h, pos) {
     const p = this.player; if (!p || Math.abs(p.height - h) < 1e-4) return;
     p.half = (h - 2 * p.radius) / 2; p.height = h;
     p.col.setHalfHeight(p.half);
+    this.teleportPlayer(pos);
   }
   // can the capsule stand at this height here (for standing up from a crouch)?
   fits(pos, h) {
@@ -101,14 +109,25 @@ export class Physics {
   }
   movePlayer(pos, want) {
     const p = this.player;
-    p.ctl.computeColliderMovement(p.col, want, undefined, groups(G.PLAYER, G.WALL | G.FIX));
-    const m = p.ctl.computedMovement();
+    const go = w => {
+      p.ctl.computeColliderMovement(p.col, w, undefined, groups(G.PLAYER, G.WALL | G.FIX));
+      const c = p.ctl.computedMovement();
+      return { x: c.x, y: c.y, z: c.z, h: Math.hypot(c.x, c.z), g: p.ctl.computedGrounded() };
+    };
+    // the controller sometimes trips over an edge between two floor triangles and stands still for a step (measured:
+    // once in 140 m). Pushed a hair up instead of down it gets over; against a real wall both tries end the same
+    let m = go(want);
+    const wantH = Math.hypot(want.x, want.z);
+    if (want.y < 0 && m.g && wantH > 1e-4 && m.h < wantH * 0.95) {
+      const m2 = go({ x: want.x, y: 0.002, z: want.z });
+      if (m2.h > m.h * 1.05 && m2.y < 0.01) m = { ...m2, g: true };
+    }
     pos.x += m.x; pos.y += m.y; pos.z += m.z;
     // move the collider now, not at the next world step: at high frame rates several frames pass between steps,
     // and the next move must start from where the player really is (items do not collide with players)
     p.body.setTranslation({ x: pos.x, y: pos.y + p.height / 2, z: pos.z }, true);
     this.world.propagateModifiedBodyPositionsToColliders();
-    return { m, grounded: p.ctl.computedGrounded() };
+    return { m, grounded: m.g };
   }
   teleportPlayer(pos) {
     const p = this.player; if (!p) return;

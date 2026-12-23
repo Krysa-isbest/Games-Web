@@ -192,6 +192,7 @@ export function buildShop(L, lang) {
   const root = new THREE.Group(); root.name = 'shop';
   const colliders = [], occluders = [];
   const fridgeDoors = [];
+  let front = null;                 // the front door's sliding leaves: { leaves: [{o, x, z, s}], ax, az, slide }
   const regionOf = (x, z) => (x < 0 || z < 0 || x >= L.w || z >= L.h || L.letter[z * L.w + x] === '#') ? '#' : (/[VZRDKW]/.test(L.letter[z * L.w + x]) ? L.letter[z * L.w + x] : 'f');
 
   // ---- floors and ceilings per region ----
@@ -263,16 +264,33 @@ export function buildShop(L, lang) {
     const f = { cx: d.x, cz: d.z, dir: hx ? 1 : 0 };      // local x runs along the door line
     const half = d.w / 2;
     if (d.kind === 'front' || d.kind === 'outer') {
-      // closed glass door with a dark frame (the front door opens in slice 2)
+      const c = { x: d.x, y: DOOR_H / 2, z: d.z, w: hx ? 0.1 : d.w, h: DOOR_H, d: hx ? d.w : 0.1 };
+      colliders.push(c); occluders.push(c);
+      if (d.kind === 'front') {          // counter.js opens it when the team leaves
+        P.box(M.doorFrame, f, [-half, half, DOOR_H - 0.06, DOOR_H, -0.05, 0.05]);
+        front = { leaves: [], ax: hx ? 0 : 1, az: hx ? -1 : 0, slide: half - 0.02 };
+        for (const s of [-1, 1]) {
+          const o = new THREE.Group(), g = new THREE.Group(), box = (mat, x0, x1, y0, y1, t) => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, t), mat); m.position.set(s * (x0 + x1) / 2, (y0 + y1) / 2, 0); m.receiveShadow = !mat.transparent; g.add(m);
+          };
+          const top = DOOR_H - 0.062;
+          box(M.doorFrame, 0.002, 0.05, 0.01, top, 0.06); box(M.doorFrame, half - 0.05, half, 0.01, top, 0.06);
+          box(M.doorFrame, 0.05, half - 0.05, 0.01, 0.11, 0.058); box(M.doorFrame, 0.05, half - 0.05, top - 0.07, top, 0.058);
+          box(M.glass, 0.05, half - 0.05, 0.11, top - 0.07, 0.016); box(M.steel, 0.07, 0.095, 0.85, 1.25, 0.09);
+          g.rotation.y = f.dir * Math.PI / 2;
+          o.add(g); o.position.set(d.x, 0, d.z); root.add(o);
+          front.leaves.push({ o, x: d.x, z: d.z, s });
+        }
+        continue;
+      }
+      // closed glass door with a dark frame
       P.box(M.doorFrame, f, [-half, half, DOOR_H - 0.06, DOOR_H, -0.04, 0.04]);
       P.box(M.doorFrame, f, [-half, -half + 0.06, 0, DOOR_H, -0.04, 0.04]);
       P.box(M.doorFrame, f, [half - 0.06, half, 0, DOOR_H, -0.04, 0.04]);
       P.box(M.doorFrame, f, [-half, half, 0, 0.1, -0.04, 0.04]);
       P.box(M.doorFrame, f, [-0.02, 0.02, 0.1, DOOR_H, -0.04, 0.04]);
-      P.box(d.kind === 'outer' ? M.night : M.glass, f, [-half + 0.06, half - 0.06, 0.1, DOOR_H - 0.06, -0.01, 0.01]);
+      P.box(M.night, f, [-half + 0.06, half - 0.06, 0.1, DOOR_H - 0.06, -0.01, 0.01]);
       P.box(M.steel, f, [-0.16, -0.04, 0.95, 1.0, 0.04, 0.08]);
-      const c = { x: d.x, y: DOOR_H / 2, z: d.z, w: hx ? 0.1 : d.w, h: DOOR_H, d: hx ? d.w : 0.1 };
-      colliders.push(c); occluders.push(c);
     } else if (d.kind === 'backroom' || d.kind === 'door') {
       // a wooden door standing open (swung 80 degrees into the room behind)
       const leaf = new THREE.BoxGeometry(d.w - 0.08, DOOR_H - 0.04, 0.04);
@@ -367,7 +385,7 @@ export function buildShop(L, lang) {
   const shadowMats = new Set([M.metal, M.metalDark, M.panel, M.wood, M.woodDark, M.fridgeBody, M.counter, M.rackOrange, M.rackBlue, M.cardboard, M.locker, M.black, M.red, M.doorWood, M.steel, M.ceramic]);
   for (const m of P.meshes(shadowMats)) root.add(m);
   for (const d of fridgeDoors) root.add(d);
-  return { root, colliders, occluders, fridgeDoors, lights, signTex: signs.tex, mats: M };
+  return { root, colliders, occluders, fridgeDoors, front, lights, signTex: signs.tex, mats: M };
 }
 
 // ---------- fixtures, one builder per kind (local frame: front +z, wall-mounted backs at z = -0.5) ----------

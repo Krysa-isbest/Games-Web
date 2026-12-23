@@ -12,7 +12,8 @@ export const DEFAULTS = {
   volMaster: 80, volSfx: 80, volUi: 70, volAmb: 60, volMusic: 50,
   keys: { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', sprint: 'ShiftLeft', crouch: 'KeyC',      // not Ctrl: Ctrl+W (crouch + forward) closes the browser tab
 
-    use: 'KeyE', putBack: 'KeyF', drop: 'KeyQ', swap: 'KeyX', inventory: 'Tab' },
+    use: 'KeyE', putBack: 'KeyF', drop: 'KeyQ', swap: 'KeyX', inventory: 'Tab',
+    block: 'KeyR', look: 'KeyV', point: 'KeyG', wave: 'KeyH', thumb: 'KeyT' },
 };
 export const PRESETS = {
   low: { renderScale: 75, shadows: 'off', aa: 'off' },

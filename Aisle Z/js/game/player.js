@@ -4,9 +4,11 @@ import * as THREE from 'three';
 import { PLAYER, CARRY } from '../config.js';
 import { SET } from '../core/settings.js';
 import { ITEMS } from '../data/items.js';
+import { FIX } from '../data/fixtures.js';
+import { rot } from '../gen/generate.js';
 import { throwSpeed } from './session.js';
 
-const GRAV = 9.81, JUMP_V = Math.sqrt(2 * GRAV * PLAYER.jumpApex);
+const GRAV = 9.81, STEP = 1 / 60, ACCEL = 14, JUMP_V = Math.sqrt(2 * GRAV * PLAYER.jumpApex);
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3();
 
 export class LocalPlayer {
@@ -14,23 +16,36 @@ export class LocalPlayer {
     this.cam = camera; this.ph = physics;
     camera.rotation.order = 'YXZ';
     this.pos = { x: 0, y: 0, z: 0 }; this.vel = { x: 0, y: 0, z: 0 };
+    this.prev = { x: 0, y: 0, z: 0 };            // where the previous step ended, the picture is drawn in between
+    this.off = 0; this.prevOff = 0;              // view height behind the feet: a step up is climbed smoothly
+    this.acc = 0; this.air = 0; this.jumpT = 9; this.wasForward = false;
     this.yaw = 0; this.pitch = 0; this.crouch = false; this.height = PLAYER.height; this.eye = PLAYER.eye;
-    this.grounded = false; this.bobT = 0; this.keys = new Set(); this.sprintOn = false; this.crouchOn = false;
+    this.grounded = false; this.bobT = 0; this.bobA = 0; this.keys = new Set(); this.sprintOn = false; this.crouchOn = false;
     this.target = null; this.locked = false; this.enabled = false;
     this.moving = 0;
   }
-  spawn(pos, yaw) {
+  // put the player somewhere at once (spawn, a correction from the host), with no slide from the old place
+  place(pos) {
     this.pos = { x: pos.x, y: pos.y || 0, z: pos.z }; this.vel = { x: 0, y: 0, z: 0 };
-    this.yaw = yaw; this.pitch = -0.08;
-    if (!this.ph.player) this.ph.makePlayer(this.pos, PLAYER.radius, PLAYER.height);
+    this.prev = { ...this.pos }; this.off = this.prevOff = 0; this.acc = 0;
     this.ph.teleportPlayer(this.pos);
+  }
+  spawn(pos, yaw) {
+    this.yaw = yaw; this.pitch = -0.08;
+    if (!this.ph.player) this.ph.makePlayer({ x: pos.x, y: pos.y || 0, z: pos.z }, PLAYER.radius, PLAYER.height);
+    this.place(pos);
     this.updateCamera(0);
   }
+  // keys are followed all the time, also with the backpack open: whoever holds W while closing it walks on
   key(code, down) {
-    if (down) this.keys.add(code); else this.keys.delete(code);
+    if (!down) { this.keys.delete(code); return; }
+    if (this.keys.has(code)) return;             // the keyboard repeats a held key: that is not a new press
+    this.keys.add(code);
+    if (!this.locked || !this.enabled) return;
     const K = SET.keys;
-    if (down && code === K.sprint && SET.toggleSprint) this.sprintOn = !this.sprintOn;
-    if (down && code === K.crouch && SET.toggleCrouch) this.crouchOn = !this.crouchOn;
+    if (code === K.sprint && SET.toggleSprint) this.sprintOn = !this.sprintOn;
+    if (code === K.crouch && SET.toggleCrouch) this.crouchOn = !this.crouchOn;
+    if (code === K.jump) this.jumpT = 0;
   }
   look(dx, dy) {
     const s = 0.0022 * SET.sens;
@@ -39,14 +54,21 @@ export class LocalPlayer {
     this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch));
   }
   held(K) { return this.keys.has(K); }
+  // movement runs in fixed 1/60 s steps, so it is the same at every frame rate; the camera is drawn between two steps
   update(dt, carriedKg) {
     if (!this.ph.player) return;
-    const K = SET.keys;
+    this.acc = Math.min(this.acc + dt, 0.12);
+    while (this.acc >= STEP) { this.acc -= STEP; this.tick(carriedKg); }
+    this.updateCamera(dt);
+  }
+  tick(carriedKg) {
+    const K = SET.keys, dt = STEP;
     const on = this.enabled && this.locked;
+    this.prev.x = this.pos.x; this.prev.y = this.pos.y; this.prev.z = this.pos.z; this.prevOff = this.off;
     // crouch: stand up only where there is room
-    const wantCrouch = on && (SET.toggleCrouch ? this.crouchOn : this.held(K.crouch));
-    if (wantCrouch && !this.crouch) { this.crouch = true; this.ph.setPlayerHeight(PLAYER.crouchHeight); }
-    else if (!wantCrouch && this.crouch && this.ph.fits(this.pos, PLAYER.height)) { this.crouch = false; this.ph.setPlayerHeight(PLAYER.height); }
+    const wantCrouch = on ? (SET.toggleCrouch ? this.crouchOn : this.held(K.crouch)) : this.crouch;
+    if (wantCrouch && !this.crouch) { this.crouch = true; this.ph.setPlayerHeight(PLAYER.crouchHeight, this.pos); }
+    else if (!wantCrouch && this.crouch && this.ph.fits(this.pos, PLAYER.height)) { this.crouch = false; this.ph.setPlayerHeight(PLAYER.height, this.pos); }
     let fx = 0, fz = 0;
     if (on) {
       if (this.held(K.forward)) fz -= 1;
@@ -54,38 +76,45 @@ export class LocalPlayer {
       if (this.held(K.left)) fx -= 1;
       if (this.held(K.right)) fx += 1;
     }
+    if (this.wasForward && fz >= 0) this.sprintOn = false;      // a switched-on sprint ends when you stop
+    this.wasForward = fz < 0;
     const len = Math.hypot(fx, fz);
     if (len > 0) { fx /= len; fz /= len; }
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     const wx = fx * cos + fz * sin, wz = -fx * sin + fz * cos;
     const sprint = on && (SET.toggleSprint ? this.sprintOn : this.held(K.sprint)) && fz < 0 && carriedKg <= PLAYER.sprintMaxKg && !this.crouch;
     const speed = this.crouch ? PLAYER.crouch : sprint ? PLAYER.sprint : PLAYER.walk;
-    const accel = this.grounded ? 14 : 14 * PLAYER.airControl;
-    const k = Math.min(1, accel * dt);
+    // in the air the run-up stays unless you steer against it
+    const k = 1 - Math.exp(-dt * (this.grounded ? ACCEL : len > 0 ? ACCEL * PLAYER.airControl : 0.2));
     this.vel.x += (wx * speed - this.vel.x) * k;
     this.vel.z += (wz * speed - this.vel.z) * k;
-    if (this.grounded && on && this.held(K.jump) && !this.crouch) { this.vel.y = JUMP_V; this.grounded = false; }
-    this.vel.y -= GRAV * dt;
-    if (this.vel.y < -20) this.vel.y = -20;
-    const want = { x: this.vel.x * dt, y: this.vel.y * dt, z: this.vel.z * dt };
-    const before = { ...this.pos };
+    // one press = one jump. It also counts just before landing and just after walking off an edge
+    this.air = this.grounded ? 0 : this.air + dt;
+    this.jumpT += dt;
+    if (on && this.jumpT < 0.13 && this.air < 0.1 && !this.crouch) { this.vel.y = JUMP_V; this.grounded = false; this.air = this.jumpT = 9; }
+    const want = { x: this.vel.x * dt, y: this.vel.y * dt - GRAV * dt * dt / 2, z: this.vel.z * dt };
+    this.vel.y = Math.max(-20, this.vel.y - GRAV * dt);
+    const wasGrounded = this.grounded, y0 = this.pos.y;
     const r = this.ph.movePlayer(this.pos, want);
-    this.grounded = r.grounded;
-    if (this.grounded && this.vel.y < 0) this.vel.y = -0.5;
+    this.grounded = r.grounded && this.vel.y <= 0;
+    if (this.grounded) this.vel.y = -0.5;
     if (want.y > 0 && r.m.y < want.y * 0.5) this.vel.y = 0;                 // bumped the ceiling
-    const moved = Math.hypot(this.pos.x - before.x, this.pos.z - before.z) / Math.max(dt, 1e-4);
-    // a wall takes the speed away
-    if (Math.hypot(want.x, want.z) > 1e-5 && moved < Math.hypot(this.vel.x, this.vel.z) * 0.5) { this.vel.x *= 0.5; this.vel.z *= 0.5; }
-    if (this.pos.y < -3) { this.pos.y = 0.5; this.vel.y = 0; this.ph.teleportPlayer(this.pos); }
-    this.moving = this.grounded ? moved : 0;
-    this.updateCamera(dt);
+    // what a wall stopped is gone; the part along the wall stays
+    const wantH = Math.hypot(want.x, want.z), movedH = Math.hypot(r.m.x, r.m.z);
+    if (wantH > 1e-5 && movedH < wantH * 0.98) { this.vel.x = r.m.x / dt; this.vel.z = r.m.z / dt; }
+    if (this.pos.y < -3) { this.place({ x: this.pos.x, y: 0.5, z: this.pos.z }); return; }
+    // the view follows steps with a short delay instead of jumping
+    if (wasGrounded && this.grounded) this.off = Math.max(-0.35, Math.min(0.35, this.off + y0 - this.pos.y));
+    this.off *= Math.exp(-dt * 12);
+    this.moving = this.grounded ? movedH / dt : 0;
   }
   updateCamera(dt) {
-    const targetEye = this.crouch ? PLAYER.crouchEye : PLAYER.eye;
-    this.eye += (targetEye - this.eye) * Math.min(1, dt * 10);
-    let bob = 0;
-    if (!SET.reduceMotion && this.moving > 0.3) { this.bobT += dt * this.moving * 2.4; bob = Math.sin(this.bobT * 2) * 0.025 * Math.min(1, this.moving / 3); }
-    this.cam.position.set(this.pos.x, this.pos.y + this.eye + bob, this.pos.z);
+    const a = this.acc / STEP, P = this.prev, Q = this.pos;
+    this.eye += ((this.crouch ? PLAYER.crouchEye : PLAYER.eye) - this.eye) * (1 - Math.exp(-dt * 11));
+    this.bobT += dt * this.moving * 2.4;
+    this.bobA += ((this.moving > 0.3 && !SET.reduceMotion ? 0.025 * Math.min(1, this.moving / 3) : 0) - this.bobA) * (1 - Math.exp(-dt * 10));
+    const y = P.y + (Q.y - P.y) * a + this.prevOff + (this.off - this.prevOff) * a;
+    this.cam.position.set(P.x + (Q.x - P.x) * a, y + this.eye + Math.sin(this.bobT * 2) * this.bobA, P.z + (Q.z - P.z) * a);
     this.cam.rotation.set(this.pitch, this.yaw, 0);
   }
   forward(out = _d) { return out.set(0, 0, -1).applyQuaternion(this.cam.quaternion); }
@@ -102,6 +131,23 @@ export function slotGrid(L) {
   }
   return g;
 }
+// the till, the storage cabinets and the front door, as boxes to aim at: {type: 'till' | 'cabinet' | 'door', b}
+export function thingsOf(L) {
+  const out = [];
+  const add = (type, f, [x0, x1, z0, z1], y0, y1) => {
+    const s = f.sx || 1, [ax, az] = rot(f.dir, x0 * s, z0), [bx, bz] = rot(f.dir, x1 * s, z1);
+    out.push({ type, b: [f.cx + Math.min(ax, bx), y0, f.cz + Math.min(az, bz), f.cx + Math.max(ax, bx), y1, f.cz + Math.max(az, bz)] });
+  };
+  for (const f of L.fixtures) {
+    if (f.kind === 'till') { add('till', f, FIX.till.body, 0, 0.95); add('till', f, [-0.3, 0.4, -0.3, 0.2], 0.95, 1.4); }      // the counter, the register on it
+    else if (f.kind === 'cabinet') add('cabinet', f, FIX.cabinet.body, 0, 2);
+  }
+  for (const d of L.doors) if (d.kind === 'front') {
+    const w = d.w / 2, v = d.axis === 'v';
+    out.push({ type: 'door', b: [d.x - (v ? 0.05 : w), 0, d.z - (v ? w : 0.05), d.x + (v ? 0.05 : w), 2.15, d.z + (v ? w : 0.05)] });
+  }
+  return out;
+}
 function rayBox(o, d, b) {
   let t0 = 0, t1 = 1e9;
   for (let a = 0; a < 3; a++) {
@@ -116,9 +162,10 @@ function rayBox(o, d, b) {
   return t0;
 }
 const FRONT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-// returns {type: 'slot', slot, take, put, t} | {type: 'obj', o, t} | null
+// returns {type: 'slot', slot, take, put, t} | {type: 'obj', o, t} | {type: 'player', pid, t} | {type: 'till' | 'cabinet' | 'door', t} | null
+// people = the other players you could hand something to
 export function findTarget(ctx) {
-  const { cam, session, stock, grid, physics, objects, me, reach = PLAYER.reach } = ctx;
+  const { cam, session, stock, grid, physics, objects, me, people = [], things = [], reach = PLAYER.reach } = ctx;
   const L = session.L;
   if (!L) return null;
   _o.copy(cam.position);
@@ -126,8 +173,8 @@ export function findTarget(ctx) {
   const wallT = physics ? physics.castWalls({ x: _o.x, y: _o.y, z: _o.z }, { x: _d.x, y: _d.y, z: _d.z }, reach) : reach;
   const mainInst = me?.hands[0] || null;
   let best = null;
-  const cx = Math.floor(_o.x), cz = Math.floor(_o.z);
-  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+  const cx = Math.floor(_o.x), cz = Math.floor(_o.z), n = Math.ceil(reach);
+  for (let dx = -n; dx <= n; dx++) for (let dz = -n; dz <= n; dz++) {
     const list = grid.get((cx + dx) + ',' + (cz + dz));
     if (!list) continue;
     for (const id of list) {
@@ -135,7 +182,7 @@ export function findTarget(ctx) {
       const f = FRONT[s.yaw];
       if ((_o.x - s.x) * f[0] + (_o.z - s.z) * f[1] < -0.05) continue;      // only from the slot's front side
       const shown = session.shownCount(id);
-      const canPut = mainInst && mainInst.i === s.it && !mainInst.st && session.counts[id] < s.max;
+      const canPut = mainInst && mainInst.i === s.it && !mainInst.st && mainInst.pr > 0 && session.counts[id] < s.max;
       let box = shown > 0 ? stock.slotBox(id) : null;
       if (!box && canPut) box = stock.slotBox(id, true);
       if (!box) continue;
@@ -156,6 +203,16 @@ export function findTarget(ctx) {
     const t = Math.max(0, tc - Math.sqrt(r * r - d2));
     if (t > reach || t > wallT + 0.05) continue;
     if (!best || t < best.t) best = { type: 'obj', o: o.o, t };
+  }
+  for (const th of things) {
+    const t = rayBox(_o, _d, th.b);
+    if (t < 0 || t > reach || t > wallT + 0.05) continue;
+    if (!best || t < best.t) best = { type: th.type, t };
+  }
+  for (const p of people) {
+    const t = rayBox(_o, _d, [p.pos.x - 0.32, p.pos.y, p.pos.z - 0.32, p.pos.x + 0.32, p.pos.y + (p.crouch ? 1.45 : 1.85), p.pos.z + 0.32]);
+    if (t < 0 || t > reach || t > wallT + 0.05) continue;
+    if (!best || t < best.t) best = { type: 'player', pid: p.pid, t };
   }
   return best;
 }

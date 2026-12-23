@@ -1,12 +1,12 @@
 // Main menu (the storefront), lobby (a till receipt) and the settings board (design 19.1, 19.6).
 import { t } from '../core/i18n.js';
 import { SET, saveSettings, applyPreset } from '../core/settings.js';
-import { VERSION, DATA_VERSION } from '../config.js';
+import { VERSION, DATA_VERSION, SHIRTS, slotOf } from '../config.js';
 import { keyName } from './hud.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const APRONS = ['#FFD21F', '#D7262B', '#2F7FC1', '#2A8F4A'];
+const css = c => '#' + c.toString(16).padStart(6, '0');
 
 export class Menu {
   // cb: { host(name), join(name, code), solo(name), settings(), start(), ready(v), leave(), size(v) }
@@ -52,17 +52,16 @@ export class Menu {
     $('btnCopy').hidden = session.net.role === 'solo';
     const ol = $('lobbyPlayers'); ol.textContent = '';
     const waiting = [];
-    let k = 0;
     for (const p of session.players.values()) {
       const li = document.createElement('li');
       const ok = p.pid === 'p0' || p.ready;
       if (!ok) waiting.push(p.name);
-      li.innerHTML = `<i class="ap" style="background:${APRONS[k++ % 4]}"></i><span class="ln">${esc(p.name)}${p.pid === 'p0' ? ' (' + esc(t('lobby.host')) + ')' : ''}${p.pid === session.me ? ' ◂' : ''}</span>` +
+      li.innerHTML = `<i class="ap" style="background:${css(SHIRTS[slotOf(p.pid)])}"></i><span class="ln">${esc(p.name)}${p.pid === 'p0' ? ' (' + esc(t('lobby.host')) + ')' : ''}${p.pid === session.me ? ' ◂' : ''}</span>` +
         `<span class="st ${ok ? 'ok' : 'no'}">${esc(ok ? t('lobby.ready') : t('lobby.notReady'))}</span>`;
       ol.append(li);
     }
     for (const b of $('sizeSeg').children) { b.classList.toggle('on', b.dataset.v === session.sizePick); b.disabled = !host; }
-    const running = session.state === 'SHOP';
+    const running = session.state === 'SHOP' || session.state === 'TRANSITION';
     $('lobbyWait').textContent = running ? t('lobby.running') : waiting.length ? t('lobby.waiting', { names: waiting.join(', ') }) : '';
     $('btnStart').hidden = !host;
     $('btnStart').disabled = !session.allReady();
@@ -92,7 +91,7 @@ const LABEL = { lang: 'set.lang', sens: 'set.sens', invertY: 'set.invertY', fov:
   renderScale: 'set.scale', shadows: 'set.shadows', frameCap: 'set.frameCap', showFps: 'set.showFps', aa: 'set.aa',
   volMaster: 'set.vol.master', volSfx: 'set.vol.sfx', volUi: 'set.vol.ui', volAmb: 'set.vol.amb', volMusic: 'set.vol.music' };
 const GRAPHICS = new Set(['renderScale', 'shadows', 'aa']);
-const KEYS = ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch', 'use', 'putBack', 'drop', 'swap', 'inventory'];
+const KEYS = ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch', 'use', 'putBack', 'drop', 'swap', 'inventory', 'block', 'look', 'point', 'wave', 'thumb'];
 
 export class SettingsBoard {
   // onChange(key) after a value changed; onClose(); onQuit()

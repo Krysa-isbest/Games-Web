@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { SET } from '../core/settings.js';
 import { ITEMS } from '../data/items.js';
 import { reactOf } from '../data/models.js';
-import { modelPart, packColors, packMess } from './models.js';
+import { modelPart, packColors, packMess, packDry } from './models.js';
 
 const PUFFS = 16, LIFE = 7, PUDDLES = 12, PUDDLE_LIFE = 45;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _v = new THREE.Vector3();
@@ -105,8 +105,7 @@ export class Effects {
       this.shards ||= new Bits(this.scene, new THREE.TetrahedronGeometry(0.017).scale(1, 0.28, 0.8), new THREE.MeshStandardMaterial({ roughness: 0.1, metalness: 0.1, envMapIntensity: 1.4 }), 110, { air: 0.3 });
       const g = new THREE.Color(packColors(it)[2]);
       for (let k = Math.round(34 * part); k > 0; k--) this.shards.add(at, n, { speed: 1.25, size: 0.6 + Math.random() * 1.3, life: 16, color: g.clone().offsetHSL(0, 0, R(0.16)) });
-      this.splash(at, n, mess, Math.round(16 * part), 1.2);
-      this.puddle(at, n, mess, 0.55, 0.62);
+      if (!packDry(it)) { this.splash(at, n, mess, Math.round(16 * part), 1.2); this.puddle(at, n, mess, 0.55, 0.62); }
     } else if (kind === 'dust') {
       for (let k = calm ? 4 : 10; k > 0; k--) this.puff(at, n, mess, 2.3, 1.5);
       this.splash(at, n, mess, Math.round(12 * part), 0.8);
@@ -186,7 +185,8 @@ export class Effects {
     const len = Math.floor(sr * (kind === 'glass' ? 0.9 : 0.55)), a = new Float32Array(len), T = Math.PI * 2;
     let crack = 0, low = 0, low2 = 0;
     const tones = kind === 'glass' ? Array.from({ length: 16 }, (_, i) => ({ f: 1900 + Math.random() * 6500, t: i < 6 ? Math.random() * 0.02 : 0.05 + Math.random() * 0.45, d: 14 + Math.random() * 26, g: 0.1 + Math.random() * 0.12 }))
-      : kind === 'dent' ? [[310, 16, 0.4], [742, 20, 0.3], [1290, 26, 0.24], [2170, 34, 0.18], [3350, 45, 0.1]].map(([f, d, g]) => ({ f, d, g, t: 0 })) : [];
+      : kind === 'dent' ? [[310, 16, 0.4], [742, 20, 0.3], [1290, 26, 0.24], [2170, 34, 0.18], [3350, 45, 0.1]].map(([f, d, g]) => ({ f, d, g, t: 0 }))
+      : kind === 'till' ? [[1568, 11, 0.26, 0.05], [2093, 9, 0.24, 0.05], [3136, 13, 0.12, 0.05], [2637, 8, 0.24, 0.15], [4186, 13, 0.1, 0.15]].map(([f, d, g, t]) => ({ f, d, g, t })) : [];
     for (let i = 0; i < len; i++) {
       const s = i / sr, noise = Math.random() * 2 - 1;
       let v = 0;
@@ -195,7 +195,13 @@ export class Effects {
         if (Math.random() < 0.012 * Math.exp(-s * 7)) crack = 0.5 + Math.random() * 0.5;
         crack *= 0.965; low += (noise - low) * Math.min(1, 0.25 + s * 6);
         v = low * (Math.exp(-s * 55) + crack * 0.35 * Math.exp(-s * 5)) + Math.sin(T * (70 * s + 10 * (1 - Math.exp(-s * 25)))) * Math.exp(-s * 45) * 0.8;
+      } else if (kind === 'whoosh') {                              // air: a band of noise that swells and fades
+        const e = s < 0.24 ? Math.sin(s / 0.24 * Math.PI) ** 2 : 0, k = 0.06 + 0.22 * e; low += (noise - low) * k; low2 += (low - low2) * 0.05; v = (low - low2) * 1.5 * e;
+      } else if (kind === 'thud') {                                // something hard: a low knock with a short click
+        low += (noise - low) * 0.22; v = Math.sin(T * (120 * s + 3.5 * (1 - Math.exp(-s * 40)))) * Math.exp(-s * 30) * 0.75 + low * Math.exp(-s * 75) * 1.6;
       } else if (kind === 'glass') v += noise * (Math.exp(-s * 60) * 0.7 + Math.exp(-s * 9) * 0.05);
+      else if (kind === 'till') v += noise * Math.exp(-s * 70) * 0.35;                                  // the drawer jumps out and the bell rings
+      else if (kind === 'beep') v = s < 0.09 ? Math.sin(T * 1320 * s) * 0.3 * Math.min(1, s * 300, (0.09 - s) * 300) : 0;
       else if (kind === 'dent') v += noise * Math.exp(-s * 130) * 0.6;
       else {                                                       // dust: soft thump and hiss; splat and splash: a wet slap
         const wet = kind !== 'dust', k = wet ? 0.1 + 0.12 * Math.exp(-s * 30) : 0.05;
@@ -206,8 +212,8 @@ export class Effects {
     }
     return a;
   }
-  sound(at, kind) {
-    const vol = (SET.volMaster / 100) * (SET.volSfx / 100);
+  sound(at, kind, loud = 1, pitch = 1) {
+    const vol = (SET.volMaster / 100) * (SET.volSfx / 100) * loud;
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!AC || vol <= 0) return;
     try {
@@ -220,7 +226,7 @@ export class Effects {
       const pan = ac.createStereoPanner ? ac.createStereoPanner() : null;
       if (pan) { _v.set(1, 0, 0).applyQuaternion(this.camera.quaternion); pan.pan.value = d > 0.1 ? Math.max(-0.8, Math.min(0.8, _p.dot(_v) / d)) : 0; out.connect(pan); pan.connect(ac.destination); }
       else out.connect(ac.destination);
-      const src = ac.createBufferSource(); src.buffer = this.sounds[kind]; src.playbackRate.value = 0.92 + Math.random() * 0.16;
+      const src = ac.createBufferSource(); src.buffer = this.sounds[kind]; src.playbackRate.value = pitch * (0.92 + Math.random() * 0.16);
       src.connect(out); src.start();
       src.onended = () => { out.disconnect(); pan?.disconnect(); };
     } catch (e) { console.warn('[effects] no sound', e); }

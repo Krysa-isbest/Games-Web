@@ -102,8 +102,10 @@
   </div>
   <div id="wallet"><span class="w-lab" data-t="hud.wallet"></span><span class="w-val" id="walletV"></span></div>
   <div id="roundInfo"></div>
+  <div id="outInfo" hidden></div>
   <div id="carry">
     <div id="packBar"></div>
+    <div id="cartTxt" hidden></div>
     <div id="weightTxt"></div>
     <div class="handrow">
       <div class="hand" id="handOff"><span class="h-lab" data-t="hud.off"></span><span class="h-item"></span></div>
@@ -116,21 +118,48 @@
   <div id="clickPlay" hidden><span data-t="hud.clickToPlay"></span></div>
 </section>
 
-<!-- backpack -->
+<!-- backpack: js/ui/backpack.js fills the cells -->
 <section id="inv" class="screen dim" hidden>
-  <div class="invbox">
-    <div class="inv-head"><span data-t="inv.title"></span><span id="invWeight" class="inv-w"></span></div>
-    <div class="inv-sec" data-t="inv.hands"></div>
-    <div class="inv-grid hands" id="invHands"></div>
-    <div class="inv-sec" data-t="inv.pack"></div>
-    <div class="inv-grid" id="invPack"></div>
-    <div class="inv-actions">
-      <button class="tag small" id="invMain"><span class="tag-txt" data-t="inv.toMain"></span></button>
-      <button class="tag small" id="invOff"><span class="tag-txt" data-t="inv.toOff"></span></button>
-      <button class="tag small" id="invPackBtn"><span class="tag-txt" data-t="inv.toPack"></span></button>
-      <button class="tag small red" id="invDrop"><span class="tag-txt" data-t="inv.drop"></span></button>
+  <div id="bag">
+    <div class="bag-handle"></div>
+    <div class="inv-head">
+      <span data-t="inv.title"></span>
+      <div class="inv-load"><span id="invSlow"></span><div id="invMeter"><i id="invBar"></i><b id="invTick"></b></div><span id="invWeight"></span></div>
     </div>
-    <div class="inv-foot"><span id="invPick" data-t="inv.pick"></span><button class="mini" id="invClose" data-t="inv.close"></button></div>
+    <div class="bag-body">
+      <div class="bag-left">
+        <div class="inv-sec" data-t="inv.hands"></div>
+        <div class="inv-grid hands" id="invHands"></div>
+        <div class="inv-sec"><span data-t="inv.pack"></span> <span id="invCount"></span><button class="mini" id="invSort" data-t="inv.sort"></button></div>
+        <div class="inv-grid" id="invPack"></div>
+      </div>
+      <div id="invInfo">
+        <div class="info-hole"></div>
+        <img id="infoPic" alt="" draggable="false" hidden>
+        <div id="infoName"></div>
+        <div id="infoSec"></div>
+        <div id="infoMeta"></div>
+        <div id="infoTwo"></div>
+        <div class="inv-actions">
+          <button class="tag small" id="invOff"><span class="tag-txt" data-t="inv.toOff"></span></button>
+          <button class="tag small" id="invMain"><span class="tag-txt" data-t="inv.toMain"></span></button>
+          <button class="tag small" id="invPackBtn"><span class="tag-txt" data-t="inv.toPack"></span></button>
+          <button class="tag small red" id="invDrop"><span class="tag-txt" data-t="inv.drop"></span></button>
+        </div>
+      </div>
+    </div>
+    <div class="inv-foot"><span id="invHint"></span><button class="mini" id="invClose"></button></div>
+  </div>
+  <div id="invFloor"><span data-t="inv.floor"></span></div>
+</section>
+<div id="dragGhost" hidden></div>
+
+<!-- the storage cabinets and selling at the till: js/ui/storebox.js fills the places -->
+<section id="box" class="screen dim" hidden>
+  <div id="cab">
+    <div class="cab-head"><span id="boxTitle"></span><span id="boxCount"></span></div>
+    <div id="boxGrid"></div>
+    <div class="cab-foot"><span id="boxHint"></span><button class="mini" id="boxClose"></button></div>
   </div>
 </section>
 
@@ -144,6 +173,19 @@
       <button class="tag" id="btnResume"><span class="tag-hole"></span><span class="tag-txt" data-t="set.resume"></span></button>
       <button class="tag plain" id="btnQuit"><span class="tag-hole"></span><span class="tag-txt" data-t="set.leave"></span></button>
     </div>
+  </div>
+</section>
+
+<!-- leaving the shop: js/ui/leave.js -->
+<section id="fade" class="screen" hidden>
+  <div class="receipt">
+    <div class="r-shop" data-t="game.sub"></div>
+    <div class="r-cut"></div>
+    <div class="r-title" id="fadeTitle"></div>
+    <ol class="r-list" id="fadeRows"></ol>
+    <div class="r-cut"></div>
+    <div class="r-small" data-t="leave.next"></div>
+    <div class="r-barcode"></div>
   </div>
 </section>
 

@@ -120,8 +120,10 @@ function drawLabels(sec, lang) {
 // loads the sections this shop needs; done() is called when some arrived (rebuild the stock then): files that come in
 // quick succession share one call
 let soon = 0;
-export function loadSections(L, lang, done) {
-  const want = new Set(L.slots.map(s => ITEMS[s.it].section));
+export const loadSections = (L, lang, done) => loadItems(L.slots.map(s => s.it), lang, done);
+// the same for a list of item numbers (what the team owns may come from an earlier shop)
+export function loadItems(list, lang, done) {
+  const want = new Set(list.map(i => ITEMS[i].section));
   return Promise.all(MODEL_SECTIONS.filter(s => want.has(s) && !sections.has(s)).map(async sec => {
     const rec = { state: 'loading', mat: null, tex: null, cells: null };
     sections.set(sec, rec);
@@ -168,5 +170,6 @@ export function outerShell(key, geo) {
 }
 // the colour of what spills or bursts out of an item
 export const packMess = it => PACKS[it.id]?.mess || packColors(it)[3];
+export const packDry = it => !!PACKS[it.id]?.dry;      // empty glass (a jar, a dish): breaks without a puddle
 // two colours of an item's package (display boxes, crumbs without a model)
 export const packColors = it => PACKS[it.id]?.col || ['#c19a66', '#c19a66', '#e0b050', '#c08a30'];

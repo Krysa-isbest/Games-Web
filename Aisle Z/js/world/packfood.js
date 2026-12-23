@@ -147,15 +147,15 @@ const NODE = {
 const cut = (c, W, H, l, fn) => sub(c, W * l[0], l[1], W * (l[2] - l[0]), l[3] - l[1], fn);
 const lang = (v, L) => (Array.isArray(v) ? v[L.lang === 'cs' ? 0 : 1] : v || '');
 
-export const FOOD = {};
+export const FOOD = {};                 // food, drinks and (added by packhome.js) household, hygiene and pharmacy
 // id, node, layout, options: n = short name on the label [cs, en], s = subtitle [cs, en], cap = colour of lid or cap, p = product colours
 function put(id, node, kind, o) {
   const N = NODE[node], q = { ...o, r: N.r };
-  const cap = o.cap || o.b, P = FOOD[id] = { W: N.W, H: N.H, BW: N.BW, BH: N.BH, g: o.g || '', mess: o.mess || o.liq || (o.p || [])[1], col: [N.under ? o.liq : o.a, cap, (o.p || [])[0] || (N.under ? o.air || o.liq : o.b), (o.p || [])[1] || (N.under ? o.liq : o.a)] };
+  const cap = o.cap || o.b, P = FOOD[id] = { W: N.W, H: N.H, BW: N.BW, BH: N.BH, g: o.g || '', mess: o.mess || o.liq || (o.p || [])[1], use: o.use, col: [N.under ? o.liq : o.base || o.a, cap, (o.p || [])[0] || (N.under ? o.air || o.liq : o.b), (o.p || [])[1] || (N.under ? o.liq : o.a)] };
   const label = (c, W, H, n, L, rnd) => {
     const nm = lang(o.n, L) || n, s = lang(o.s, L);
     if (N.under) N.under(c, W, H, o, rnd);
-    if (N.lab) { const l = o.lab || N.lab; if (N.under && l[0] > 0) cut(c, W, H, [l[0] - 0.012, l[1] - 1.3, l[2] + 0.012, l[3] + 1.3], (w, h) => rect(c, o.frame || o.k || '#d8b45a', 0, 0, w, h)); else if (!N.under) rect(c, o.a, 0, 0, W, H); cut(c, W, H, l, (w, h) => design(c, kind, w, h, nm, s, l[0] > 0 ? { ...q, r: 0 } : q, rnd)); } else design(c, kind, W, H, nm, s, q, rnd);
+    if (N.lab) { const l = o.lab || N.lab; if (N.under && l[0] > 0) cut(c, W, H, [l[0] - 0.012, l[1] - 1.3, l[2] + 0.012, l[3] + 1.3], (w, h) => rect(c, o.frame || o.k || '#d8b45a', 0, 0, w, h)); else if (!N.under) rect(c, o.base || o.a, 0, 0, W, H); cut(c, W, H, l, (w, h) => design(c, kind, w, h, nm, s, l[0] > 0 ? { ...q, r: 0 } : q, rnd)); } else design(c, kind, W, H, nm, s, q, rnd);
     if (N.neck) cut(c, W, H, N.neck, (w, h) => { rect(c, o.a, 0, 0, w, h); rect(c, o.b, 0, h * 0.08, w, h * 0.06); rect(c, o.b, 0, h * 0.86, w, h * 0.06); title(c, 'NONSTOP', w / 2, h / 2, w * 0.5, h * 0.5, { col: o.b, one: 1 }); });
     if (N.crimp) { crimp(c, W, 0, N.crimp); crimp(c, W, H - N.crimp, H); }
   };
@@ -165,8 +165,8 @@ function put(id, node, kind, o) {
     if (N.lid) { design(c, kind === 'half' ? 'half' : 'sun', W, H, nm, lang(o.s, L), { ...o, r: 0 }, rnd); return; }   // the printed lid
     if (N.under) N.under(c, W, H, o, rnd);
     if (!N.lab) { backPanel(c, P, W, H, nm, L, rnd); return; }
-    if (!N.under) rect(c, o.a, 0, 0, W, H);
-    cut(c, W, H, o.lab || N.lab, (w, h) => { const info = { col: [mix(o.a, '#000000', 0.05), o.b], g: P.g }; backPanel(c, info, w, h, nm, L, rnd); });
+    if (!N.under) rect(c, o.base || o.a, 0, 0, W, H);
+    cut(c, W, H, o.lab || N.lab, (w, h) => { const info = { col: [mix(o.a, '#000000', 0.05), o.b], g: P.g, use: o.use }; backPanel(c, info, w, h, nm, L, rnd); });
   };
 }
 
@@ -352,3 +352,5 @@ skin('grapes', 100, 60, ['#6a2c5a', '#7a5a2c', '#7a2f62', '#5c2350'], (c, W, H) 
 // what runs out when it breaks, where that is not the colour of the liquid in the bottle
 for (const [id, col] of Object.entries({ milk: '#f7f6ef', kefir: '#f4f2e6', cream: '#fbf6e8', orange_juice: '#f5a21c', apple_juice: '#e2c45a', eggs: '#f2b43a', tomato: '#c9281a', red_wine: '#5a0d22', white_wine: '#d8d27a', sparkling_wine: '#e6d98a', lager: '#d8982c', nealko: '#dba63c', dark_beer: '#4a200c' })) FOOD[id].mess = col;
 for (const P of Object.values(FOOD)) { if (!P.short) delete P.short; if (!P.mess) delete P.mess; }
+// the same tools for the labels of household, hygiene and pharmacy items (packhome.js)
+export { put, own, NODE, mix, lt, dk, line, ring, sub, turned, capsule, specks, ball, blobOf, one, three, heap, both, vessel, bubbles, lemonS, herbs, flowerB };

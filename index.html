@@ -184,9 +184,50 @@ dialog::backdrop{background:rgba(31,27,22,.3);backdrop-filter:blur(3px)}
 const GAMES = [
   {
     file: 'Aisle Z/index.html', title: 'Aisle Z', subtitle: 'Open 24/7', art: 'aislez',
-    desc: 'A first-person co-op game in a corner shop that is different every round: its size, rooms and stock all change. Every one of about 300 products on the shelves can be taken, carried, put back, dropped or thrown, and everyone sees the same stock. Later parts add the till, a backroom where you break things down and craft weapons, and zombie raids outside the front door. This is part 1 of 7: the shop and playing together online.',
+    desc: 'A first-person co-op game in a corner shop that is different every round: its size, rooms and stock all change. Every one of about 300 products on the shelves can be taken, carried, put back, dropped or thrown, and everyone sees the same stock. Pay at the till with the team\'s money, fill the storage in the backroom, and leave through the front door together. Later parts add a workshop where you break things down and craft weapons, and zombie raids outside. These are parts 1 and 2 of 7.',
     mp: 'Online co-op · up to 4', mpNote: 'Online with up to 4 players: one creates a room and friends join with its ZS- code.', lang: 'Czech · English', genre: 'Co-op survival · First person',
     updating: true, changelog: [
+      { version: '0.10.0', date: '2026-12-23', notes: [
+        'The till works: press E to pay for everything you carry from the shared wallet. The display shows your cart, the whole team\'s and the money left.',
+        'Paid things go to the storage in the backroom, where you see them standing in two cabinets with 24 places. Take them out or put them back any time.',
+        'Sell things from the storage at the till for 40% of their price.',
+        'The front door: everybody presses E when they are ready, and the sign says who you are waiting for. Then the door opens and a receipt sums up the round.',
+        'The next shop is a new one. The money, the storage and paid things in your hands come with you, unpaid things stay behind.',
+        'Broken things are free, and there are signs for the checkout, the storage and the exit.'
+      ] },
+      { version: '0.9.0', date: '2026-12-23', notes: [
+        'New chunky, blocky hands and arms with rolled-up sleeves in your colour. They really hold things: bottles around the side, bags by the top, small things between the fingers, big boxes in both arms.',
+        'Your teammates are now blocky shop workers with elbows and knees, and you see everything they do: taking, putting back, swinging, throwing, blocking and crouching.',
+        'Hold R to block with what you hold. Hold V to look at a thing up close and turn it with the mouse.',
+        'Aim at a teammate and press E to hand them what you hold.',
+        'Gestures: G points and marks the item or place for everyone, H waves, T gives a thumbs up.',
+        'Heavy things hang lower and swing more. Empty hands are no longer shown in the shop.'
+      ] },
+      { version: '0.8.0', date: '2026-12-23', notes: [
+        'The last 101 products got real models, so every one of the 303 things in the shop now has its own look: pots, toasters, televisions, phones, toys, garden tools, a car battery, a pumpkin and more.',
+        'New Czech and English packaging for all of them, including a board game about escaping from a corner shop.',
+        'Baking dishes, jars, drinking glasses and baby food shatter when thrown hard, and a can of dog food gets a dent.',
+        'Batteries, seeds, playing cards and other small things now stand in display trays.'
+      ] },
+      { version: '0.7.0', date: '2026-12-22', notes: [
+        'All 42 weapons, tools and sport items have real models: axes, a machete, power tools in their boxes, a saw, a hose, a football, a tent and more, with Czech and English packaging.',
+        'New swings: your hands hold the thing by its handle, wind up and strike. Heavy things are slower, and big ones take both hands.',
+        'Axes chop, blades slash, bats sweep and knives stab. With empty hands you punch.',
+        'Walls and shelves stop a swing with a knock, and other players can see you swing.',
+        'Fixed: the arms of other players pointed backwards when they carried something.'
+      ] },
+      { version: '0.6.0', date: '2026-12-22', notes: [
+        'New backpack: drag items between your hands and 8 fixed places, swap them, or drag them out to drop them.',
+        'Real pictures of items in your hands, in the backpack and on the new 8-place bar.',
+        'Keys 1 to 8 swap a backpack place with your hand. Right click, double click and a tidy up button.',
+        'Fixed: players who joined a room could not move items in their backpack.',
+        'Smoother movement: no stutter along shelves, better jumps, the same at every frame rate.'
+      ] },
+      { version: '0.5.0', date: '2026-12-22', notes: [
+        'All 35 household, hygiene and pharmacy products have real models and their own packaging in Czech and English: toilet paper, cleaners, spray bottles, light bulbs, toothbrushes, razor blades, plasters, medicine and more.',
+        'Small things like soap, matches and pill boxes now stand in cardboard display boxes on the shelves.',
+        'A deodorant can dents when you throw it.'
+      ] },
       { version: '0.4.0', date: '2026-12-22', notes: [
         'All 115 foods and drinks have real models and their own packaging in Czech and English: cans, jars, cartons, bottles, frozen food, bread, fruit and vegetables.',
         'Bottles break when you throw them. You are left with a broken neck you can pick up, and breaking things costs nothing.',

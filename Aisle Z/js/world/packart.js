@@ -8,6 +8,10 @@ import { ITEMS } from '../data/items.js';
 import { itemName } from '../core/i18n.js';
 import { rng, rect, disc, poly, grad, wave, rays, title, small, crimp, chip, peanut, popcorn, bear, cracker, chocoSquare, leaf, backPanel, G } from './packdraw.js';
 import { FOOD } from './packfood.js';
+import './packhome.js';                // these four add their packs to FOOD
+import './packtools.js';
+import './packrest.js';
+import './packrest2.js';
 
 // ---------- the packs: W, H = the front in mm (BW, BH the back, if it differs); col = body, accent, product 1, product 2 ----------
 const SNACKS = {
