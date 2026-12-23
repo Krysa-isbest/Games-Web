@@ -76,9 +76,10 @@ export function moveItem(p, u, to, at) {
 export const carried = p => [...p.hands, ...p.pack].filter((x, k, all) => x && all.findIndex(y => y && y.u === x.u) === k);
 export const cartOf = p => carried(p).filter(x => x.pr > 0);
 export const costOf = list => list.reduce((a, x) => a + x.pr, 0);
-// broken for good: nothing to pay, nothing to sell. A dented can is still full
-export const ruined = (i, st) => !!st && reactOf(ITEMS[i])?.kind !== 'dent';
-export const sellPrice = x => { const it = ITEMS[x.i]; return it.sellable && !ruined(x.i, x.st) ? Math.max(1, Math.round(it.price * SELL_RATE)) : 0; };
+// broken for good: nothing to pay, nothing to sell. A dented can is still full, an unpacked thing (st 2) is as good as new
+export const ruined = (i, st) => st === 1 && reactOf(ITEMS[i])?.kind !== 'dent';
+// a used weapon is worth as much less as it is worn
+export const sellPrice = x => { const it = ITEMS[x.i], left = it.durabilityMax ? 1 - (x.wr || 0) / it.durabilityMax : 1; return it.sellable && !ruined(x.i, x.st) ? Math.max(1, Math.round(it.price * SELL_RATE * left)) : 0; };
 
 // would that move work? Changes nothing
 export const canMove = (p, u, to, at) => moveItem({ hands: p.hands, pack: p.pack, up: p.up }, u, to, at);

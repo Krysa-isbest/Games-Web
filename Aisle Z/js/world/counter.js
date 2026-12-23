@@ -49,10 +49,10 @@ export class Board {
 const SPOT = { w: 0.225, h: 0.56, d: 0.53, step: 0.239, front: 0.06 };
 const BOARDS = [1.3805, 0.7305, 0.0805];
 // how a thing stands on its place: upright if it fits, else turned or lying, and smaller only when nothing else helps
-export function shelfPose(dims) {
+export function shelfPose(dims, spot = SPOT) {
   let best = null;
   for (const o of [0, 1, 2, 3]) {
-    const e = extents(dims, o), s = Math.min(1, SPOT.w / e[0], SPOT.h / e[1], SPOT.d / e[2]);
+    const e = extents(dims, o), s = Math.min(1, spot.w / e[0], spot.h / e[1], spot.d / e[2]);
     if (!best || s > best.s * 1.02) best = { o, s, e };
   }
   return best;
@@ -114,9 +114,9 @@ export class Counter {
       const [fx, fz] = rot(f.dir, 0, 1);
       onWall(board('count', 1.1, 0.24, 512), x - fx * 0.575, 2.24, z - fz * 0.575, fx, fz);      // the back of a cabinet touches the wall's surface
     }
-    const d = L.spawn.door;
-    this.doorAt = new THREE.Vector3(d.x, 1.2, d.z);
-    onWall(board('door', 1.5, 0.42, 768), d.x, 2.8, d.z, d.nx, d.nz);
+    const d = L.spawn.door;                        // the street has no way out
+    this.doorAt = d ? new THREE.Vector3(d.x, 1.2, d.z) : null;
+    if (d) onWall(board('door', 1.5, 0.42, 768), d.x, 2.8, d.z, d.nx, d.nz);
     this.front = shop.front || null;
     this.open = 0; this.wantOpen = false; this.flashText = null;
     this.scene.add(root);

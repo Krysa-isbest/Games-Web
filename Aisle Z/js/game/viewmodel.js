@@ -41,13 +41,13 @@ export class ViewModel {
   constructor(mats) {
     this.scene = new THREE.Scene();
     this.cam = new THREE.PerspectiveCamera(SET.fov, 1, 0.01, 10);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9a917f, 1.6));
-    const d = new THREE.DirectionalLight(0xffffff, 1.2); d.position.set(0.5, 1, 0.3); this.scene.add(d);
+    this.sky = new THREE.HemisphereLight(0xffffff, 0x9a917f, 1.6); this.scene.add(this.sky);
+    const d = this.sun = new THREE.DirectionalLight(0xffffff, 1.2); d.position.set(0.5, 1, 0.3); this.scene.add(d);
     this.pool = new ItemPool(this.scene, mats, { shadows: false });
     this.mat = bodyMaterial(); this.slot = -1;
     this.setLook(0);
     this.place = 'store';           // 'arena': bare fists are up, they punch and block
-    this.items = [null, null];      // {u, i, h, two, grip, kg}
+    this.items = [null, null];      // {u, i, st, h, two, grip, kg}
     this.anim = null;               // {kind, t, len, hand, hit, stop}
     this.next = false;              // a click during the end of a swing: swing again right after it
     this.raise = [1, 1];            // 0 = the hand just got something else, comes up from below
@@ -61,6 +61,8 @@ export class ViewModel {
     this.onImpact = null;           // reach -> true if something solid is there
   }
   setEnv(env) { this.scene.environment = env; }
+  // out in the street your hands are in the moonlight too
+  setNight(v, env) { this.scene.environment = env; this.sky.intensity = v ? 1.1 : 1.6; this.sky.color.set(v ? 0xb4c4e4 : 0xffffff); this.sun.intensity = v ? 0.9 : 1.2; this.sun.color.set(v ? 0xffdcb0 : 0xffffff); }
   // shirt and skin of this player (config.js slotOf)
   setLook(slot) {
     if (slot === this.slot) return;
@@ -80,11 +82,11 @@ export class ViewModel {
     for (let k = 0; k < 2; k++) {
       const want = hands[k] && !(k === 1 && two) ? hands[k] : null;
       const cur = this.items[k];
-      if (cur && want && cur.u === want.u) continue;
+      if (cur && want && cur.u === want.u && cur.st === (want.st || 0)) continue;
       if (cur) { this.pool.remove(cur.h); this.items[k] = null; if (this.anim?.kind === 'swing' && this.anim.hand === k) { this.anim = null; this.next = false; } }
       if (want) {
         const it = ITEMS[want.i];
-        this.items[k] = { u: want.u, i: want.i, h: this.pool.add(want.i, want.st), two, grip: gripOf(it), kg: massOf(it, want.st) };
+        this.items[k] = { u: want.u, i: want.i, st: want.st || 0, h: this.pool.add(want.i, want.st), two, grip: gripOf(it, want.st), kg: massOf(it, want.st) };
         this.raise[k] = 0; if (two) this.raise[1] = 0;
         if (k === 0 && this.anim?.kind === 'swing') { this.anim = null; this.next = false; }      // a punch or a left-hand swing ends
       }

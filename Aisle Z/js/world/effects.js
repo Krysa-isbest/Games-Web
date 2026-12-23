@@ -117,6 +117,11 @@ export class Effects {
     }
     this.sound(at, kind);
   }
+  // packaging torn off (design 30.4)
+  tear(at) {
+    this.splash(at, new THREE.Vector3(0, 1, 0), '#b58e5a', SET.reduceMotion || SET.preset === 'low' ? 4 : 12, 0.7);
+    this.sound(at, 'tear', 0.8);
+  }
   splash(at, n, color, count, speed) {
     this.drops ||= new Bits(this.scene, new THREE.IcosahedronGeometry(0.008, 0), new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0 }), 90, { air: 0.4 });
     const c = new THREE.Color(color);
@@ -182,8 +187,9 @@ export class Effects {
 
   // ---------- sounds, computed once per kind ----------
   wave(kind, sr) {
-    const len = Math.floor(sr * (kind === 'glass' ? 0.9 : 0.55)), a = new Float32Array(len), T = Math.PI * 2;
-    let crack = 0, low = 0, low2 = 0;
+    const throat = { moan: [1.5, 82, -14, 0.5], growl: [0.8, 96, 34, 1], bite: [0.55, 128, -48, 1], zdie: [1.15, 118, -66, 0.8], hurt: [0.4, 178, -70, 0.45] }[kind];      // length, pitch, how it slides, how rough
+    const len = Math.floor(sr * (throat ? throat[0] : kind === 'glass' ? 0.9 : 0.55)), a = new Float32Array(len), T = Math.PI * 2;
+    let crack = 0, low = 0, low2 = 0, turn = 0, f1 = 0, f2 = 0, g1 = 0, g2 = 0;
     const tones = kind === 'glass' ? Array.from({ length: 16 }, (_, i) => ({ f: 1900 + Math.random() * 6500, t: i < 6 ? Math.random() * 0.02 : 0.05 + Math.random() * 0.45, d: 14 + Math.random() * 26, g: 0.1 + Math.random() * 0.12 }))
       : kind === 'dent' ? [[310, 16, 0.4], [742, 20, 0.3], [1290, 26, 0.24], [2170, 34, 0.18], [3350, 45, 0.1]].map(([f, d, g]) => ({ f, d, g, t: 0 }))
       : kind === 'till' ? [[1568, 11, 0.26, 0.05], [2093, 9, 0.24, 0.05], [3136, 13, 0.12, 0.05], [2637, 8, 0.24, 0.15], [4186, 13, 0.1, 0.15]].map(([f, d, g, t]) => ({ f, d, g, t })) : [];
@@ -191,7 +197,18 @@ export class Effects {
       const s = i / sr, noise = Math.random() * 2 - 1;
       let v = 0;
       for (const k of tones) if (s > k.t) v += Math.sin((s - k.t) * T * k.f) * Math.exp(-(s - k.t) * k.d) * k.g;
-      if (kind === 'pop') {                                        // a dull bang and the crackle of the foil
+      if (throat) {                                                // a voice: a rough buzz of the throat through two resonances of an open mouth
+        const [L, f, slide, rough] = throat, u = s / L; low += (noise - low) * 0.02;
+        turn += (f + slide * u + low * 90 * rough + Math.sin(T * 5.2 * s) * 3) / sr;
+        const buzz = ((turn % 1) * 2 - 1) * (1 - rough * 0.45 * (0.5 + 0.5 * Math.sin(T * 27 * s))) + noise * 0.22 * rough;
+        const ring = (x, hz, q) => { const k = 2 * Math.sin(Math.PI * hz / sr); return [k, q, x]; };
+        const [k1] = ring(0, 420 + 160 * Math.sin(u * Math.PI)), [k2] = ring(0, 1050 - 250 * u);
+        f1 += k1 * g1; g1 += k1 * (buzz - f1 - 0.28 * g1); f2 += k2 * g2; g2 += k2 * (buzz - f2 - 0.3 * g2);
+        v = (g1 * 0.62 + g2 * 0.3) * Math.min(1, s * (kind === 'moan' ? 5 : 22), (L - s) * (kind === 'moan' ? 3 : 8));
+      } else if (kind === 'coin') {                                // coins sliding together
+        for (const [f, at] of [[4100, 0], [5300, 0.05], [4600, 0.11], [6100, 0.13]]) if (s > at) v += Math.sin(T * f * (s - at)) * Math.exp(-(s - at) * 34) * 0.2;
+      } else if (kind === 'bell') v = [660, 990, 1320].reduce((q, f, k) => q + Math.sin(T * f * s) * Math.exp(-s * (5 + k * 3)) * 0.2, 0);
+      else if (kind === 'pop') {                                   // a dull bang and the crackle of the foil
         if (Math.random() < 0.012 * Math.exp(-s * 7)) crack = 0.5 + Math.random() * 0.5;
         crack *= 0.965; low += (noise - low) * Math.min(1, 0.25 + s * 6);
         v = low * (Math.exp(-s * 55) + crack * 0.35 * Math.exp(-s * 5)) + Math.sin(T * (70 * s + 10 * (1 - Math.exp(-s * 25)))) * Math.exp(-s * 45) * 0.8;
@@ -199,6 +216,9 @@ export class Effects {
         const e = s < 0.24 ? Math.sin(s / 0.24 * Math.PI) ** 2 : 0, k = 0.06 + 0.22 * e; low += (noise - low) * k; low2 += (low - low2) * 0.05; v = (low - low2) * 1.5 * e;
       } else if (kind === 'thud') {                                // something hard: a low knock with a short click
         low += (noise - low) * 0.22; v = Math.sin(T * (120 * s + 3.5 * (1 - Math.exp(-s * 40)))) * Math.exp(-s * 30) * 0.75 + low * Math.exp(-s * 75) * 1.6;
+      } else if (kind === 'tear') {                                // cardboard: a dry rip in small jerks
+        if (Math.random() < 0.006) crack = 0.4 + Math.random() * 0.6;
+        crack *= 0.994; low += (noise - low) * 0.45; low2 += (low - low2) * 0.08; v = (low - low2) * (0.18 + crack) * 1.1 * Math.min(1, s * 40, (len / sr - s) * 9);
       } else if (kind === 'glass') v += noise * (Math.exp(-s * 60) * 0.7 + Math.exp(-s * 9) * 0.05);
       else if (kind === 'till') v += noise * Math.exp(-s * 70) * 0.35;                                  // the drawer jumps out and the bell rings
       else if (kind === 'saw') {                                   // a blade running through something: a rough buzz

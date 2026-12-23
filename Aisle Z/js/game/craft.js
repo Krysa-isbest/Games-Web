@@ -1,12 +1,13 @@
 // The backroom's numbers (design 9 and 29): materials, what the deconstructor gives for each item, the workbench's
 // recipes and the personal backpack upgrades. Pure rules, no three.js: the host decides with them, the screens show them.
 import { ITEMS } from '../data/items.js';
-import { CORDLESS } from '../data/models.js';
+import { CORDLESS, bareOf } from '../data/models.js';
+import { dimsOf } from '../data/shapes.js';
 import { ruined } from './carry.js';
 
 // material -> the colour of its bin
 export const MATERIALS = { wood: '#c08a4a', steel: '#8fa3b5', scrap: '#a0653c', plastic: '#e2573f', rubber: '#5b5f66', glass: '#7fd0d8',
-  cloth: '#c98bb0', electronics: '#2f9a55', organic: '#9ab83a', chemicals: '#c9b52c', nails: '#c9ced4' };
+  cloth: '#c98bb0', electronics: '#2f9a55', organic: '#9ab83a', chemicals: '#c9b52c', nails: '#c9ced4', cardboard: '#b58e5a' };
 export const MATS = Object.keys(MATERIALS);
 export const BIN = 99;                                        // a bin holds this many
 export const emptyBins = () => Object.fromEntries(MATS.map(m => [m, 0]));
@@ -50,6 +51,14 @@ export function yieldOf(x) {
   if (!it || !it.pickable) return {};
   const out = whole(it);
   if (ruined(x.i, x.st)) for (const m of Object.keys(out)) { out[m] = Math.floor(out[m] / 2); if (!out[m]) delete out[m]; }
+  return out;
+}
+// what the packaging gives when you take a thing out of it (30.4): cardboard by the size of the box, a blister card some plastic too
+export function packagingOf(it) {
+  const b = bareOf(it);
+  if (!b) return {};
+  const [w, h, d] = dimsOf(it), litres = w * h * d * 1000, out = { cardboard: litres < 3 ? 1 : litres < 25 ? 2 : 3 };
+  if (b.left.includes('blister')) out.plastic = 1;
   return out;
 }
 export const deconTime = kg => Math.max(3, Math.min(8, 3 + 0.5 * kg));

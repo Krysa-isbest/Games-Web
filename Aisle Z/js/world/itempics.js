@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/items.js';
 import { getLang } from '../core/i18n.js';
-import { itemLook } from './stockview.js';
+import { itemLook, kindOf } from './stockview.js';
 
 const SIZE = 192;
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -48,7 +48,7 @@ export class ItemPics {
     this.done = new Map();           // key -> data URL, '' = could not be drawn
     this.queue = new Map();          // key -> [item index, st]
   }
-  key(i, st) { return getLang() + '|' + i + '|' + (st ? 1 : 0) + '|' + itemLook(ITEMS[i], st ? 'open' : 'full', this.mats).key; }
+  key(i, st) { return getLang() + '|' + i + '|' + (st || 0) + '|' + itemLook(ITEMS[i], kindOf(st), this.mats).key; }
   // the picture's address, or '' while it is not drawn yet (onReady tells when to ask again)
   get(i, st) {
     const k = this.key(i, st), url = this.done.get(k);
@@ -67,7 +67,7 @@ export class ItemPics {
     this.onReady?.();
   }
   shoot(i, st) {
-    const look = itemLook(ITEMS[i], st ? 'open' : 'full', this.mats), r = this.r, cv = r.domElement;
+    const look = itemLook(ITEMS[i], kindOf(st), this.mats), r = this.r, cv = r.domElement;
     const px = Math.min(SIZE, cv.width, cv.height);
     if (px < 16) return '';
     const geo = look.geo.clone();

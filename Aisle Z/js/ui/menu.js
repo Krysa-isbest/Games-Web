@@ -61,7 +61,7 @@ export class Menu {
       ol.append(li);
     }
     for (const b of $('sizeSeg').children) { b.classList.toggle('on', b.dataset.v === session.sizePick); b.disabled = !host; }
-    const running = session.state === 'SHOP' || session.state === 'TRANSITION';
+    const running = session.active || session.state === 'TRANSITION';
     $('lobbyWait').textContent = running ? t('lobby.running') : waiting.length ? t('lobby.waiting', { names: waiting.join(', ') }) : '';
     $('btnStart').hidden = !host;
     $('btnStart').disabled = !session.allReady();
@@ -91,7 +91,7 @@ const LABEL = { lang: 'set.lang', sens: 'set.sens', invertY: 'set.invertY', fov:
   renderScale: 'set.scale', shadows: 'set.shadows', frameCap: 'set.frameCap', showFps: 'set.showFps', aa: 'set.aa',
   volMaster: 'set.vol.master', volSfx: 'set.vol.sfx', volUi: 'set.vol.ui', volAmb: 'set.vol.amb', volMusic: 'set.vol.music' };
 const GRAPHICS = new Set(['renderScale', 'shadows', 'aa']);
-const KEYS = ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch', 'use', 'putBack', 'drop', 'swap', 'inventory', 'block', 'look', 'point', 'wave', 'thumb'];
+const KEYS = ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch', 'use', 'putBack', 'drop', 'swap', 'inventory', 'unpack', 'block', 'look', 'point', 'wave', 'thumb'];
 
 export class SettingsBoard {
   // onChange(key) after a value changed; onClose(); onQuit()

@@ -87,7 +87,7 @@ export class Backroom {
   }
   clearShown() { for (const k of ['eat', 'made']) if (this[k]) { this.pool.remove(this[k].h); this[k] = null; } }
 
-  // eleven bins in two rows, each with a window that shows how full it is
+  // twelve bins in two rows, each with a window that shows how full it is
   setBins(bins) {
     this.boards.bins?.paint(JSON.stringify([bins, t('mat.wood')]), (c, W, H) => {
       c.fillStyle = '#2b3034'; c.fillRect(0, 0, W, H);
@@ -102,7 +102,6 @@ export class Backroom {
         c.lineWidth = 8; c.lineJoin = 'round'; c.strokeStyle = '#121416'; c.font = `700 60px ${MONO}`; c.strokeText(String(n), x + cw / 2, wy + wh / 2 + 2);
         c.fillStyle = n >= BIN ? '#FFD21F' : n ? '#F4F1EA' : '#6b7278'; c.fillText(String(n), x + cw / 2, wy + wh / 2 + 2);
       });
-      c.fillStyle = '#33393e'; c.fillRect(5 * cw + 5, ch + 5, cw - 10, ch - 10);
     });
   }
   // a machine has finished: its sign says what came out, and it falls out of the chute

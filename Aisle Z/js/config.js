@@ -5,7 +5,7 @@ import { GEN_VERSION } from './gen/generate.js';
 import { MODELS } from './data/models.js';
 import { hash32 } from './core/rng.js';
 
-export const VERSION = '0.11.0';
+export const VERSION = '0.14.0';
 export const DATA_VERSION = GEN_VERSION + '-' + hash32(ITEMS.map(i => i.id + i.price + i.shape + i.len).join('|') + JSON.stringify(MODELS)).toString(36);
 
 export const PLAYER = {
@@ -19,8 +19,8 @@ export const LIMITS = { maxSpeed: 5.5, jump: 2.0, grabDist: 3.2, putDist: 2.6, g
 export const START_WALLET = 1500;
 export const STORE = { cols: 8, rows: 3, places: 24 };       // the storage: two cabinets, three boards, four places on each (9.0)
 export const SELL_RATE = 0.4;                                // buy-back at the till (10.2)
-export const RAID_PAY = 300;                                 // stands in for the raid until it is built: 3 waves x 100 (8)
 export const LEAVE = { min: 4, max: 8 };                     // seconds behind the black screen: at least, and at most for a slow computer (11)
+export const RIP = { time: 1, speed: 6.5, extra: 3 };        // packaging: seconds to unpack, a hit this hard (m/s) tears it off, and the damage that adds (6.6)
 export const CEILING = 3.4;
 // every player's shirt and cap; the number in the player id picks it, so it is the same on every computer
 export const SHIRTS = [0xffd21f, 0xd7262b, 0x2f7fc1, 0x2a8f4a];

@@ -312,5 +312,7 @@ export const LEFTOVERS = { card: { d: [0.15, 0.2, 0.012] }, blister: { d: [0.07,
 
 export const modelOf = it => MODELS[it.id] || null;
 export const reactOf = it => MODELS[it.id]?.react || null;
-// kg of one carried or lying piece; st = 1 after its reaction (an empty bag weighs almost nothing)
-export const massOf = (it, st = 0) => (st && MODELS[it.id]?.react?.mass) || it.mass;
+// the thing without its packaging {d, left: what stays behind}, null = it is not sold in any
+export const bareOf = it => MODELS[it.id]?.bare || null;
+// kg of one carried or lying piece; st = 1 after its reaction (an empty bag weighs almost nothing), 2 = unpacked
+export const massOf = (it, st = 0) => (st === 1 && MODELS[it.id]?.react?.mass) || it.mass;

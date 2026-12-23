@@ -7,6 +7,8 @@ import { massOf, reactOf } from '../data/models.js';
 import { SECTIONS } from '../data/sections.js';
 import { CARRY } from '../config.js';
 import { isTwo, slotsOf, maxKgOf, sprintKgOf } from '../game/carry.js';
+import { statsOf } from '../game/weapons.js';
+import { WAVES } from '../data/zombies.js';
 import { Backpack, setPic } from './backpack.js';
 import { StoreBox } from './storebox.js';
 import { Bench } from './bench.js';
@@ -26,7 +28,7 @@ export function keyName(code) {
 export function slotKey(code) { const m = /^(?:Digit|Numpad)([1-9])$/.exec(code); return m ? +m[1] - 1 : -1; }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // name of one carried or lying piece, with what happened to it: "Potato chips (empty bag)"
-export const instName = x => itemName(ITEMS[x.i]) + (x.st ? ' (' + t('item.' + (reactOf(ITEMS[x.i])?.kind || 'pop')) + ')' : '');
+export const instName = x => itemName(ITEMS[x.i]) + (x.st ? ' (' + t('item.' + (x.st === 2 ? 'bare' : reactOf(ITEMS[x.i])?.kind || 'pop')) + ')' : '');
 const secColor = it => SECTIONS[it.section]?.color || '#999';
 
 export class Hud {
@@ -41,7 +43,10 @@ export class Hud {
       el.append(img, no); $('packBar').append(el);
       this.slots.push({ el, img });
     }
-    for (const id of ['handMain', 'handOff']) { const img = document.createElement('img'); img.className = 'h-pic'; img.hidden = true; img.alt = ''; $(id).append(img); }
+    for (const id of ['handMain', 'handOff']) {
+      const img = document.createElement('img'), wear = document.createElement('div'); img.className = 'h-pic'; img.hidden = true; img.alt = '';
+      wear.className = 'h-wear'; wear.append(document.createElement('i')); $(id).append(img, wear);
+    }
     this.bag = new Backpack({ ...actions, toast: key => this.toast(key) }, pics);     // actions: move(u, to, k), drop(u), sort(), swap(), close()
     this.box = new StoreBox(actions, pics);                                           // actions: take(k, u), sell(k, u), decon(k, u), close()
     this.bench = new Bench(actions, pics);                                            // actions: craft(k), close()
@@ -55,16 +60,35 @@ export class Hud {
   tick() { if (this.box.open) this.box.tick(); if (this.bench.open) this.bench.tick(); }
   closeInv() { this.bag.hide(); this.box.hide(); this.bench.hide(); }
   screenKey(code) { return (this.box.open ? this.box : this.bench.open ? this.bench : this.bag).key(code); }
-  show(v) { this.root.hidden = !v; if (!v) { this.setPrompt(null); $('toasts').textContent = ''; } }
+  show(v) { this.root.hidden = !v; if (!v) { this.setPrompt(null); $('toasts').textContent = ''; this.setRaid(null); } }
+  // ---------- the raid ----------
+  // S: the session, me: your player; null = no raid
+  setRaid(S, me) {
+    const r = S?.raid;
+    this.root.classList.toggle('raid', !!r);
+    $('raidInfo').hidden = $('hp').hidden = !r;
+    if (!r) { $('watching').hidden = true; $('hurt').style.opacity = 0; this.pain = 0; return; }
+    const left = Math.max(0, (r.end - performance.now()) / 1000), of = WAVES.length;
+    const text = r.ph === 'wave' ? t('raid.wave', { n: r.n, of, left: r.left }) : r.ph === 'rest' ? t('raid.rest', { n: r.n + 1, of, s: Math.ceil(left) }) : t('raid.loot', { s: Math.ceil(left) });
+    if ($('raidInfo').textContent !== text) $('raidInfo').textContent = text;
+    $('raidInfo').classList.toggle('loot', r.ph === 'loot');
+    const hp = Math.max(0, Math.ceil(me?.hp ?? 0));
+    $('hpNum').textContent = String(hp); $('hpBar').style.width = hp + '%'; $('hp').classList.toggle('low', hp <= 30);
+  }
+  hurt(n) { this.pain = Math.min(1, (this.pain || 0) + 0.25 + n * 0.03); }
+  // every frame: the red edge fades; with little health some of it stays
+  painTick(dt, hp) { this.pain = Math.max(0, (this.pain || 0) - dt * 1.4); $('hurt').style.opacity = Math.max(SET.photosens ? this.pain * 0.4 : this.pain, hp > 0 && hp <= 30 ? 0.35 : hp <= 0 ? 0.5 : 0).toFixed(2); }
+  // you are dead: who are you looking at ('' = you fly freely)
+  setWatching(text) { const el = $('watching'); el.hidden = text === null; if (text !== null && el.textContent !== text) el.textContent = text; }
   clickPlay(v) { $('clickPlay').hidden = !v; }
   setHelp(isHost) {
     const K = SET.keys, k = c => `<b>${esc(keyName(c))}</b>`;
     const parts = [
       `${k(K.forward)}${k(K.left)}${k(K.back)}${k(K.right)}`, `${k(K.sprint)} ${esc(t('key.sprint'))}`, `${k(K.crouch)} ${esc(t('key.crouch'))}`,
       `${k(K.jump)} ${esc(t('key.jump'))}`, `${k(K.use)} ${esc(t('hud.take'))}`, `${k(K.putBack)} ${esc(t('hud.put'))}`, `${k(K.drop)} ${esc(t('key.drop'))}`,
-      `<b>RMB</b> ${esc(t('hud.throw'))}`, `${k(K.swap)} ${esc(t('key.swap'))}`, `${k(K.block)} ${esc(t('key.block'))}`, `${k(K.look)} ${esc(t('key.look'))}`, `${k(K.point)}${k(K.wave)}${k(K.thumb)} ${esc(t('hud.gestures'))}`, `${k(K.inventory)} ${esc(t('key.inventory'))}`, `<b>1–${CARRY.packSlots}</b> ${esc(t('hud.slots'))}`, `<b>Esc</b> ${esc(t('set.title'))}`,
+      `<b>RMB</b> ${esc(t('hud.throw'))}`, `${k(K.swap)} ${esc(t('key.swap'))}`, `${k(K.unpack)} ${esc(t('key.unpack'))}`, `${k(K.block)} ${esc(t('key.block'))}`, `${k(K.look)} ${esc(t('key.look'))}`, `${k(K.point)}${k(K.wave)}${k(K.thumb)} ${esc(t('hud.gestures'))}`, `${k(K.inventory)} ${esc(t('key.inventory'))}`, `<b>1–${CARRY.packSlots}</b> ${esc(t('hud.slots'))}`, `<b>Esc</b> ${esc(t('set.title'))}`,
     ];
-    if (isHost) parts.push(`<b>F8</b> ${esc(t('hud.hostNext'))}`, `<b>F7</b> ${esc(t('hud.hostFists'))}`);
+    if (isHost) parts.push(`<b>F8</b> ${esc(t('hud.hostNext'))}`, `<b>F7</b> ${esc(t('hud.hostSkip'))}`);
     $('help').innerHTML = parts.join(' · ');
   }
   setWallet(v) { $('walletV').textContent = money(v); }
@@ -74,6 +98,8 @@ export class Hud {
     const sz = tier ? t('size.' + tier) : '';
     $('roundInfo').textContent = [t('hud.round', { n }), sz, mood].filter(Boolean).join(' · ');
   }
+  // a key is being held for something: 0..1 done, 0 = nothing
+  setHold(v) { const el = $('holdBar'); el.hidden = !(v > 0); if (v > 0) el.firstElementChild.style.width = Math.round(Math.min(1, v) * 100) + '%'; }
   setFps(n) { const el = $('fps'); el.hidden = !SET.showFps; if (SET.showFps) el.textContent = t('hud.fps', { n }); }
   // info: { name, price, promo, meta, keys: [{k, label, bad}] } or null
   setPrompt(info) {
@@ -115,6 +141,8 @@ export class Hud {
       sp.classList.toggle('empty', !it);
       el.style.borderTopColor = it ? secColor(it) : '';
       setPic(el.querySelector('.h-pic'), it ? this.pics.get(inst.i, inst.st) : '');
+      const s = it ? statsOf(inst) : null, wear = el.querySelector('.h-wear');
+      wear.hidden = !s?.lasts; if (s?.lasts) { wear.firstChild.style.width = Math.round((1 - s.worn) * 100) + '%'; wear.classList.toggle('low', s.worn > 0.75); }
     };
     fill($('handMain'), me.hands[0], two ? ' ×2' : '');
     fill($('handOff'), two ? null : me.hands[1]);

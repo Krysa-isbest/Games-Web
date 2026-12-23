@@ -22,12 +22,12 @@ export class LocalPlayer {
     this.yaw = 0; this.pitch = 0; this.crouch = false; this.height = PLAYER.height; this.eye = PLAYER.eye;
     this.grounded = false; this.bobT = 0; this.bobA = 0; this.keys = new Set(); this.sprintOn = false; this.crouchOn = false;
     this.target = null; this.locked = false; this.enabled = false;
-    this.moving = 0; this.slow = false;
+    this.moving = 0; this.slow = false; this.push = { x: 0, z: 0 };
   }
   // put the player somewhere at once (spawn, a correction from the host), with no slide from the old place
   place(pos) {
     this.pos = { x: pos.x, y: pos.y || 0, z: pos.z }; this.vel = { x: 0, y: 0, z: 0 };
-    this.prev = { ...this.pos }; this.off = this.prevOff = 0; this.acc = 0;
+    this.prev = { ...this.pos }; this.off = this.prevOff = 0; this.acc = 0; this.push.x = this.push.z = 0;
     this.ph.teleportPlayer(this.pos);
   }
   spawn(pos, yaw) {
@@ -93,7 +93,9 @@ export class LocalPlayer {
     this.air = this.grounded ? 0 : this.air + dt;
     this.jumpT += dt;
     if (on && this.jumpT < 0.13 && this.air < 0.1 && !this.crouch) { this.vel.y = JUMP_V; this.grounded = false; this.air = this.jumpT = 9; }
-    const want = { x: this.vel.x * dt, y: this.vel.y * dt - GRAV * dt * dt / 2, z: this.vel.z * dt };
+    // thrown back by a Brute: comes on top of your own steps and fades
+    const fade = Math.exp(-4 * dt), px = this.push.x, pz = this.push.z; this.push.x = Math.abs(px) > 0.1 ? px * fade : 0; this.push.z = Math.abs(pz) > 0.1 ? pz * fade : 0;
+    const want = { x: (this.vel.x + px) * dt, y: this.vel.y * dt - GRAV * dt * dt / 2, z: (this.vel.z + pz) * dt };
     this.vel.y = Math.max(-20, this.vel.y - GRAV * dt);
     const wasGrounded = this.grounded, y0 = this.pos.y;
     const r = this.ph.movePlayer(this.pos, want);
@@ -102,12 +104,21 @@ export class LocalPlayer {
     if (want.y > 0 && r.m.y < want.y * 0.5) this.vel.y = 0;                 // bumped the ceiling
     // what a wall stopped is gone; the part along the wall stays
     const wantH = Math.hypot(want.x, want.z), movedH = Math.hypot(r.m.x, r.m.z);
-    if (wantH > 1e-5 && movedH < wantH * 0.98) { this.vel.x = r.m.x / dt; this.vel.z = r.m.z / dt; }
+    if (wantH > 1e-5 && movedH < wantH * 0.98) { this.vel.x = r.m.x / dt; this.vel.z = r.m.z / dt; this.push.x = this.push.z = 0; }
     if (this.pos.y < -3) { this.place({ x: this.pos.x, y: 0.5, z: this.pos.z }); return; }
     // the view follows steps with a short delay instead of jumping
     if (wasGrounded && this.grounded) this.off = Math.max(-0.35, Math.min(0.35, this.off + y0 - this.pos.y));
     this.off *= Math.exp(-dt * 12);
     this.moving = this.grounded ? movedH / dt : 0;
+  }
+  // thrown back by about so many metres
+  shove(x, z) { this.push.x = x * 4; this.push.z = z * 4; }
+  // something pushes you aside (a zombie you walk into); walls still hold
+  nudge(dx, dz) {
+    if (!this.ph.player) return;
+    const x = this.pos.x, z = this.pos.z;
+    this.ph.movePlayer(this.pos, { x: dx, y: 0, z: dz });
+    this.prev.x += this.pos.x - x; this.prev.z += this.pos.z - z;
   }
   updateCamera(dt) {
     const a = this.acc / STEP, P = this.prev, Q = this.pos;
@@ -146,13 +157,14 @@ export function thingsOf(L) {
     else if (f.kind === 'decon') add('decon', f, FIX.decon.body, 0, 1.3);
     else if (f.kind === 'workbench') { add('bench', f, FIX.workbench.body, 0, 0.95); add('bench', f, [-0.5, 0.5, -0.5, -0.3], 0.95, 2.75); }      // the bench, the board and the bins over it
   }
+  if (L.things) out.push(...L.things);           // the entrance hall brings its own (vestibule.js): 'place' and 'locker' with their number k, 'dummy'
   for (const d of L.doors) if (d.kind === 'front') {
     const w = d.w / 2, v = d.axis === 'v';
     out.push({ type: 'door', b: [d.x - (v ? 0.05 : w), 0, d.z - (v ? w : 0.05), d.x + (v ? 0.05 : w), 2.15, d.z + (v ? w : 0.05)] });
   }
   return out;
 }
-function rayBox(o, d, b) {
+export function rayBox(o, d, b) {
   let t0 = 0, t1 = 1e9;
   for (let a = 0; a < 3; a++) {
     const oa = a === 0 ? o.x : a === 1 ? o.y : o.z, da = a === 0 ? d.x : a === 1 ? d.y : d.z;
@@ -211,7 +223,7 @@ export function findTarget(ctx) {
   for (const th of things) {
     const t = rayBox(_o, _d, th.b);
     if (t < 0 || t > reach || t > wallT + 0.05) continue;
-    if (!best || t < best.t) best = { type: th.type, t };
+    if (!best || t < best.t) best = { type: th.type, k: th.k, t };
   }
   for (const p of people) {
     const t = rayBox(_o, _d, [p.pos.x - 0.32, p.pos.y, p.pos.z - 0.32, p.pos.x + 0.32, p.pos.y + (p.crouch ? 1.45 : 1.85), p.pos.z + 0.32]);

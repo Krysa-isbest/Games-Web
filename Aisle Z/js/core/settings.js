@@ -13,7 +13,7 @@ export const DEFAULTS = {
   keys: { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', sprint: 'ShiftLeft', crouch: 'KeyC',      // not Ctrl: Ctrl+W (crouch + forward) closes the browser tab
 
     use: 'KeyE', putBack: 'KeyF', drop: 'KeyQ', swap: 'KeyX', inventory: 'Tab',
-    block: 'KeyR', look: 'KeyV', point: 'KeyG', wave: 'KeyH', thumb: 'KeyT' },
+    unpack: 'KeyB', block: 'KeyR', look: 'KeyV', point: 'KeyG', wave: 'KeyH', thumb: 'KeyT' },
 };
 export const PRESETS = {
   low: { renderScale: 75, shadows: 'off', aa: 'off' },

@@ -14,7 +14,8 @@ import { PACKS, drawPack, packGrid } from './packart.js';
 const TYPES = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const NORM = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-// -> Map(node name -> [{ mat, pos, nor, uv, surf, index }]), v already turned to run upwards
+// -> Map(node name -> [{ mat, pos, nor, uv, surf, index }]), v already turned to run upwards. zombies.glb also has .clips,
+// its movements: [{ kind, name, n: moments, len: s, loop, stride: m, rot: n x 13 quaternions, pos: n x the hips }]
 export function parseGlb(buf) {
   const dv = new DataView(buf);
   if (dv.getUint32(0, true) !== 0x46546c67) throw new Error('not a glb file');
@@ -43,6 +44,7 @@ export function parseGlb(buf) {
         surf: p.attributes.COLOR_0 === undefined ? null : read(p.attributes.COLOR_0), index: read(p.indices) };
     }));
   }
+  nodes.clips = (js.extras?.clips || []).map(c => ({ ...c, rot: read(c.rot), pos: read(c.pos) }));
   return nodes;
 }
 function toGeometry(p) {
@@ -78,6 +80,8 @@ export async function loadFixtures() {
   }));
   return fixtures.size > 0;
 }
+// the zombies with their movements; null = the file is missing, then they are plain blocks
+export const loadZombies = async () => { try { return parseGlb(await SOURCE.read('zombies')); } catch (e) { console.warn('[models] zombies not loaded, using simple shapes', e); return null; } };
 export const fixtureParts = name => fixtures.get(name) || null;
 
 // ---------- items ----------

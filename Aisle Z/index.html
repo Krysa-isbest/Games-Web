@@ -89,9 +89,11 @@
   </div>
 </section>
 
-<!-- in the shop -->
+<!-- in the shop, the hall and the street -->
 <section id="hud" hidden>
+  <div id="hurt"></div>
   <div id="cross"></div>
+  <div id="holdBar" hidden><i></i></div>
   <div id="prompt" hidden>
     <div class="pt-tag">
       <div class="pt-name" id="ptName"></div>
@@ -112,9 +114,14 @@
       <div class="hand main" id="handMain"><span class="h-lab" data-t="hud.main"></span><span class="h-item"></span></div>
     </div>
   </div>
+  <div id="raidInfo" class="lcd" hidden></div>
+  <div id="watching" hidden></div>
   <div id="toasts"></div>
   <div id="fps" hidden></div>
-  <div id="help"></div>
+  <div id="leftCol">
+    <div id="hp" hidden><span class="hp-lab" data-t="raid.hp"></span><div class="hp-box"><i id="hpBar"></i></div><b id="hpNum"></b></div>
+    <div id="help"></div>
+  </div>
   <div id="clickPlay" hidden><span data-t="hud.clickToPlay"></span></div>
 </section>
 
@@ -139,6 +146,7 @@
         <div id="infoName"></div>
         <div id="infoSec"></div>
         <div id="infoMeta"></div>
+        <div id="infoStats"></div>
         <div id="infoTwo"></div>
         <div class="inv-actions">
           <button class="tag small" id="invOff"><span class="tag-txt" data-t="inv.toOff"></span></button>
@@ -187,15 +195,17 @@
   </div>
 </section>
 
-<!-- leaving the shop: js/ui/leave.js -->
+<!-- between two places, and the results of the raid: js/ui/leave.js -->
 <section id="fade" class="screen" hidden>
   <div class="receipt">
     <div class="r-shop" data-t="game.sub"></div>
     <div class="r-cut"></div>
     <div class="r-title" id="fadeTitle"></div>
     <ol class="r-list" id="fadeRows"></ol>
+    <table id="fadeTable" hidden></table>
     <div class="r-cut"></div>
-    <div class="r-small" data-t="leave.next"></div>
+    <button class="tag" id="btnGoOn" hidden><span class="tag-hole"></span><span class="tag-txt" data-t="leave.goOn"></span></button>
+    <div class="r-small" id="fadeNext"></div>
     <div class="r-barcode"></div>
   </div>
 </section>

@@ -69,8 +69,15 @@ export class Avatars {
   update(dt, session) {
     const now = performance.now(), behind = now - RATES.interpMs, arena = session.place === 'arena';
     for (const p of session.players.values()) {
-      if (p.pid === session.me || session.state !== 'SHOP') { if (this.list.has(p.pid)) this.remove(p.pid); continue; }
+      if (p.pid === session.me || !session.active) { if (this.list.has(p.pid)) this.remove(p.pid); continue; }
+      if (p.dead && !this.list.has(p.pid)) continue;           // joined too late: only watching
       const a = this.ensure(p);
+      if (p.dead) {                                            // lies where they fell until the raid is over
+        a.fall = Math.min(1, (a.fall || 0) + dt / 0.7); a.tag.visible = false;
+        for (let h = 0; h < 2; h++) if (a.items[h]) { this.pool.remove(a.items[h].h); a.items[h] = null; }
+        a.g.rotation.order = 'YXZ'; a.g.rotation.x = a.fall * a.fall * Math.PI / 2; a.g.position.y = (p.pos.y || 0) + 0.3 * a.fall * a.fall;      // on the back, over the backpack
+        continue;
+      }
       // interpolate between the two snapshots around (now - 100 ms)
       let x = p.pos.x, y = p.pos.y, z = p.pos.z, yaw = p.yaw;
       const sn = p.snaps;
@@ -116,9 +123,9 @@ export class Avatars {
     const two = p.hands[0] && p.hands[1] && p.hands[0].u === p.hands[1].u;
     for (let h = 0; h < 2; h++) {
       const want = p.hands[h] && !(h === 1 && two) ? p.hands[h] : null, cur = a.items[h];
-      if (cur && want && cur.u === want.u) continue;
+      if (cur && want && cur.u === want.u && cur.st === (want.st || 0)) continue;
       if (cur) { this.pool.remove(cur.h); a.items[h] = null; }
-      if (want) a.items[h] = { u: want.u, i: want.i, h: this.pool.add(want.i, want.st), two: !!two };
+      if (want) a.items[h] = { u: want.u, i: want.i, st: want.st || 0, h: this.pool.add(want.i, want.st), two: !!two };
     }
   }
   // Where the hands and the things in them go. Everything in the space of the figure: feet at 0, looking along -z
@@ -128,11 +135,11 @@ export class Avatars {
     const act = p.act, aa = act ? (now - act.t) / 1000 / (LEN[act.k] || 0.4) : 1, on = act && aa < 1 ? act.k : null, s1 = on ? Math.sin(aa * Math.PI) : 0, gest = !!(on && GESTURE[on]);
     const eb = smooth(a.blk), el = smooth(a.lk), cr = a.chest.rotation.x, shoulderY = a.hip + BODY.shoulder * Math.cos(cr), pivot = V().set(0, shoulderY, a.chest.position.z + BODY.shoulder * Math.sin(cr));
     const dy = shoulderY - 1.36, free = [true, true], go = Math.min(1, a.speed / 2.2), G = gest ? (main ? 1 : 0) : -1, P = V(), Q = new THREE.Quaternion();
-    const mg = main ? gripOf(ITEMS[main.i]) : null, wide = !!main && (two || (!a.items[1] && wideLoad(mg))), both = !!main && (wide || (mg.up !== null && !mg.body && !a.items[1]));
+    const mg = main ? gripOf(ITEMS[main.i], main.st) : null, wide = !!main && (two || (!a.items[1] && wideLoad(mg))), both = !!main && (wide || (mg.up !== null && !mg.body && !a.items[1]));
     for (let h = 0; h < 2; h++) {
       const item = a.items[h];
       if (!item) continue;
-      const s = h ? -1 : 1, g = gripOf(ITEMS[item.i]), pair = h === 0 && both, big = g.body && h === 0 && wide;
+      const s = h ? -1 : 1, g = gripOf(ITEMS[item.i], item.st), pair = h === 0 && both, big = g.body && h === 0 && wide;
       // where the thing is held normally, and where while blocking
       let lean = pair && !g.body ? -0.45 : 0, tip = g.body ? 0 : 0.45;
       if (big) P.set(0, 1.04, -0.3 - g.d / 2); else if (pair) P.set(-0.03, 0.98, -0.36); else P.set(s * 0.25, 1.06, -0.4);

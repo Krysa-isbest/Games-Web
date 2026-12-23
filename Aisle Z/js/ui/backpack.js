@@ -9,6 +9,7 @@ import { massOf } from '../data/models.js';
 import { CARRY } from '../config.js';
 import { canMove, quickTarget, isTwo, ruined, slotsOf, maxKgOf, sprintKgOf } from '../game/carry.js';
 import { instName, keyName, slotKey } from './hud.js';
+import { statLines } from './stats.js';
 
 const $ = id => document.getElementById(id);
 const DRAG_PX = 6;                    // the mouse moves this far with the button down: a drag, not a click
@@ -148,6 +149,7 @@ export class Backpack {
     setText($('infoName'), x ? instName(x) : t('inv.pick'));
     setText($('infoSec'), it ? SECTIONS[it.section]?.[getLang()] || '' : '');
     setText($('infoMeta'), x ? `${t('inv.weight')}: ${kg(massOf(it, x.st))}${priceNote(x, true)}` : '');
+    setText($('infoStats'), x ? statLines(x).join('\n') : '');
     setText($('infoTwo'), it?.twoHanded ? t('deny.twoHanded') : '');
   }
   hint() {

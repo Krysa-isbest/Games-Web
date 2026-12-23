@@ -53,7 +53,8 @@ export function oriQuat(ori, out) {
   return out.identity();
 }
 // what an item is drawn with: its real model when that is loaded, else its base shape stretched to the item's size.
-// kind: 'full' (in hands, on the floor) | 'shelf' | 'open' (after its reaction)
+// kind: 'full' (in hands, on the floor) | 'shelf' | 'open' (after its reaction) | 'bare' (without its packaging)
+export const kindOf = st => (st === 2 ? 'bare' : st ? 'open' : 'full');
 export function itemLook(it, kind, mats) {
   const m = modelLook(it, kind);
   if (m) {
@@ -61,7 +62,7 @@ export function itemLook(it, kind, mats) {
     const rk = kind === 'open' ? reactOf(it).kind : '', a = dimsOf(it), b = rk ? dimsOf(it, 1) : a, closed = rk === 'pop' ? modelLook(it, 'shelf') : null;
     return { key: m.key, geo: m.geo, mat: m.mat, cell: m.cell, sc: [1, 1, 1], line: closed ? { key: m.key, geo: closed.geo, sc: [b[0] / a[0], b[1] / a[1], b[2] / a[2]] } : { key: m.key, geo: rk === 'glass' || rk === 'dust' || rk === 'splat' ? outerShell(m.key, m.geo) : m.geo, sc: [1, 1, 1] } };
   }
-  const geo = shapeGeometry(it.shape), p = SHAPES[it.shape].d, d = dimsOf(it, kind === 'open' ? 1 : 0);
+  const geo = shapeGeometry(it.shape), p = SHAPES[it.shape].d, d = dimsOf(it, kind === 'open' ? 1 : kind === 'bare' ? 2 : 0);
   return { key: 'shape:' + it.shape, geo, mat: mats[finishOf(it.shape)], cell: cellUV(it.idx), sc: [d[0] / p[0], d[1] / p[1], d[2] / p[2]], line: { key: 'shape:' + it.shape, geo, sc: [1, 1, 1] } };
 }
 
@@ -77,7 +78,7 @@ export class StockView {
     this.cur = null;
   }
   clear() {
-    for (const m of this.meshes.values()) { this.scene.remove(m); m.dispose(); }
+    for (const m of this.meshes.values()) { this.scene.remove(m); m.geometry.dispose(); m.dispose(); }      // the geometry is this mesh's own copy (build)
     this.meshes.clear();
     for (const m of [this.tagMesh, this.countMesh]) if (m) { this.scene.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); }
     this.tagMesh = this.countMesh = null;
@@ -212,6 +213,7 @@ export class StockView {
   // ---------- price and count tags ----------
   buildTags(lang, shownCount) {
     const L = this.L;
+    if (!L.slots.length) return;                            // the entrance hall sells nothing
     const keys = new Map(), entries = [];
     for (const s of L.slots) {
       const key = s.it + ':' + s.price + ':' + (s.promo ? 1 : 0);
@@ -314,9 +316,9 @@ export class ItemPool {
     this.pools.set(look.key, np);
     return np;
   }
-  // st = 1: after its reaction (a popped bag)
+  // st = 1: after its reaction (a popped bag), 2: without its packaging
   add(itemIdx, st = 0, h = this.nextH++) {
-    const it = ITEMS[itemIdx], look = itemLook(it, st ? 'open' : 'full', this.mats), p = this.pool(look);
+    const it = ITEMS[itemIdx], look = itemLook(it, kindOf(st), this.mats), p = this.pool(look);
     const i = p.used++;
     p.mesh.count = p.used;
     p.mesh.geometry.attributes.aCell.array.set(look.cell, i * 4);
@@ -331,7 +333,7 @@ export class ItemPool {
   // models arrived: items drawn as simple shapes change to their model, in place
   refresh() {
     for (const [h, r] of [...this.handles]) {
-      if (itemLook(r.it, r.st ? 'open' : 'full', this.mats).key === r.key) continue;
+      if (itemLook(r.it, kindOf(r.st), this.mats).key === r.key) continue;
       this.remove(h);
       this.add(r.it.idx, r.st, h);
       if (r.pose) this.set(h, r.pose.p, r.pose.q, r.pose.s);

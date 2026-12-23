@@ -53,11 +53,11 @@ export const SHAPES = {
 };
 
 export const shapeOf = it => SHAPES[it.shape];
-// the item's real size [w, h, d] in metres; st = 1 after its reaction (a popped bag). Items with a real model bring
-// their own size (models.js), the others get their shape's proportions
+// the item's real size [w, h, d] in metres; st = 1 after its reaction (a popped bag), 2 = without its packaging. Items
+// with a real model bring their own size (models.js), the others get their shape's proportions
 export function dimsOf(it, st = 0) {
   const m = MODELS[it.id];
-  if (m) return (st && m.react?.d) || m.d;
+  if (m) return (st === 2 ? m.bare?.d : st && m.react?.d) || m.d;
   const p = SHAPES[it.shape].d, s = it.len / Math.max(p[0], p[1], p[2]);
   return [p[0] * s, p[1] * s, p[2] * s];
 }

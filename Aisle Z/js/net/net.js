@@ -9,6 +9,8 @@ export const online = () => NET.role !== 'solo';
 export const isHost = () => NET.role !== 'guest';
 
 const BIG = 12000, parts = new Map();
+const BEAT = 2000, SILENT = 15000, heard = new Map();        // ms between two signs of life; a link that is silent this long is gone | pid -> last heard
+let beatAt = 0, beating = false;
 let partN = 0;
 function raw(conn, msg) {
   try {
@@ -32,6 +34,8 @@ export const broadcast = msg => send('*', msg);
 function receive(fromConn, data) {
   let msg;
   try { msg = JSON.parse(data); } catch { return; }
+  heard.set(fromConn, performance.now());
+  if (msg.t === '_beat') return;
   if (msg.t === '_part') {
     const key = fromConn + ':' + msg.id, got = parts.get(key) || { n: 0, d: [] };
     if (got.d[msg.i] == null) { got.d[msg.i] = msg.d; got.n++; }
@@ -52,10 +56,26 @@ function receive(fromConn, data) {
   if (!h) { console.warn('[net] unknown message', msg.t); return; }          // design 16.3: ignored and logged
   try { h(msg, msg.from); } catch (e) { console.error('[net] handler', msg.t, e); }
 }
-function addConn(pid, conn) { NET.conns.set(pid, conn); NET.onConn(pid); }
+function addConn(pid, conn) { heard.set(pid, performance.now()); NET.conns.set(pid, conn); NET.onConn(pid); }
+// a closed tab or a lost connection: PeerJS alone notices it only after half a minute or later, and until then everybody would
+// wait for a player who is not there any more. So a tab says goodbye, and both sides send a sign of life all the time
+function startBeat() {
+  if (beating) return;
+  beating = true;
+  window.addEventListener('pagehide', e => { if (!e.persisted) leaveNet(); });
+  setInterval(() => {
+    const t = performance.now(), late = t - beatAt > BEAT * 3;                // this computer itself stood still: nobody else is to blame
+    beatAt = t;
+    for (const [pid, c] of [...NET.conns]) {
+      if (late) heard.set(pid, t);
+      else if (t - (heard.get(pid) ?? t) > SILENT) { console.info('[net] silent, dropped', pid); try { c.close(); } catch { /* gone */ } dropConn(pid); continue; }
+      raw(c, '{"t":"_beat"}');
+    }
+  }, BEAT);
+}
 function dropConn(pid) {
   if (!NET.conns.has(pid)) return;
-  NET.conns.delete(pid);
+  NET.conns.delete(pid); heard.delete(pid);
   for (const k of [...parts.keys()]) if (k.startsWith(pid + ':')) parts.delete(k);
   NET.onDrop(pid);
 }
@@ -96,6 +116,7 @@ export async function hostRoom() {
   const peer = new window.Peer(PREFIX + code.toLowerCase(), peerOpts());
   await Promise.race([new Promise((res, rej) => { peer.on('open', res); peer.on('error', e => rej(new Error(errKey(e)))); }), timeout(15000, 'net.noServer')]);
   Object.assign(NET, { peer, code: 'ZS-' + code, role: 'host', id: 'p0' });
+  startBeat();
   peer.on('disconnected', () => { try { peer.reconnect(); } catch { /* gone */ } });
   peer.on('connection', dc => {
     dc.on('open', () => {
@@ -119,6 +140,7 @@ export async function joinRoom(code) {
     const dc = peer.connect(PREFIX + c.toLowerCase(), { reliable: true });
     await Promise.race([new Promise((res, rej) => { dc.on('open', res); peer.on('error', e => rej(new Error(errKey(e)))); }), timeout(15000, 'net.timeout')]);
     Object.assign(NET, { peer, code: 'ZS-' + c, role: 'guest', why: '' });
+    startBeat();
     peer.on('disconnected', () => { try { peer.reconnect(); } catch { /* gone */ } });
     dc.on('data', d => receive('p0', d));
     dc.on('close', () => dropConn('p0'));

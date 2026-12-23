@@ -101,6 +101,11 @@ export const FIX = {
   cabinet:   { cells: 1, mount: 'wall', faces: [0], fixed: true, body: [-0.5, 0.5, -0.5, 0.1, 2.0] },
   toilet:    { cells: 1, mount: 'wall', faces: [0], fixed: true, body: [-0.22, 0.22, -0.5, 0.2, 0.8] },
   sink:      { cells: 1, mount: 'wall', faces: [0], fixed: true, body: [-0.3, 0.3, -0.5, -0.05, 0.9] },
+
+  // ---- the entrance hall only (vestibule.js) ----
+  armory:    { cells: 1, mount: 'wall', faces: [0], fixed: true, body: [-0.5, 0.5, -0.5, -0.12, 2.24] },
+  stall:     { cells: 1, mount: 'wall', faces: [0], fixed: true, body: [-0.46, 0.46, -0.5, -0.04, 1.9] },
+  dummy:     { cells: 1, mount: 'island', faces: [0], fixed: true, body: [-0.36, 0.36, -0.05, 0.05, 1.76] },
 };
 
 // most pieces one slot may hold (design 7.4 "max count per slot")

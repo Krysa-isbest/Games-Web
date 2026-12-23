@@ -39,13 +39,15 @@ const cache = new Map();
 // -> { body: true, hold, w, h, d } or { y, up, x, move, free, down, w, h, d }: y and up from the middle of the model.
 // down = the handle is at the top of the model (a pan hangs by it), so it is held upside down.
 // face = hits with its broad side (+z)
-export function gripOf(it) {
-  let g = cache.get(it.idx);
+// st = 2: without its packaging it has another size
+export function gripOf(it, st = 0) {
+  const key = it.idx * 2 + (st === 2 ? 1 : 0);
+  let g = cache.get(key);
   if (!g) {
-    const [w, h, d] = dimsOf(it), r = it.id in GRIPS ? GRIPS[it.id] : BY_SHAPE[it.shape];
+    const [w, h, d] = dimsOf(it, st === 2 ? 2 : 0), r = it.id in GRIPS ? GRIPS[it.id] : BY_SHAPE[it.shape];
     g = r && h > w * 0.9 ? { ...r, x: r.x || 0, y: r.y - h / 2, up: r.up === undefined ? null : r.up - h / 2, w, h, d } : { body: true, move: 'push', hold: holdOf(it, w, h, d), w, h, d };
     if (!g.body && !it.twoHanded && !r.free) g.up = null;
-    cache.set(it.idx, g);
+    cache.set(key, g);
   }
   return g;
 }

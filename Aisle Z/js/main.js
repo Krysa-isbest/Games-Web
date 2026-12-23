@@ -1,37 +1,45 @@
-// Slices 1 to 3 (design 23): the shop, stock you can take and put back, dropped and thrown items, two to four players
+// Slices 1 to 6 (design 23): the shop, stock you can take and put back, dropped and thrown items, two to four players
 // over PeerJS; paying at the till, the team's storage, selling, and leaving together through the front door; the
-// deconstructor and the workbench in the backroom. This file connects the parts: session (rules and sync) -> world views
+// deconstructor and the workbench in the backroom; the entrance hall with the wall board, the lockers and the practice
+// target; the raid on the street with its three kinds of zombies. This file connects the parts: session (rules and sync) -> world views
 // (shop, stock, loose items, other players, your arms), input, menus, and the frame loop.
 import * as THREE from 'three';
-import { RATES, STORE, CARRY, slotOf } from './config.js';
+import { RATES, STORE, CARRY, RIP, slotOf } from './config.js';
 import { SET, loadSettings } from './core/settings.js';
 import { t, setLang, defaultLang, applyDom, itemName, kg, money, getLang } from './core/i18n.js';
 import { newSeed } from './core/rng.js';
 import { generate } from './gen/generate.js';
 import { ITEMS, ITEM } from './data/items.js';
 import { MOODS } from './data/sections.js';
+import { HP, HEAL, KINDS } from './data/zombies.js';
 import { dimsOf } from './data/shapes.js';
 import { reactOf, massOf } from './data/models.js';
 import { NET, on, send, broadcast, hostRoom, joinRoom, leaveNet } from './net/net.js';
 import { Session, throwSpeed, BLOCKING, LOOKING } from './game/session.js';
 import { loadPhysics, Physics } from './game/physics.js';
-import { LocalPlayer, slotGrid, thingsOf, findTarget } from './game/player.js';
+import { LocalPlayer, slotGrid, thingsOf, findTarget, rayBox } from './game/player.js';
 import { cartOf, costOf, carried, slotsOf, sprintKgOf } from './game/carry.js';
-import { MATERIALS, RECIPES, emptyBins, yieldOf } from './game/craft.js';
+import { MATERIALS, RECIPES, emptyBins, yieldOf, packagingOf } from './game/craft.js';
+import { packed, armed } from './game/weapons.js';
+import { MODE } from './game/raid.js';
 import { ViewModel } from './game/viewmodel.js';
 import { Avatars } from './game/avatars.js';
 import { buildShop } from './world/build.js';
+import { buildStreet } from './world/street.js';
+import { Zombies } from './world/zombies.js';
 import { buildProductAtlas } from './world/labels.js';
 import { StockView, ItemPool, productMaterials } from './world/stockview.js';
-import { loadFixtures, loadItems, redrawLabels } from './world/models.js';
+import { loadFixtures, loadItems, loadZombies, redrawLabels } from './world/models.js';
 import { Effects } from './world/effects.js';
 import { Marks } from './world/marks.js';
 import { Counter } from './world/counter.js';
 import { Backroom } from './world/backroom.js';
+import { Loadout } from './world/loadout.js';
 import { ItemPics } from './world/itempics.js';
 import { makeRenderer, applyScale, Lights } from './world/env.js';
 import { Hud, instName, slotKey } from './ui/hud.js';
 import { matText, recipeName } from './ui/bench.js';
+import { statText } from './ui/stats.js';
 import { Menu, SettingsBoard } from './ui/menu.js';
 import { LeaveScreen } from './ui/leave.js';
 
@@ -39,11 +47,14 @@ const $ = id => document.getElementById(id);
 const Y = new THREE.Vector3(0, 1, 0);
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _m = new THREE.Matrix4(), _f = new THREE.Vector3();
 
-let renderer, scene, camera, lights, atlas, pmats, stock, pool, fx, vm, avatars, physics, player, hud, menu, board, canvas, pics, marks, counter, backroom, leaving;
+let renderer, scene, camera, lights, atlas, pmats, stock, pool, fx, vm, avatars, physics, player, hud, menu, board, canvas, pics, marks, counter, backroom, loadout, leaving, zombies;
 let session = null, L = null, shop = null, grid = null, shownFn = () => 0;
 let mode = 'menu';                 // 'menu' (menu, lobby) | 'game' (in the shop)
 let things = [], unpaidAt = -1e9;   // the till, cabinets, machines and front door to aim at | when the door last warned about unpaid things
 let target = null, menuT = 0, suppressPause = false, joinTimer = 0;
+let unpackT = 0;                   // seconds the unpack key has been held (it also bandages), -1 = done, waits until it is let go
+let waveKey = '', bruteHere = false;   // the last wave and phase that was announced; the first Brute of a wave too
+const spec = { k: 0, free: false, at: new THREE.Vector3() };      // dead: which of the living you watch, or flying around freely
 const floor = new Map();           // oid -> {h, settled}
 const names = new Map();           // pid -> name, for "joined" / "left" messages
 const outs = new Set();            // who was ready to go at the last look, so only changes make a message
@@ -59,12 +70,13 @@ function disposeShop(s) {
 }
 function buildVisuals() {
   if (shop) disposeShop(shop);
-  shop = buildShop(L, getLang());
+  shop = outside() ? buildStreet(L) : buildShop(L, getLang());
   scene.add(shop.root);
   stock.build(L, shownFn, getLang());
   counter.build(shop, L);
   counter.setStore(session ? session.store : []);
   backroom.build(L, session ? session.bins : emptyBins());
+  loadout.build(L, session);
   refreshTill(); refreshOut();
 }
 // real models of the sections this shop sells: until a file is here its items are simple shapes
@@ -72,18 +84,20 @@ const redrawItems = () => { stock.build(L, shownFn, getLang()); pool.refresh(); 
 const fetchModels = () => loadItems(L.slots.map(s => s.it), getLang, redrawItems).catch(e => console.error(e));
 // the team's own things can come from a section this shop does not sell
 const fetchFor = list => loadItems(list.filter(Boolean).map(x => x.i), getLang, redrawItems).catch(e => console.error(e));
+const outside = () => L?.room === 'street';
 function loadLayout(layout, shown) {
   L = layout; shownFn = shown;
   clearFloor();
   avatars.clear();
   fx.clear();
   marks.clear();
+  zombies.clear(outside(), L);
   buildVisuals();
   fetchModels();
   physics.buildShop(shop, L);
   grid = slotGrid(L); things = thingsOf(L); unpaidAt = -1e9;
-  lights.fit(L);
-  target = null;
+  lights.fit(L, shop); vm.setNight(outside(), scene.environment);
+  target = null; waveKey = ''; spec.free = false;
 }
 function clearFloor() { for (const v of floor.values()) pool.remove(v.h); floor.clear(); }
 function menuShop() {
@@ -111,10 +125,11 @@ function refreshTill() {
 function refreshOut() {
   const all = session ? [...session.players.values()] : [], out = all.filter(p => p.out).length, names = all.filter(p => !p.out).map(p => p.name).join(', ');
   counter.setDoor({ out, all: all.length, names });
+  if (session) loadout.setPlayers(session);
   if (session) hud.setOut(out ? t('door.count', { n: out, all: all.length }) + (names ? ' · ' + t('door.wait', { names }) : '') : '');
 }
 function message(key, vars) { if (mode === 'game') hud.toast(key, vars); else menu.msg(key, vars); }
-function moodName() { const m = MOODS[L?.mood]; return m && L.mood !== 'normal' ? t('hud.mood', { m: m[getLang()] || m.en }) : ''; }
+function moodName() { if (L?.room) return t(outside() ? 'raid.name' : 'load.name'); const m = MOODS[L?.mood]; return m && L.mood !== 'normal' ? t('hud.mood', { m: m[getLang()] || m.en }) : ''; }
 
 const hooks = {
   layout: layout => {
@@ -124,13 +139,13 @@ const hooks = {
     hud.setRound(session.round, layout.tier, moodName());
   },
   stock: (s, c) => stock.setCount(s, c),
-  store: () => { fetchFor(session.store); counter.setStore(session.store); hud.refreshBox(session, me()); },
+  store: () => { fetchFor(session.store); counter.setStore(session.store); loadout.setStore(session.store); hud.refreshBox(session, me()); },
   wallet: () => refreshTill(),
   // the bins changed, or a machine starts or stops
   work: () => {
     const { decon: d, bench: b } = session.jobs;
     fetchFor([d, b && RECIPES[b.r].item && { i: ITEM[RECIPES[b.r].item].idx }]);
-    backroom.setBins(session.bins); hud.refreshBox(session, me());
+    backroom.setBins(session.bins); loadout.setBins(session.bins); hud.refreshBox(session, me());
   },
   // a machine is done: k 'decon' {i, o: [[material, n], ...]} or 'bench' {r}
   made: m => {
@@ -149,6 +164,18 @@ const hooks = {
     } else { message(mine ? 'till.sold' : 'till.soldBy', { name, n, item: itemName(ITEMS[m.i]) }); counter.flash('+' + n); }
     if (counter.tillAt) fx.sound(counter.tillAt, 'till', 0.6);
   },
+  // the practice target or a zombie was hit
+  dmg: m => {
+    if (m.z) {
+      const z = session.zombies.get(m.z);
+      if (!z) return;
+      zombies.hit(m, z);
+      if (m.th || m.p !== session.me) fx.sound(new THREE.Vector3(z.x, 1, z.z), 'splat', 0.5, 0.9);
+      return;
+    }
+    loadout.hit(m, session.players.get(m.p));
+    if (loadout.targetAt && (m.th || m.p !== session.me)) fx.sound(loadout.targetAt, 'thud', 0.4 + Math.min(0.4, m.n * 0.03), 1.25);      // your own swing made its sound already
+  },
   out: () => {
     refreshOut();
     for (const p of session.players.values()) if (p.out && !outs.has(p.pid) && p.pid !== session.me) message('door.ready', { name: p.name });
@@ -157,19 +184,24 @@ const hooks = {
   },
   inv: pid => {
     const p = session.players.get(pid); if (p) fetchFor(carried(p));
-    refreshTill();
+    refreshTill(); loadout.setPlayers(session);
     if (pid === session.me) { vm.setLook(slotOf(pid)); vm.setHands(me().hands); refreshCarry(); }
   },
+  objStop: o => physics.stopItem(o.o),
+  raid: (kind, m) => onRaidMsg(kind, m),
   objAdd: (o, vel) => {
     const it = ITEMS[o.i];
+    if (outside()) fetchFor([o]);                              // a zombie can leave something no shop had
     floor.set(o.o, { h: pool.add(o.i, o.st), settled: false });
-    if (session.isHost) physics.addItem(o, dimsOf(it, o.st), massOf(it, o.st), vel, o.st ? 0 : reactOf(it)?.speed || 0);
+    let watch = o.st === 1 ? 0 : reactOf(it)?.speed || 0;
+    if (L?.room) watch = Math.min(2.5, watch || 2.5);          // everything can hit the practice target; outside every landing makes a noise
+    if (session.isHost) physics.addItem(o, dimsOf(it, o.st), massOf(it, o.st), vel, watch);
   },
   react: (o, dir) => {
     const v = floor.get(o.o), it = ITEMS[o.i];
-    if (v) { pool.remove(v.h); v.h = pool.add(o.i, 1); v.settled = false; }
-    if (session.isHost) physics.reshape(o.o, dimsOf(it, 1), massOf(it, 1));
-    fx.react(o, dir);
+    if (v) { pool.remove(v.h); v.h = pool.add(o.i, o.st); v.settled = false; }
+    if (session.isHost) physics.reshape(o.o, dimsOf(it, o.st), massOf(it, o.st));
+    if (o.st === 2) fx.tear(_p.set(o.x, o.y, o.z).clone()); else fx.react(o, dir);
   },
   objDel: o => {
     const v = floor.get(o.o);
@@ -182,6 +214,7 @@ const hooks = {
     if (ok && (kind === 'PUT' || kind === 'STOW')) play('put');
     if (ok && kind === 'TAKE') vm.play('grab', 0);
     if (ok && kind === 'GIVE') vm.play('give', 0);
+    if (ok && kind === 'UNPACK') { fx.tear(camera.position.clone().addScaledVector(player.forward(_f), 0.5)); hud.toast('load.unpacked', { what: matText(Object.entries(packagingOf(ITEMS[m.n]))) }); }
   },
   players: () => {
     if (!session) return;
@@ -203,10 +236,11 @@ const hooks = {
     const p = session.players.get(pid);
     if (!p) return;
     if (kind === 'swing' || kind === 'throw') fx.sound(_p.set(p.pos.x, 1.3, p.pos.z), 'whoosh', 0.35, 0.9);
+    if (kind === 'unpack' && pid !== session.me) fx.tear(new THREE.Vector3(p.pos.x, 1.1, p.pos.z));
     if (kind === 'point' && at) marks.add(pid, p.name, at, i >= 0 ? itemName(ITEMS[i]) : '');
   },
   got: (pid, inst) => { hud.toast('hud.got', { name: session.players.get(pid)?.name || '?', item: instName(inst) }); vm.play('grab', 0); },
-  place: v => { const was = vm.place; vm.setPlace(v); if (was !== v && mode === 'game') hud.toast(v === 'arena' ? 'hud.arenaOn' : 'hud.arenaOff'); },
+  place: v => vm.setPlace(v),
   spawn: (pos, yaw) => player.spawn(pos, yaw),
   fix: p => player.place({ x: p[0], y: p[1], z: p[2] }),
   left: pid => { avatars.remove(pid); marks.remove(pid); const n = names.get(pid); names.delete(pid); if (n) message('net.left', { name: n }); },
@@ -226,7 +260,7 @@ function onState() {
     hud.show(false);
     menu.show('lobby');
     menu.lobby(session, NET.code);
-  } else if (session.state === 'SHOP') {
+  } else if (session.active) {
     mode = 'game';
     menu.show(null);
     hud.show(true);
@@ -237,15 +271,44 @@ function onState() {
     hud.setRound(session.round, L?.tier, moodName());
     refreshCarry();
     hud.clickPlay(document.pointerLockElement !== canvas && !board.open);
+    if (session.state === 'LOADOUT') hud.toast('load.hint');
+    if (session.state === 'RAID') hud.toast(me()?.dead ? 'raid.late' : 'raid.start'); else hud.setRaid(null);
   } else if (session.state === 'TRANSITION') {       // everybody is ready: the door opens, the picture goes dark
     mode = 'game';
     menu.show(null);
-    hud.show(true); hud.closeInv(); hud.setPrompt(null); hud.setOut('');
+    hud.show(true); hud.closeInv(); hud.setPrompt(null); hud.setOut(''); hud.setHold(0);
     target = null; stock.hideOutline();
     counter.openDoor(true);
     if (counter.doorAt) fx.sound(counter.doorAt, 'whoosh', 0.8, 0.6);
+    hud.setRaid(null);
     leaving.show(session.sum);
+    if (leaving.asks && document.pointerLockElement) { suppressPause = true; document.exitPointerLock(); }        // CONTINUE needs the mouse
   }
+}
+// something of the raid happened (session.js raidMsg)
+function onRaidMsg(kind, m) {
+  const z = session.zombies.get(m.z), p = session.players.get(m.p), mine = m.p === session.me, at = p ? new THREE.Vector3(p.pos.x, 1.2, p.pos.z) : null;
+  if (kind === 'WAVE') {
+    const key = m.n + m.ph;
+    if (m.bonus) hud.toast('raid.cleared', { n: money(m.bonus) });
+    if (key !== waveKey) { waveKey = key; bruteHere = false; fx.sound(camera.position, 'bell', 0.7, m.ph === 'wave' ? 0.8 : 1.2); if (m.ph === 'loot') hud.toast('raid.lootHint'); }
+  } else if (kind === 'ZACT') { if (z && !z.dead) zombies.act(z, m.k, m); }
+  else if (kind === 'LIMB') { if (z) zombies.limb(z, m); }
+  else if (kind === 'ZADD') { if (m.k === 'brute' && !bruteHere && !m.li) { bruteHere = true; hud.toast('raid.brute'); fx.sound(camera.position, 'growl', 0.8, 0.5); } }
+  else if (kind === 'ZDIE') { if (z) zombies.die(z); }
+  else if (kind === 'HP') {
+    if (!p || !m.z) return;                                    // nobody bit: it only got better
+    if (mine) { unpackT = Math.min(unpackT, 0); hud.hurt(m.was - m.h); if (m.k) player.shove(m.k[0], m.k[1]); }
+    fx.sound(at, m.bl ? 'thud' : 'hurt', mine ? 0.7 : 0.9, m.bl ? 0.9 : 1);
+  } else if (kind === 'PDIE') {
+    if (mine) { hud.closeInv(); hud.setPrompt(null); hud.setHold(0); spec.k = 0; spec.free = false; spec.at.copy(camera.position); hud.toast('raid.youDied'); lock(); } else if (p) hud.toast('raid.died', { name: p.name });
+  } else if (kind === 'LOOTGOT') {
+    const l = m.loot;
+    if (!l) return;
+    fx.sound(new THREE.Vector3(l.x, 0.3, l.z), l.m === 'coin' ? 'coin' : 'thud', 0.7, l.m === 'coin' ? 1 : 1.5);
+    if (mine) hud.toast(l.m === 'coin' ? 'raid.gotCoins' : 'raid.gotMat', { n: money(l.n), what: matText([[l.m, l.n]]) });
+  } else if (kind === 'BROKE') { if (at) fx.sound(at, 'tear', 0.9, 0.7); if (mine) hud.toast('raid.broke', { item: itemName(ITEMS[m.i]) }); }
+  else if (kind === 'HEALED') { if (at) fx.sound(at, 'tear', 0.5, 1.4); if (mine) hud.toast('raid.healed', { n: HEAL[ITEMS[m.i].id]?.hp || 0 }); }
 }
 async function hostGame(name) {
   menu.setBusy(true);
@@ -331,7 +394,13 @@ function doUse() {
     play('put', me().hands[0]?.u === x.u ? 0 : 1);
     session.request('DECON', { u: x.u });
   } else if (target.type === 'bench') openBox('bench');
+  else if (target.type === 'place') {                       // on the wall board: take what is there, or hang up what you hold
+    const x = session.store[target.k], own = ownHeld();
+    if (x) session.request('TAKE', { k: target.k, u: x.u }); else if (own) session.request('STOW', { u: own.u, k: target.k });
+  } else if (target.type === 'loot') { play('grab', freeHand()); session.request('LOOTUP', { l: target.k }); }
+  else if (target.type === 'locker') { if (target.k === slotOf(session.me)) toggleInv(); }
   else if (target.type === 'door') {
+    if (L.room && !me().out && !armed(me())) hud.toast('load.goUnarmed');       // a warning, not a block (27.6)
     const go = !me().out, sum = costOf(cartOf(me())), t0 = performance.now();
     if (go && sum && t0 - unpaidAt > 6000) { unpaidAt = t0; hud.toast('door.unpaid', { n: money(sum) }); return; }        // the second press goes without it
     unpaidAt = -1e9;
@@ -350,13 +419,74 @@ function openBox(how) {
   hud.openBox(how, session, me());
 }
 function doPutBack() {
-  if (target?.type === 'cabinet') { openBox('store'); return; }
+  if (target?.type === 'cabinet' || target?.type === 'place') { openBox('store'); return; }
   if (target?.type === 'decon') { openBox('decon'); return; }
   const inst = me()?.hands[0];
   if (!inst || !target || target.type !== 'slot') return;
   if (target.put) { session.request('PUT', { s: target.slot, u: inst.u }); return; }
   const s = L.slots[target.slot];
   hud.toast(inst.i !== s.it ? 'deny.wrongSlot' : inst.st ? 'deny.opened' : !inst.pr ? 'deny.owned' : 'deny.slotFull');
+}
+// a thing in your hands that is still in its packaging: in the entrance hall you can take it out by holding a key (30.4)
+const unpackable = () => (session?.state === 'LOADOUT' && me()?.hands.find(packed)) || null;
+// out on the street the same key uses a bandage or a medicine (6.6)
+const healable = () => (session?.state === 'RAID' && me()?.hp < HP && me().hands.find(x => x && HEAL[ITEMS[x.i].id])) || null;
+function holdUnpack(dt, held) {
+  const x = unpackable() || healable(), heal = x && session.state === 'RAID', time = heal ? HEAL[ITEMS[x.i].id].time : RIP.time;
+  if (!held) unpackT = 0;
+  else if (unpackT >= 0) {
+    unpackT = x ? unpackT + dt : 0;
+    if (x && unpackT >= time) { unpackT = -1; session.request(heal ? 'HEAL' : 'UNPACK', { u: x.u }); }
+  }
+  hud.setHold(Math.max(0, unpackT) / time);
+}
+// which zombie a swing meets, and where: {z, t, part: 0 body, 1 head, 2 3 arms, 4 5 legs} or null. A swing is wide: if nothing is right
+// under the crosshair, a little to the sides counts too
+function aimAtZombie(o, f, reach) {
+  if (session?.state !== 'RAID') return null;
+  for (const turn of [0, -0.09, 0.09, -0.2, 0.2]) {
+    const d = _p.copy(f).applyAxisAngle(Y, turn);
+    const best = zombies.aim(session, o, d, reach);
+    if (best && physics.castWalls({ x: o.x, y: o.y, z: o.z }, { x: d.x, y: d.y, z: d.z }, best.t) >= best.t - 0.01) return best;
+  }
+  return null;
+}
+// zombies are solid: walking into one pushes you aside
+function pushAway() {
+  if (session.state !== 'RAID' || player.pos.y > 1.6) return;
+  for (const z of session.zombies.values()) {
+    if (z.dead || z.m === MODE.down) continue;               // you can step over one that lies there
+    const a = zombies.posOf(z), dx = player.pos.x - a.x, dz = player.pos.z - a.z, d = Math.hypot(dx, dz), keep = KINDS[z.k].wide + 0.29;
+    if (d < keep) { const m = Math.min(0.08, keep - d) / (d || 1); player.nudge((d ? dx : 1) * m, dz * m); }
+  }
+}
+// you are dead: watch somebody from behind, or fly around (14)
+function watchOthers(dt) {
+  const alive = [...session.players.values()].filter(p => !p.dead), K = SET.keys, f = player.forward(_f);
+  player.jumpT = 9;
+  camera.rotation.set(player.pitch, player.yaw, 0);
+  if (spec.free || !alive.length) {
+    if (player.locked) {
+      const s = dt * (player.held(K.sprint) ? 12 : 6), go = (player.held(K.forward) ? 1 : 0) - (player.held(K.back) ? 1 : 0), side = (player.held(K.right) ? 1 : 0) - (player.held(K.left) ? 1 : 0);
+      spec.at.addScaledVector(f, go * s).add(_p.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw)).multiplyScalar(side * s));
+      spec.at.set(Math.max(1, Math.min(L.w - 1, spec.at.x)), Math.max(0.4, Math.min(22, spec.at.y)), Math.max(1, Math.min(L.h - 1, spec.at.z)));
+    }
+    camera.position.copy(spec.at);
+    hud.setWatching(t('raid.free') + (alive.length ? '\n' + t('raid.watchKeys') : ''));
+    return;
+  }
+  const p = alive[((spec.k % alive.length) + alive.length) % alive.length], g = avatars.list.get(p.pid)?.g.position || p.pos, from = { x: g.x, y: g.y + 1.75, z: g.z };
+  const back = Math.max(0.3, physics.castWalls(from, { x: -f.x, y: -f.y, z: -f.z }, 2.8) - 0.2);
+  camera.position.set(from.x - f.x * back, Math.max(0.3, from.y - f.y * back), from.z - f.z * back);
+  spec.at.copy(camera.position);
+  hud.setWatching(t('raid.watching', { name: p.name }) + '\n' + t('raid.watchKeys'));
+}
+// where a swing meets the practice target: {t, head} or null
+function aimAtTarget(o, f, reach) {
+  const T = session?.state === 'LOADOUT' ? L.target : null;
+  if (!T) return null;
+  const h = rayBox(o, f, T.head), b = rayBox(o, f, T.body), ok = v => v >= 0 && v <= reach;
+  return ok(h) && (!ok(b) || h <= b) ? { t: h, head: true } : ok(b) ? { t: b, head: false } : null;
 }
 // drop (a gentle toss) or throw (design 6.3 speed by mass) an item you carry
 function doDrop(inst, throwIt) {
@@ -417,8 +547,9 @@ function bindInput() {
     else { player.look(dx, dy); vm.look(dx, dy); }
   });
   canvas.addEventListener('mousedown', e => {
-    if (!player.locked || mode !== 'game' || session?.state !== 'SHOP') return;
+    if (!player.locked || mode !== 'game' || !session?.active) return;
     const m = me();
+    if (m?.dead) { spec.free = false; spec.k += e.button === 2 ? -1 : 1; return; }
     if (e.button === 0) { const x = m?.hands[0] || m?.hands[1]; vm.play('swing', 0, x ? massOf(ITEMS[x.i], x.st) : 0.1); }
     else if (e.button === 2) doDrop(m?.hands[0] || m?.hands[1], true);
   });
@@ -426,16 +557,18 @@ function bindInput() {
     if (board.capture || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     if (mode !== 'game' || !session) return;
     const K = SET.keys;
-    if (e.code === K.inventory) { e.preventDefault(); if (!e.repeat && session.state === 'SHOP') toggleInv(); return; }
+    if (leaving.asks && !board.open && (e.code === 'Enter' || e.code === 'Space' || e.code === K.use)) { e.preventDefault(); if (!e.repeat) $('btnGoOn').click(); return; }
+    if (e.code === K.inventory) { e.preventDefault(); if (!e.repeat && session.active && !me()?.dead) toggleInv(); return; }
     if (e.code === 'Escape' && hud.invOpen) { if (hud.bag.drag) hud.bag.cancel(); else { hud.closeInv(); hud.clickPlay(true); } return; }
-    if (e.code === 'F8') { e.preventDefault(); if (!e.repeat && session.isHost && session.state === 'SHOP') session.startRound(); return; }
-    if (e.code === 'F7') { e.preventDefault(); if (!e.repeat && session.isHost && session.state === 'SHOP') session.setPlace(session.place === 'arena' ? 'store' : 'arena'); return; }      // testing, until the raid is built
+    if (e.code === 'F8') { e.preventDefault(); if (!e.repeat && session.isHost && session.active) session.startRound(); return; }
+    if (e.code === 'F7') { e.preventDefault(); if (!e.repeat && session.isHost && session.active) session.skip(); return; }      // testing: on to the next part of the round
     if (hud.invOpen && !e.ctrlKey && !e.altKey && !e.metaKey && (e.repeat ? e.code.startsWith('Arrow') : true) && hud.screenKey(e.code)) { e.preventDefault(); return; }
     player.key(e.code, true);
     if (!player.locked) return;
     e.preventDefault();
-    if (e.repeat || session.state !== 'SHOP') return;
+    if (e.repeat || !session.active) return;
     const m = me();
+    if (m?.dead) { if (e.code === K.jump) spec.free = !spec.free; return; }
     if (e.code === K.use) doUse();
     else if (e.code === K.putBack) doPutBack();
     else if (e.code === K.drop) doDrop(m?.hands[0] || m?.hands[1], false);
@@ -483,18 +616,19 @@ function settingChanged(key, live) {
 // ---------- the frame ----------
 let last = performance.now(), lastDraw = 0, inputT = 0, toutT = 0, fpsN = 0, fpsT = 0;
 function step(dt) {
-  if (mode === 'game' && session && session.state === 'SHOP' && L) {
-    const m = me();
+  if (mode === 'game' && session && session.active && L) {
+    const m = me(), dead = !!m?.dead;
     player.enabled = !hud.invOpen && !board.open;
-    player.update(dt, m ? session.weight(m) : 0, sprintKgOf(m));
+    if (dead) watchOthers(dt); else { player.update(dt, m ? session.weight(m) : 0, sprintKgOf(m)); pushAway(); }
     session.workTick(dt);
-    const keys = player.enabled && player.locked;
+    const keys = player.enabled && player.locked && !dead;
+    holdUnpack(dt, keys && player.held(SET.keys.unpack));
     vm.wantBlock = keys && player.held(SET.keys.block); vm.wantLook = keys && player.held(SET.keys.look);
     session.localMove(player.pos, player.yaw, player.pitch, player.crouch, (vm.blocking ? BLOCKING : 0) | (vm.looking ? LOOKING : 0));
     inputT += dt;
     if (inputT >= 1 / RATES.input) { inputT = 0; session.sendInput(); }
     const moved = physics.step(dt);
-    for (const h of physics.hits.splice(0)) session.itemHit(h.o, h.speed, h.dir);
+    for (const h of physics.hits.splice(0)) session.itemHit(h.o, h.speed, h.dir, h.flew);
     if (session.isHost) session.hostTick(dt, moved);
     else if ((toutT += dt) > 0.5) { toutT = 0; session.checkTimeouts(); }
   } else if (session?.state === 'TRANSITION') session.leaveTick(dt);
@@ -503,12 +637,12 @@ function updateTarget() {
   const m = me();
   // someone to hand your thing to: only while you hold one
   const people = m && (m.hands[0] || m.hands[1]) ? [...session.players.values()].filter(p => p.pid !== session.me) : [];
-  target = player.locked && !hud.invOpen && !vm.looking ? findTarget({ cam: camera, session, stock, grid, physics, objects: session.objects, me: m, people, things }) : null;
+  target = player.locked && !hud.invOpen && !vm.looking && !m?.dead ? findTarget({ cam: camera, session, stock, grid, physics, objects: session.objects, me: m, people: people.filter(p => !p.dead), things: outside() ? zombies.things : things }) : null;
   const K = SET.keys;
   if (vm.looking) {
     const x = m?.hands[0] || m?.hands[1];
     stock.hideOutline();
-    if (x) hud.setPrompt({ name: instName(x), price: null, meta: kg(massOf(ITEMS[x.i], x.st)) + (ITEMS[x.i].twoHanded ? ' · ' + t('hud.twoHands') : ''), keys: [{ label: t('hud.turn') }] });
+    if (x) hud.setPrompt({ name: instName(x), price: null, meta: kg(massOf(ITEMS[x.i], x.st)) + (ITEMS[x.i].twoHanded ? ' · ' + t('hud.twoHands') : '') + ' · ' + statText(x), keys: [{ label: t('hud.turn') }] });
     return;
   }
   if (target?.type === 'slot') {
@@ -525,6 +659,10 @@ function updateTarget() {
     const it = ITEMS[o.i];
     if (v) stock.showOutlineMatrix(pool.lookOf(v.h), pool.matrixOf(v.h, _m));
     hud.setPrompt({ name: instName(o), price: o.pr || null, meta: kg(massOf(it, o.st)), keys: [it.pickable ? { k: K.use, label: t('hud.pick') } : { label: t('hud.heavy'), bad: true }] });
+  } else if (target?.type === 'loot') {
+    stock.hideOutline();
+    const l = session.loot.get(target.k);
+    hud.setPrompt(l ? { name: l.m === 'coin' ? t('raid.coins') : matText([[l.m, l.n]]), price: l.m === 'coin' ? l.n : null, meta: '', keys: [{ k: K.use, label: t('hud.pick') }] } : null);
   } else if (target?.type === 'player') {
     stock.hideOutline();
     hud.setPrompt({ name: session.players.get(target.pid)?.name || '?', price: null, meta: instName(m.hands[0] || m.hands[1]), keys: [{ k: K.use, label: t('hud.give') }] });
@@ -547,11 +685,28 @@ function updateTarget() {
     stock.hideOutline();
     const j = session.jobs.bench;
     hud.setPrompt({ name: t('bench.title'), price: null, meta: j ? t('bench.working') + ' ' + recipeName(RECIPES[j.r]) : t('bench.hint'), keys: [{ k: K.use, label: t('bench.open') }] });
+  } else if (target?.type === 'place') {
+    const x = session.store[target.k], own = ownHeld(), h = loadout.items.get('w' + target.k)?.h, list = { k: K.putBack, label: t('load.list') };
+    if (x && h) stock.showOutlineMatrix(pool.lookOf(h), pool.matrixOf(h, _m)); else stock.hideOutline();
+    if (x) hud.setPrompt({ name: instName(x), price: null, meta: kg(massOf(ITEMS[x.i], x.st)) + ' · ' + statText(x), keys: [{ k: K.use, label: t('hud.take') }, list] });
+    else hud.setPrompt({ name: t('load.wall'), price: null, meta: t('load.empty'), keys: own ? [{ k: K.use, label: t('load.put', { item: instName(own) }) }, list] : [list] });
+  } else if (target?.type === 'locker') {
+    stock.hideOutline();
+    const p = [...session.players.values()].find(q => slotOf(q.pid) === target.k);
+    hud.setPrompt({ name: p ? t('load.locker', { name: p.name }) : t('load.free'), price: null, meta: p ? kg(session.weight(p)) + ' · ' + t(armed(p) ? 'load.armed' : 'load.unarmed') : '', keys: p === m && m ? [{ k: K.use, label: t('load.open') }] : [] });
+  } else if (target?.type === 'dummy') {
+    stock.hideOutline();
+    const x = m?.hands[0] || m?.hands[1];
+    hud.setPrompt({ name: t('load.dummy'), price: null, meta: x ? statText(x) : t('load.dummyHint'), keys: unpackable() ? [{ k: K.unpack, label: t('load.unpack') }] : [] });
   } else if (target?.type === 'door') {
     stock.hideOutline();
-    const names = [...session.players.values()].filter(p => !p.out).map(p => p.name).join(', ');
-    hud.setPrompt({ name: t('door.name'), price: null, meta: m?.out ? t('door.wait', { names }) : t('door.hint'), keys: [{ k: K.use, label: t(m?.out ? 'door.stay' : 'door.go') }] });
-  } else { stock.hideOutline(); hud.setPrompt(null); }
+    const names = [...session.players.values()].filter(p => !p.out).map(p => p.name).join(', '), bare = L.room ? [...session.players.values()].filter(p => !armed(p)).map(p => p.name).join(', ') : '';
+    hud.setPrompt({ name: t('door.name'), price: null, meta: (m?.out ? t('door.wait', { names }) : t('door.hint')) + (bare ? ' · ' + t('load.noWeapon', { names: bare }) : ''), keys: [{ k: K.use, label: t(m?.out ? 'door.stay' : 'door.go') }] });
+  } else {
+    const free = player.locked && !hud.invOpen, x = free ? unpackable() : null, h = free && !m?.dead ? healable() : null;
+    stock.hideOutline();
+    hud.setPrompt(h ? { name: instName(h), price: null, meta: '+' + HEAL[ITEMS[h.i].id].hp + ' ' + t('raid.hp'), keys: [{ k: K.unpack, label: t('raid.heal') }] } : x ? { name: instName(x), price: null, meta: statText(x), keys: [{ k: K.unpack, label: t('load.unpack') }] } : null);
+  }
 }
 // fridge and freezer doors open while you reach into them (local only, design 7.4)
 function updateDoors(dt) {
@@ -590,7 +745,7 @@ function updateFloor() {
 }
 function draw(dt) {
   if (mode === 'game') pics.work();                 // before the frame: it borrows a corner of the picture
-  if (mode === 'game' && session?.state === 'SHOP' && L) {
+  if (mode === 'game' && session?.active && L) {
     updateTarget();
     updateDoors(dt);
     updateFloor();
@@ -598,9 +753,16 @@ function draw(dt) {
     marks.update(dt);
     counter.update(dt);
     backroom.update(dt, session.jobs);
+    loadout.update(dt);
     hud.tick();
     avatars.update(dt, session);
+    zombies.update(dt, session);
     vm.update(dt, player.moving, camera);
+    if (outside()) {
+      const m = me();
+      hud.setRaid(session, m); hud.painTick(dt, m?.hp || 0); if (!m?.dead) hud.setWatching(null);
+      lights.follow(camera.position.x, camera.position.z);
+    }
   } else if (mode === 'game' && session?.state === 'TRANSITION') counter.update(dt);
   else if (L) {
     // menu: stand inside the front door and look slowly around the shop
@@ -612,7 +774,7 @@ function draw(dt) {
   }
   renderer.clear();
   renderer.render(scene, camera);
-  if (mode === 'game') { renderer.clearDepth(); renderer.render(vm.scene, vm.cam); }
+  if (mode === 'game' && !me()?.dead) { renderer.clearDepth(); renderer.render(vm.scene, vm.cam); }
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -661,7 +823,9 @@ async function boot() {
   marks = new Marks(scene, camera);
   counter = new Counter(scene, pool);
   backroom = new Backroom(scene, pool, fx);
-  leaving = new LeaveScreen();
+  loadout = new Loadout(scene, pool);
+  leaving = new LeaveScreen(() => { session?.goOn(); lock(); });
+  zombies = new Zombies(scene, fx); loadZombies().then(n => zombies.setModel(n)).catch(e => console.error(e));
   vm = new ViewModel(pmats); vm.setEnv(lights.env);
   // your own swing: the others see it, it whooshes, and a wall or a shelf stops it
   const heavy = () => { const x = me()?.hands[0] || me()?.hands[1]; return x ? massOf(ITEMS[x.i], x.st) : 0.2; }, ahead = d => _p.copy(camera.position).addScaledVector(player.forward(_f), d);
@@ -669,6 +833,17 @@ async function boot() {
   vm.onStrike = () => fx.sound(ahead(0.5), 'whoosh', 0.3 + Math.min(0.3, heavy() * 0.1), 1.25 - Math.min(0.5, heavy() * 0.12));
   vm.onImpact = reach => {
     const f = player.forward(_f), o = camera.position, d = physics.castWalls({ x: o.x, y: o.y, z: o.z }, { x: f.x, y: f.y, z: f.z }, reach);
+    const x = me()?.hands[0] || me()?.hands[1], T = x ? aimAtTarget(o, f, d < reach - 0.01 ? d : reach + 0.3) : null, Z = aimAtZombie(o.clone(), f.clone(), reach + 0.3);
+    if (Z) {
+      if (x && packed(x)) hud.toast('deny.packed'); else session.request('HIT', { u: x ? x.u : 0, z: Z.z.z0, hd: Z.part });
+      fx.sound(ahead(Z.t), 'thud', 0.55 + Math.min(0.4, heavy() * 0.12), 1.1 - Math.min(0.4, heavy() * 0.1));
+      return true;
+    }
+    if (T) {
+      if (packed(x)) hud.toast('deny.packed'); else session.request('HIT', { u: x.u, hd: T.head ? 1 : 0 });
+      fx.sound(ahead(T.t), 'thud', 0.5 + Math.min(0.4, heavy() * 0.12), 1.4 - Math.min(0.5, heavy() * 0.12));
+      return true;
+    }
     if (d >= reach - 0.01) return false;
     fx.sound(ahead(d), 'thud', 0.45 + Math.min(0.4, heavy() * 0.12), 1.3 - Math.min(0.5, heavy() * 0.12));
     return true;

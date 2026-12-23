@@ -24,7 +24,7 @@ export class Physics {
     this.world.timestep = 1 / 60;
     this.ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.items = new Map();          // oid -> {body, col, rest, o, watch, v}
-    this.hits = [];                  // hard hits of watched items since the last take: {o, speed, dir}
+    this.hits = [];                  // hard hits of watched items since the last take: {o, speed, dir, flew}; reshape ends the watching
     this.acc = 0;
     this.static = [];
   }
@@ -171,9 +171,11 @@ export class Physics {
       if (before) { it.v = { x: v.x, y: v.y, z: v.z }; continue; }
       const dx = v.x - it.v.x, dy = v.y - it.v.y + GRAVITY / 60, dz = v.z - it.v.z, d = Math.hypot(dx, dy, dz);
       const speed = d / (1 + BOUNCE);
-      if (speed >= it.watch) { it.watch = 0; this.hits.push({ o: it.o.o, speed, dir: [dx / d, dy / d, dz / d] }); }
+      if (speed >= it.watch) { this.hits.push({ o: it.o.o, speed, flew: Math.hypot(it.v.x, it.v.y, it.v.z), dir: [dx / d, dy / d, dz / d] }); }
     }
   }
+  // a thrown thing met a zombie: it bounces off a little and drops there
+  stopItem(oid) { const it = this.items.get(oid); if (it) { const v = it.body.linvel(); it.body.setLinvel({ x: v.x * -0.12, y: Math.min(1, Math.abs(v.y) * 0.2), z: v.z * -0.12 }, true); } }
   removeItem(oid) { const it = this.items.get(oid); if (it) { this.world.removeRigidBody(it.body); this.items.delete(oid); } }
   // fixed 60 Hz steps; returns the objects that moved this frame (for the snapshot), marks rested ones
   step(dt) {
@@ -187,7 +189,8 @@ export class Physics {
       o.x = t.x; o.y = t.y; o.z = t.z; o.q = [r.x, r.y, r.z, r.w];
       if (o.y < -2) { o.y = 0.2; it.body.setTranslation({ x: o.x, y: 0.3, z: o.z }, true); }
       const v = it.body.linvel(), w = it.body.angvel();
-      const still = Math.hypot(v.x, v.y, v.z) < 0.05 && Math.hypot(w.x, w.y, w.z) < 0.1;
+      o.spd = Math.hypot(v.x, v.y, v.z);
+      const still = o.spd < 0.05 && Math.hypot(w.x, w.y, w.z) < 0.1;
       it.rest = still ? it.rest + steps / 60 : 0;
       o.moving = it.rest < 1;
       moved.push(o);

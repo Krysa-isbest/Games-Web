@@ -12,6 +12,7 @@ import { sellPrice } from '../game/carry.js';
 import { yieldOf } from '../game/craft.js';
 import { matChips, matText, binRow } from './bench.js';
 import { setPic } from './backpack.js';
+import { statText } from './stats.js';
 import { instName, keyName } from './hud.js';
 
 const $ = id => document.getElementById(id);
@@ -56,7 +57,7 @@ export class StoreBox {
     const store = this.store = S.store; this.S = S;
     const sell = this.mode === 'sell', dec = this.mode === 'decon';
     if (this.armed && !store.some(x => x && x.u === this.armed)) this.armed = 0;
-    $('boxTitle').textContent = t(sell ? 'sell.title' : dec ? 'decon.title' : 'store.title');
+    $('boxTitle').textContent = t(sell ? 'sell.title' : dec ? 'decon.title' : S.L?.room ? 'load.wall' : 'store.title');
     this.tick();
     $('boxClose').textContent = `${t('inv.close')} (${keyName(SET.keys.inventory)})`;
     this.cells.forEach((c, k) => {
@@ -83,9 +84,9 @@ export class StoreBox {
   }
   hint() {
     if (this.sayT) return;
-    const f = document.activeElement?.dataset?.place, x = this.mode === 'decon' ? this.store[this.hover >= 0 ? this.hover : f === undefined ? -1 : +f] : null, out = x ? Object.entries(yieldOf(x)) : [];
+    const f = document.activeElement?.dataset?.place, on = this.store[this.hover >= 0 ? this.hover : f === undefined ? -1 : +f] || null, x = this.mode === 'decon' ? on : null, out = x ? Object.entries(yieldOf(x)) : [];
     $('boxHint').classList.remove('bad');
-    $('boxHint').textContent = out.length ? instName(x) + ' → ' + matText(out) : t(!this.store.some(Boolean) ? 'store.empty' : this.mode === 'sell' ? 'sell.help' : this.mode === 'decon' ? 'decon.help' : 'store.help');
+    $('boxHint').textContent = on && this.mode === 'store' ? instName(on) + ': ' + statText(on) : out.length ? instName(x) + ' → ' + matText(out) : t(!this.store.some(Boolean) ? 'store.empty' : this.mode === 'sell' ? 'sell.help' : this.mode === 'decon' ? 'decon.help' : 'store.help');
   }
   // a refusal or a message, for a moment instead of the help line
   say(text) {

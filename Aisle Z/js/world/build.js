@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FIX } from '../data/fixtures.js';
 import { SECTIONS } from '../data/sections.js';
 import { rot, DX, DZ } from '../gen/generate.js';
+import { WALL, LOCKER } from '../gen/vestibule.js';
 import { CEILING } from '../config.js';
 import { cellBasic } from './stockview.js';
 import { buildSignAtlas } from './labels.js';
@@ -568,6 +569,20 @@ function buildFixture(P, M, f, L, fridgeDoors) {
     P.box(M.metalDark, f, [-0.5, 0.5, 0, 2.0, -0.5, -0.45]);
     for (const x of [-0.5, 0.47]) P.box(M.metalDark, f, [x, x + 0.03, 0, 2.0, -0.5, 0.1]);
     for (const y of [0.05, 0.7, 1.35, 1.97]) P.box(M.metal, f, [-0.47, 0.47, y, y + 0.03, -0.45, 0.1]);
+  } else if (k === 'armory') {                     // the wall board of the entrance hall; loadout.js puts the things and the tags on it
+    P.box(M.pegboard, f, [-0.5, 0.5, 0.1, 2.2, -0.5, -0.47], 0.5);
+    P.box(M.woodDark, f, [-0.5, 0.5, 0, 0.1, -0.5, -0.14]);
+    P.box(M.woodDark, f, [-0.5, 0.5, 2.2, 2.24, -0.5, -0.12]);
+    for (const y of WALL.rows) { P.box(M.wood, f, [-0.5, 0.5, y - 0.022, y, -0.47, -0.12]); P.box(M.woodDark, f, [-0.5, 0.5, y - 0.123, y - 0.022, -0.14, -0.12]); }
+    if (f.v.end) P.box(M.woodDark, f, f.v.end < 0 ? [-0.53, -0.5, 0, 2.24, -0.5, -0.12] : [0.5, 0.53, 0, 2.24, -0.5, -0.12]);
+  } else if (k === 'stall') {                      // an open locker
+    P.box(M.locker, f, [-0.46, 0.46, 0.08, 1.88, -0.5, -0.48]);
+    for (const x of [-0.46, 0.44]) P.box(M.locker, f, [x, x + 0.02, 0.08, 1.88, -0.48, -0.04]);
+    P.box(M.locker, f, [-0.44, 0.44, 1.5, 1.88, -0.48, -0.06]);
+    P.box(M.locker, f, [-0.46, 0.46, 1.88, 1.9, -0.5, -0.04]);
+    P.box(M.black, f, [-0.46, 0.46, 0, 0.08, -0.5, -0.07]);
+    for (const y of LOCKER.rows) P.box(M.metalDark, f, [-0.44, 0.44, y - 0.018, y, -0.48, -0.05]);
+  } else if (k === 'dummy') { /* the practice target moves: loadout.js */
   } else if (k === 'toilet') {
     P.box(M.ceramic, f, [-0.18, 0.18, 0, 0.42, -0.3, 0.15]);
     P.box(M.ceramic, f, [-0.2, 0.2, 0.42, 0.8, -0.5, -0.3]);
